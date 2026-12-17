@@ -98,6 +98,11 @@ export default function LoginPage() {
             {loading ? "جاري تسجيل الدخول..." : "دخول"}
           </Button>
         </form>
+        <p className="mt-4">
+          <Link href="/forgot-password" className="font-bold text-violet-800">
+            نسيت كلمة المرور؟
+          </Link>
+        </p>
         {message && (
           <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
         )}

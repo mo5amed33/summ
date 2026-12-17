@@ -13,7 +13,7 @@ import {
   type Profile,
 } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
-import { interestOptions, segmentLabels } from "@/lib/taxonomy";
+import { categoryLabel, interestOptions, segmentLabels } from "@/lib/taxonomy";
 
 type Opportunity = {
   id: string;
@@ -64,10 +64,10 @@ export default function DashboardPage() {
         setProfile(loadedProfile);
         setInterests(loadedProfile.interests ?? []);
 
-        if (loadedProfile.role !== "student") {
-          setLoading(false);
-          return;
-        }
+        // Admins keep their own segment summary, so they can preview the
+        // exact published opportunities a matching student would see. The
+        // query below is still segment-exact even though admin RLS can read
+        // every opportunity in the admin area.
         if (!loadedProfile.stage || !loadedProfile.grade || !loadedProfile.education_system) {
           router.replace("/onboarding");
           return;
@@ -180,6 +180,11 @@ export default function DashboardPage() {
           >
             طلب تغيير المرحلة أو الصف أو النظام
           </Link>
+          {profile.role === "admin" && (
+            <Link href="/admin" className="mr-5 mt-4 inline-block font-bold text-violet-800">
+              فتح لوحة الإدارة
+            </Link>
+          )}
 
           <h3 className="mt-8 text-xl font-black">اهتماماتي</h3>
           <p className="mt-2 text-slate-600">تقدر تغيّر اهتماماتك بحرية في أي وقت.</p>
@@ -213,14 +218,7 @@ export default function DashboardPage() {
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
       )}
 
-      {profile?.role !== "student" ? (
-        <Card className="mt-8">
-          <h2 className="text-2xl font-black">حسابك مش حساب طالب</h2>
-          <p className="mt-2 text-slate-600">
-            لوحة فرص الطلاب متاحة لحسابات الطلاب بعد إكمال بيانات المرحلة.
-          </p>
-        </Card>
-      ) : opportunities.length === 0 ? (
+      {opportunities.length === 0 ? (
         <Card className="mt-8">
           <h2 className="text-2xl font-black">لا توجد فرص مطابقة الآن</h2>
           <p className="mt-2 leading-7 text-slate-600">
@@ -232,10 +230,25 @@ export default function DashboardPage() {
         <div className="mt-8 grid gap-4 md:grid-cols-2">
           {opportunities.map((opportunity) => (
             <Card key={opportunity.id}>
-              <p className="font-bold text-violet-700">{opportunity.provider}</p>
+              <p className="font-bold text-violet-700">
+                {opportunity.provider} • {categoryLabel(profile?.stage ?? "", opportunity.category)}
+              </p>
               <h2 className="mt-2 text-2xl font-black">{opportunity.title}</h2>
               <p className="mt-3 leading-7 text-slate-600">{opportunity.description}</p>
-              <p className="mt-4 font-bold">الموعد النهائي: {opportunity.deadline}</p>
+              <p className="mt-4 font-bold">
+                الموعد النهائي: {opportunity.deadline}
+                {(() => {
+                  const days = Math.ceil(
+                    (new Date(`${opportunity.deadline}T23:59:59`).getTime() - Date.now()) /
+                      86_400_000,
+                  );
+                  return days <= 0
+                    ? " • بيقفل النهارده"
+                    : days === 1
+                      ? " • فاضل يوم واحد"
+                      : ` • فاضل ${days} يوم`;
+                })()}
+              </p>
               <p className="mt-1 text-sm text-slate-500">
                 {opportunity.verified ? "مصدر موثق" : "لسه مش موثق"}
                 {opportunity.last_verified_at

@@ -268,6 +268,71 @@ export const governorateOptions: Option[] = [
   "جنوب سيناء",
 ].map((label) => ({ value: label, label }));
 
+export const opportunityCategoryOptions: Record<Stage, Option[]> = {
+  youth: [
+    { value: "scholarship", label: "منحة" },
+    { value: "training", label: "تدريب" },
+    { value: "competition", label: "مسابقة" },
+    { value: "camp", label: "معسكر" },
+    { value: "exchange", label: "تبادل ثقافي" },
+    { value: "science_technology", label: "علوم وتكنولوجيا" },
+    { value: "arts_culture", label: "فنون وثقافة" },
+    { value: "sports", label: "رياضة" },
+    { value: "languages", label: "لغات" },
+    { value: "volunteering", label: "تطوع" },
+  ],
+  secondary: [
+    { value: "scholarship", label: "منحة" },
+    { value: "training", label: "تدريب" },
+    { value: "competition", label: "مسابقة" },
+    { value: "exchange", label: "تبادل ثقافي / سفر" },
+    { value: "certificate", label: "شهادة معتمدة" },
+    { value: "science_technology", label: "علوم وتكنولوجيا" },
+    { value: "entrepreneurship", label: "ريادة أعمال" },
+    { value: "arts_culture", label: "فنون وثقافة" },
+    { value: "sports", label: "رياضة" },
+    { value: "volunteering", label: "تطوع" },
+  ],
+  university: [
+    { value: "scholarship", label: "منحة" },
+    { value: "internship", label: "تدريب عملي" },
+    { value: "training", label: "تدريب" },
+    { value: "competition", label: "مسابقة" },
+    { value: "exchange", label: "تبادل / سفر" },
+    { value: "research", label: "بحث علمي" },
+    { value: "certificate", label: "شهادة معتمدة" },
+    { value: "entrepreneurship", label: "ريادة أعمال" },
+    { value: "career_preparation", label: "تأهيل لسوق العمل" },
+    { value: "volunteering", label: "تطوع" },
+  ],
+};
+
+/**
+ * Tracks an admin may target for an opportunity. For secondary, an empty
+ * education-system selection means every system in the stage, so every
+ * secondary track is available; selected systems narrow the track cards to
+ * the union of those systems' tracks.
+ */
+export function opportunityTrackOptions(
+  stage: Stage | "",
+  educationSystems: string[],
+): Option[] {
+  if (stage === "university") return universityTracks;
+  if (stage !== "secondary") return [];
+
+  const systems =
+    educationSystems.length > 0
+      ? educationSystems
+      : Object.keys(secondaryTracks);
+  const byValue = new Map<string, Option>();
+  for (const system of systems) {
+    for (const track of secondaryTracks[system] ?? []) {
+      byValue.set(track.value, track);
+    }
+  }
+  return [...byValue.values()];
+}
+
 export function optionLabel(options: Option[], value: string | null | undefined) {
   return options.find((option) => option.value === value)?.label ?? value ?? "";
 }
@@ -280,4 +345,16 @@ export function segmentLabels(segment: Segment) {
     optionLabel(educationSystemOptions[segment.stage], segment.educationSystem),
     optionLabel(trackOptions(segment), segment.track),
   ].filter(Boolean);
+}
+
+export function optionLabels(options: Option[], values: string[] | null | undefined) {
+  return (values ?? []).map((value) => optionLabel(options, value)).filter(Boolean);
+}
+
+export function categoryLabel(stage: Stage | "", value: string | null | undefined) {
+  if (!value) return "";
+  const options = stage
+    ? opportunityCategoryOptions[stage]
+    : Object.values(opportunityCategoryOptions).flat();
+  return optionLabel(options, value);
 }
