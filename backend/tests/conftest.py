@@ -1,5 +1,7 @@
 import os
 
+os.environ["ENVIRONMENT"] = "test"
+os.environ["REPOSITORY_BACKEND"] = "memory"
 os.environ["ALLOW_DEV_AUTH"] = "true"
 os.environ["WHATSAPP_VERIFY_TOKEN"] = "test-verify-token"
 os.environ["WHATSAPP_APP_SECRET"] = "test-app-secret"

@@ -2,33 +2,79 @@ from functools import lru_cache
 import os
 
 
+def _bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
 class Settings:
     """Environment-backed settings. Secrets are read only on the server."""
 
     def __init__(self) -> None:
-        self.environment = os.getenv("ENVIRONMENT", "local")
-        self.allow_dev_auth = os.getenv("ALLOW_DEV_AUTH", "false").lower() == "true"
-        self.supabase_url = os.getenv("SUPABASE_URL", "")
-        self.supabase_anon_key = os.getenv("SUPABASE_ANON_KEY", "")
-        self.supabase_service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-        self.supabase_jwt_secret = os.getenv("SUPABASE_JWT_SECRET", "")
-        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "")
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
-        self.whatsapp_app_secret = os.getenv("WHATSAPP_APP_SECRET", "")
-        self.whatsapp_access_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
-        self.whatsapp_phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+        self.environment = os.getenv("ENVIRONMENT", "local").strip().lower()
+        self.allow_dev_auth = _bool("ALLOW_DEV_AUTH")
+        default_backend = "memory" if self.environment in {"local", "dev", "development", "test"} else "supabase"
+        self.repository_backend = os.getenv("REPOSITORY_BACKEND", default_backend).strip().lower()
+
+        self.supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+        self.supabase_anon_key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+        # Newer Supabase projects may call the server key a secret key.
+        # Either alias is server-only; never expose it via NEXT_PUBLIC_*.
+        self.supabase_service_role_key = (
+            os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            or os.getenv("SUPABASE_SECRET_KEY", "").strip()
+        )
+        self.supabase_jwt_secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+        self.supabase_jwks_url = os.getenv("SUPABASE_JWKS_URL", "").strip()
+        if not self.supabase_jwks_url and self.supabase_url:
+            self.supabase_jwks_url = f"{self.supabase_url}/auth/v1/.well-known/jwks.json"
+        self.supabase_jwt_issuer = os.getenv("SUPABASE_JWT_ISSUER", "").strip()
+        if not self.supabase_jwt_issuer and self.supabase_url:
+            self.supabase_jwt_issuer = f"{self.supabase_url}/auth/v1"
+        self.supabase_timeout_seconds = _float("SUPABASE_TIMEOUT_SECONDS", 15.0)
+
+        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        self.gemini_timeout_seconds = _float("GEMINI_TIMEOUT_SECONDS", 30.0)
+        self.gemini_max_output_tokens = _int("GEMINI_MAX_OUTPUT_TOKENS", 700)
+        self.gemini_temperature = _float("GEMINI_TEMPERATURE", 0.2)
+        self.ai_daily_message_limit = _int("AI_DAILY_MESSAGE_LIMIT", 50)
+        self.ai_daily_tool_limit = _int("AI_DAILY_TOOL_LIMIT", 100)
+
+        self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
+        self.whatsapp_app_secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+        self.whatsapp_access_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+        self.whatsapp_phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
         self.cors_origins = [
-            origin.strip()
+            origin.strip().rstrip("/")
             for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
             if origin.strip()
         ]
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment in {"production", "prod", "staging"}
 
     @property
     def integrations(self) -> dict[str, bool]:
         return {
             "supabase": bool(self.supabase_url and self.supabase_anon_key),
             "supabase_service_role": bool(self.supabase_service_role_key),
+            "supabase_jwt": bool(self.supabase_jwt_secret or self.supabase_jwks_url),
             "gemini": bool(self.gemini_api_key),
             "whatsapp": bool(
                 self.whatsapp_verify_token
@@ -37,6 +83,42 @@ class Settings:
                 and self.whatsapp_phone_number_id
             ),
         }
+
+    def configuration_errors(self) -> list[str]:
+        errors: list[str] = []
+        if self.repository_backend not in {"memory", "supabase"}:
+            errors.append("REPOSITORY_BACKEND must be 'memory' or 'supabase'")
+        if self.is_production and self.allow_dev_auth:
+            errors.append("ALLOW_DEV_AUTH must be false in production/staging")
+        if self.is_production and self.repository_backend != "supabase":
+            errors.append("REPOSITORY_BACKEND must be 'supabase' in production/staging")
+        if self.repository_backend == "supabase":
+            if not self.supabase_url:
+                errors.append("SUPABASE_URL is required for the Supabase repository")
+            if not self.supabase_service_role_key:
+                errors.append(
+                    "SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) is required "
+                    "for the Supabase repository"
+                )
+        if self.is_production:
+            if not self.cors_origins or "*" in self.cors_origins:
+                errors.append("CORS_ORIGINS must list exact frontend origins in production/staging")
+            if not (self.supabase_jwt_secret or self.supabase_jwks_url):
+                errors.append("Supabase JWT verification is not configured")
+        if self.supabase_timeout_seconds <= 0:
+            errors.append("SUPABASE_TIMEOUT_SECONDS must be positive")
+        if self.gemini_timeout_seconds <= 0:
+            errors.append("GEMINI_TIMEOUT_SECONDS must be positive")
+        if self.gemini_max_output_tokens <= 0:
+            errors.append("GEMINI_MAX_OUTPUT_TOKENS must be positive")
+        if self.ai_daily_message_limit < 0 or self.ai_daily_tool_limit < 0:
+            errors.append("AI daily limits cannot be negative")
+        return errors
+
+    def validate(self) -> None:
+        errors = self.configuration_errors()
+        if errors:
+            raise RuntimeError("Invalid SUMM backend configuration: " + "; ".join(errors))
 
 
 @lru_cache

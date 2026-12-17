@@ -8,14 +8,14 @@
 - `frontend/`: Next.js + TypeScript + Tailwind، عربي RTL، صفحات رئيسية ودخول وفرص ومساعد بوصلة.
 - `backend/`: FastAPI مع:
   - Health/Readiness
-  - حد مصادقة آمن: Supabase JWT في الإنتاج، ووضع تطوير صريح محليًا فقط
+  - حد مصادقة آمن: Supabase JWT بنوعيه HS256 وJWKS في الإنتاج، ووضع تطوير صريح محليًا فقط
   - فرص مع عزل صارم حسب المرحلة والصف ونظام التعليم والمسار
   - ملف طالب: الاهتمامات قابلة للتعديل، وبيانات المرحلة مقفولة
   - طلب تغيير مرحلة دون تغيير البيانات قبل الاعتماد
   - محادثات ورسائل وتحويل لموظف
   - AI Chat مؤسس على الفرص الظاهرة للطالب فقط
   - AI Tools محددة، وتأكيد قبل الإجراءات المؤثرة
-  - Gemini اختياري عند توفر مفتاح خادم
+  - Gemini اختياري عند توفر مفتاح خادم، مع timeout وحدود استخدام يومية وfallback صادق
   - WhatsApp Webhook verification + HMAC signature + idempotency
   - Audit وUsage للأدمن
 - `supabase/migrations/`: مخطط PostgreSQL وRLS للمؤسسات والعضويات والملفات والفرص والمحادثات والرسائل وحسابات واتساب والقوالب والاستخدام والتدقيق والاشتراكات.
@@ -25,10 +25,14 @@
 
 ## ملحوظة مهمة عن البيانات الحالية
 
-Backend يستخدم حاليًا Repository داخل الذاكرة لتشغيل واختبار الأساس محليًا قبل إنشاء
-حسابات خارجية. هذا ليس تخزين إنتاج دائمًا. مخطط Supabase جاهز، والخطوة التالية بعد
-إنشاء مشروع Supabase هي استبدال Repository المحلي باستعلامات PostgreSQL/Supabase
-واختبار RLS بين طالبين وجهتين.
+الـBackend فيه Adapter إنتاجي عبر Supabase PostgREST/PostgreSQL باستخدام مفتاح
+خادمي فقط، مع فحوص صلاحية وعزل صريحة في FastAPI لأن مفتاح الخادم يتجاوز RLS.
+وضع الذاكرة `REPOSITORY_BACKEND=memory` للتشغيل المحلي والاختبارات فقط؛
+الإنتاج يرفضه ويرفض Dev Auth ويفشل مغلقًا لو إعداد Supabase ناقص.
+
+الكود جاهز للاستضافة لكنه **غير منشور وغير متصل بـGemini فعليًا بعد**. بعد نشر
+الـBackend على HTTPS وضبط أسراره في الاستضافة، يوضع رابطه في
+`NEXT_PUBLIC_API_URL` في Vercel حتى تعمل بوصلة في الإنتاج.
 
 ## التشغيل المحلي من غير Docker
 
@@ -40,7 +44,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env
-ALLOW_DEV_AUTH=true uvicorn app.main:app --reload --port 8000
+REPOSITORY_BACKEND=memory ALLOW_DEV_AUTH=true uvicorn app.main:app --reload --port 8000
 ```
 
 افتح:
@@ -126,8 +130,9 @@ supabase db push
 7. أنشئ مستخدم أدمن، ثم حدّث `profiles.role` إلى `admin` من SQL Editor بعناية.
 8. اختبر RLS بحساب طالب ثانوي وحساب طالب جامعة وجهتين مختلفتين قبل أي إطلاق.
 
-> إذا كان مشروع Supabase يستخدم مفاتيح JWT غير متماثلة، يجب تحديث Backend
-> للتحقق عبر JWKS بدل `SUPABASE_JWT_SECRET`.
+> الـBackend يدعم `SUPABASE_JWT_SECRET` للمشاريع القديمة HS256، ويدعم مفاتيح
+> Supabase غير المتماثلة عبر JWKS. رابط JWKS يُشتق من `SUPABASE_URL` تلقائيًا
+> أو يمكن ضبطه صراحة في `SUPABASE_JWKS_URL`.
 
 ### Gemini
 
@@ -176,10 +181,10 @@ supabase db push
 
 ## الخطوات التالية المقترحة
 
-1. إنشاء GitHub وSupabase وربط المشروع.
-2. تطبيق Migration واستبدال Repository المحلي بـPostgreSQL.
-3. إكمال Onboarding الحقيقي بكل أنظمة التعليم والمسارات.
-4. لوحة جهات ناشرة ومراجعة فرص.
-5. ربط Gemini واختبار جودة الردود وحدود التكلفة.
+1. اختيار استضافة Backend ونشره من `backend/Dockerfile` على HTTPS.
+2. ضبط متغيرات Supabase الخادمية في الاستضافة والتحقق من `/health` و`/ready`.
+3. إنشاء مفتاح Gemini وحفظه في أسرار الـBackend فقط مع تنبيهات تكلفة.
+4. ضبط `NEXT_PUBLIC_API_URL` في Vercel وإعادة نشر الواجهة واختبار بوصلة والعزل.
+5. اختبار RLS والعزل بحسابات من قطاعات وجهات مختلفة.
 6. ربط WhatsApp برقم اختبار ثم رقم إنتاج وقوالب معتمدة.
 7. نشر تجريبي مغلق لمجموعة صغيرة قبل الإطلاق العام.

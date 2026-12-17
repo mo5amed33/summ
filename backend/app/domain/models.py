@@ -30,9 +30,9 @@ class Profile(BaseModel):
     last_name: str = ""
     role: Role = Role.student
     organization_id: str | None = None
-    stage: Stage = Stage.secondary
-    grade: str = "grade_1"
-    education_system: str = "general"
+    stage: Stage | None = None
+    grade: str | None = None
+    education_system: str | None = None
     track: str | None = None
     governorate: str | None = None
     city: str | None = None
@@ -43,11 +43,12 @@ class Profile(BaseModel):
     whatsapp_opt_in: bool = False
     notification_channel: str = "web"
     reminder_days_before: int = 1
+    onboarding_completed: bool = False
 
 
 class Opportunity(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
-    organization_id: str = "org_summ"
+    organization_id: str | None = None
     title: str
     provider: str
     description: str
@@ -61,8 +62,10 @@ class Opportunity(BaseModel):
     application_url: str
     source_url: str
     verified: bool = False
+    verification_confidence: int | None = None
     last_verified_at: datetime | None = None
     status: str = "published"
+    created_by: str | None = None
     created_at: datetime = Field(default_factory=now)
 
 
@@ -108,7 +111,7 @@ class StageChangeRequestCreate(BaseModel):
 
 
 class ConversationCreate(BaseModel):
-    channel: str = "web"
+    channel: str = Field(default="web", pattern="^(web|whatsapp)$")
     subject: str | None = None
 
 

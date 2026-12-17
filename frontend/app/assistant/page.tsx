@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, backendAuthHeaders } from "@/lib/api";
 
 export default function AssistantPage() {
   const [message, setMessage] = useState("إيه الفرص المناسبة ليا؟");
@@ -17,16 +17,24 @@ export default function AssistantPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(process.env.NEXT_PUBLIC_ENABLE_DEV_AUTH === "true"
-            ? { "X-Dev-User": "dev-student" }
-            : {}),
+          ...(await backendAuthHeaders()),
         },
         body: JSON.stringify({ message }),
       });
-      const data = await response.json();
-      setAnswer(data.answer ?? data.detail ?? "تعذر الحصول على رد.");
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        setAnswer("لازم تسجل دخولك الأول عشان بوصلة تقدر تشوف الفرص المناسبة لبياناتك.");
+      } else if (response.status === 409) {
+        setAnswer("كمّل بياناتك الأول، وبعدها بوصلة هتقدر ترد من الفرص المناسبة لمرحلتك وصفك.");
+      } else if (response.status === 429) {
+        setAnswer("وصلت لحد استخدام بوصلة النهارده. جرّب تاني بكرة أو تواصل مع الدعم.");
+      } else if (!response.ok) {
+        setAnswer("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.");
+      } else {
+        setAnswer(data.answer ?? "تعذر الحصول على رد.");
+      }
     } catch {
-      setAnswer("Backend غير متاح حاليًا. شغّله محليًا ثم حاول مرة أخرى.");
+      setAnswer("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.");
     } finally {
       setLoading(false);
     }
