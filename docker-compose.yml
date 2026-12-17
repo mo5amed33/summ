@@ -1,0 +1,39 @@
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - ./backend/.env
+    environment:
+      ENVIRONMENT: local
+      ALLOW_DEV_AUTH: "true"
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_ENABLE_DEV_AUTH: "true"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  # Optional internal automation. Enable with:
+  # docker compose --profile automation up n8n
+  n8n:
+    image: n8nio/n8n:latest
+    profiles: ["automation"]
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
