@@ -1,23 +1,65 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  destinationForProfile,
+  ensureProfile,
+  friendlyAuthError,
+  getCurrentUser,
+} from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  async function submit() {
+  useEffect(() => {
+    let active = true;
+    getCurrentUser()
+      .then(async (user) => {
+        if (!active || !user) return;
+        const profile = await ensureProfile(user);
+        if (active) router.replace(destinationForProfile(profile));
+      })
+      .catch(() => {
+        if (active) setMessage("تعذر تجهيز ملفك. حدّث الصفحة وحاول تاني.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage("");
     if (!supabase) {
       setMessage("Supabase Auth غير مضبوط بعد. أضف متغيرات البيئة العامة لتفعيل الدخول الحقيقي.");
       return;
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setMessage(error ? error.message : "تم تسجيل الدخول بنجاح.");
+    setLoading(true);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error || !data.user) {
+      setLoading(false);
+      setMessage(friendlyAuthError(error?.message ?? "تعذر تسجيل الدخول."));
+      return;
+    }
+    try {
+      const profile = await ensureProfile(data.user);
+      router.replace(destinationForProfile(profile));
+    } catch {
+      setLoading(false);
+      setMessage("تم تسجيل الدخول، لكن تعذر تجهيز ملفك. حاول تاني.");
+    }
   }
 
   return (
@@ -27,31 +69,48 @@ export default function LoginPage() {
       </Link>
       <Card className="mt-5">
         <h1 className="text-3xl font-black">تسجيل الدخول</h1>
-        <label className="mt-6 block font-bold">
-          البريد الإلكتروني
-          <input
-            className="mt-2 w-full rounded-xl border border-slate-300 p-3"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            dir="ltr"
-          />
-        </label>
-        <label className="mt-4 block font-bold">
-          كلمة المرور
-          <input
-            className="mt-2 w-full rounded-xl border border-slate-300 p-3"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            dir="ltr"
-          />
-        </label>
-        <Button className="mt-6 w-full" onClick={submit}>
-          دخول
-        </Button>
-        {message && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-amber-900">{message}</p>}
+        <form onSubmit={submit}>
+          <label className="mt-6 block font-bold">
+            البريد الإلكتروني
+            <input
+              className="mt-2 w-full rounded-xl border border-slate-300 p-3"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              dir="ltr"
+              required
+            />
+          </label>
+          <label className="mt-4 block font-bold">
+            كلمة المرور
+            <input
+              className="mt-2 w-full rounded-xl border border-slate-300 p-3"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              dir="ltr"
+              required
+            />
+          </label>
+          <Button className="mt-6 w-full" type="submit" disabled={loading}>
+            {loading ? "جاري تسجيل الدخول..." : "دخول"}
+          </Button>
+        </form>
+        {message && (
+          <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
+        )}
+        <p className="mt-6 text-slate-600">
+          لسه معندكش حساب؟{" "}
+          <Link href="/signup" className="font-bold text-violet-800">
+            إنشاء حساب
+          </Link>
+        </p>
       </Card>
+      <Link href="/" className="mt-5 inline-block font-bold text-violet-800">
+        رجوع للرئيسية
+      </Link>
     </section>
   );
 }

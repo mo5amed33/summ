@@ -12,7 +12,7 @@ export default function HomePage() {
         منح وتدريبات ومسابقات مجانية مناسبة لصفك وقسمك، مع مصدر واضح وتنبيه قبل ما تقفل.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <Link href="/login" className="rounded-xl bg-violet-700 px-6 py-3 font-bold text-white">
+        <Link href="/signup" className="rounded-xl bg-violet-700 px-6 py-3 font-bold text-white">
           ابدأ دلوقتي مجانًا
         </Link>
         <Link href="/dashboard" className="rounded-xl border border-violet-700 px-6 py-3 font-bold text-violet-800">

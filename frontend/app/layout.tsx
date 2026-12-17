@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AuthNav } from "@/components/auth-nav";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,11 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="text-2xl font-black text-violet-800">
             SUMM
           </Link>
-          <nav className="flex gap-4 font-bold">
-            <Link href="/dashboard">فرصي</Link>
-            <Link href="/assistant">بوصلة</Link>
-            <Link href="/login">تسجيل الدخول</Link>
-          </nav>
+          <AuthNav />
         </header>
         <main className="mx-auto max-w-6xl px-5 pb-16">{children}</main>
       </body>
