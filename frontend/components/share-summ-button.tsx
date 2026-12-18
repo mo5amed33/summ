@@ -4,56 +4,49 @@ import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 
 /**
- * «شارك SUMM»: Web Share API where available, copy-link fallback
- * elsewhere. Shares the site origin only — never user data.
+ * «شارك SUMM» — drawer-menu only (Mohamed asked to keep it off the
+ * homepage). Web Share API with a copy-link fallback; shares the site
+ * origin only, never any user data.
  */
-export function ShareSummButton({ className = "" }: { className?: string }) {
+export function ShareSummButton() {
   const { tr } = useLanguage();
-  const [feedback, setFeedback] = useState("");
+  const [copied, setCopied] = useState(false);
 
   async function share() {
-    const url =
-      typeof window !== "undefined"
-        ? window.location.origin
-        : "https://summ-rose.vercel.app";
+    const url = window.location.origin;
+    const title = "SUMM";
     const text = tr(
-      "جرّب SUMM: فرص ومنح وتدريبات مجانية مناسبة لمرحلتك وصفك بالظبط.",
-      "Try SUMM: free opportunities, scholarships, and training matched exactly to your stage and grade.",
+      "فرص ومنح وتدريبات مجانية مناسبة لمرحلتك وصفك على SUMM",
+      "Free scholarships, trainings, and competitions matched to your stage and grade on SUMM",
     );
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: "SUMM", text, url });
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch {
+        // Share sheet dismissed — stay silent.
         return;
       }
-      throw new Error("share-unavailable");
-    } catch (error) {
-      // User dismissed the share sheet: stay silent.
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      try {
-        await navigator.clipboard.writeText(`${text}\n${url}`);
-        setFeedback(tr("اتنسخ رابط الدعوة ✓", "Invite link copied ✓"));
-      } catch {
-        setFeedback(url);
-      }
-      window.setTimeout(() => setFeedback(""), 4000);
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // Clipboard unavailable; nothing else sensible to do here.
     }
   }
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={share}
-        className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-teal-600 bg-white px-4 py-2 text-sm font-bold text-teal-800 transition hover:bg-teal-50 ${className}`}
-      >
-        <span aria-hidden="true">↗</span>
-        {tr("شارك SUMM", "Share SUMM")}
-      </button>
-      {feedback && (
-        <span role="status" className="text-sm font-bold text-teal-800">
-          {feedback}
-        </span>
-      )}
-    </span>
+    <button
+      type="button"
+      onClick={() => void share()}
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-full bg-slate-50 px-3.5 py-2 text-start text-[15px] font-bold text-slate-800 transition hover:bg-violet-50"
+    >
+      <span aria-hidden="true" className="w-6 text-center text-xl leading-none">↗</span>
+      <span className="min-w-0 break-words">
+        {copied ? tr("اتنسخ رابط الدعوة ✓", "Invite link copied ✓") : tr("شارك SUMM", "Share SUMM")}
+      </span>
+    </button>
   );
 }

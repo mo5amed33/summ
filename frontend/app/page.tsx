@@ -224,29 +224,6 @@ export default function HomePage() {
                 </Link>
               )}
             </div>
-            <ul className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] font-bold text-slate-600">
-              {[
-                tr("عزل كامل حسب بياناتك", "Fully isolated to your profile"),
-                tr("مصدر واضح لكل فرصة", "A clear source for every opportunity"),
-                tr("من غير زحمة مراحل تانية", "No noise from other stages"),
-              ].map((item) => (
-                <li key={item} className="inline-flex items-center gap-1.5">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-3.5 w-3.5 text-violet-700"
-                  >
-                    <path d="m4.5 12.5 5 5 10-11" />
-                  </svg>
-                  {item}
-                </li>
-              ))}
-            </ul>
           </div>
 
           <HeroVideo />

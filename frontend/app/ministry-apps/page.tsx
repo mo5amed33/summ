@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AppDirectoryCard } from "@/components/app-directory-card";
+import { AppDirectoryCard, officialFaviconUrl } from "@/components/app-directory-card";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import {
   MessageBanner,
@@ -382,7 +382,7 @@ export default function MinistryAppsPage() {
                 key={app.id}
                 name={name}
                 brief={summary}
-                logoUrl={app.logo_url}
+                logoUrl={app.logo_url ?? officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
                 saved={savedIds.has(app.id)}
                 saveBusy={busyId === app.id}
                 onToggleSaved={() => void toggleSaved(app)}

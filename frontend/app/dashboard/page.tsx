@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { AchievementBadges } from "@/components/achievement-badges";
-import { CollapsibleSection } from "@/components/collapsible-section";
 import { YearlyGoals } from "@/components/yearly-goals";
 import { SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
@@ -50,6 +49,8 @@ export default function DashboardPage() {
   const [category, setCategory] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [openTile, setOpenTile] = useState<"goals" | "badges" | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -245,28 +246,72 @@ export default function DashboardPage() {
       </div>
 
       {profile && (
-        <section aria-labelledby="university-apps-title" className="mt-4 rounded-[20px] border border-violet-200 bg-violet-50 p-4 shadow-sm">
-          <h2 id="university-apps-title" className="text-lg font-extrabold text-violet-950">
-            {tr("تطبيقات هتساعدك", "Apps that can help you")}
-          </h2>
-          <p className="mt-1 text-[15px] leading-6 text-violet-900">
-            {tr("تطبيقات ومنصات مناسبة لمرحلتك وصفك، وخطوات التسجيل فيها.", "Apps and platforms matched to your stage and grade, with registration steps.")}
-          </p>
-          <Link href="/university-apps" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white">
-            {tr("افتح تطبيقات هتساعدك", "Open Apps that can help you")}
-          </Link>
-        </section>
-      )}
-
-      {profile && (
-        <CollapsibleSection title={tr("أهداف السنة", "Yearly goals")}>
-          <YearlyGoals userId={profile.id} embedded />
-        </CollapsibleSection>
-      )}
-      {profile && (
-        <CollapsibleSection title={tr("شاراتك التحفيزية", "Your achievement badges")}>
-          <AchievementBadges userId={profile.id} embedded />
-        </CollapsibleSection>
+        <>
+          <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+            {(
+              [
+                {
+                  id: "goals" as const,
+                  icon: "◎",
+                  label: tr("أهداف السنة", "Yearly goals"),
+                },
+                {
+                  id: "badges" as const,
+                  icon: "★",
+                  label: tr("شاراتك التحفيزية", "Your badges"),
+                },
+              ]
+            ).map((tile) => (
+              <button
+                key={tile.id}
+                type="button"
+                aria-expanded={openTile === tile.id}
+                onClick={() =>
+                  setOpenTile((current) => (current === tile.id ? null : tile.id))
+                }
+                className={`flex aspect-square max-h-32 min-h-24 w-full flex-col items-center justify-center gap-1.5 rounded-[20px] border p-2 text-center shadow-sm transition ${
+                  openTile === tile.id
+                    ? "border-violet-700 bg-violet-700 text-white"
+                    : "border-slate-200 bg-white text-slate-800 hover:border-violet-300 hover:bg-violet-50"
+                }`}
+              >
+                <span aria-hidden="true" className="text-2xl leading-none">
+                  {tile.icon}
+                </span>
+                <span className="break-words text-[13px] font-extrabold leading-4 sm:text-sm">
+                  {tile.label}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`text-sm leading-none transition-transform ${openTile === tile.id ? "rotate-180" : ""}`}
+                >
+                  ▾
+                </span>
+              </button>
+            ))}
+            <Link
+              href="/university-apps"
+              className="flex aspect-square max-h-32 min-h-24 w-full flex-col items-center justify-center gap-1.5 rounded-[20px] border border-slate-200 bg-white p-2 text-center text-slate-800 shadow-sm transition hover:border-violet-300 hover:bg-violet-50"
+            >
+              <span aria-hidden="true" className="text-2xl leading-none">⌂</span>
+              <span className="break-words text-[13px] font-extrabold leading-4 sm:text-sm">
+                {tr("تطبيقات هتساعدك", "Apps that can help you")}
+              </span>
+              <span aria-hidden="true" className="text-sm leading-none text-violet-700">
+                ←
+              </span>
+            </Link>
+          </div>
+          {openTile && (
+            <section className="summ-enter mt-3 rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm">
+              {openTile === "goals" ? (
+                <YearlyGoals userId={profile.id} embedded />
+              ) : (
+                <AchievementBadges userId={profile.id} embedded />
+              )}
+            </section>
+          )}
+        </>
       )}
 
       {message && (
@@ -287,43 +332,6 @@ export default function DashboardPage() {
           placeholder={tr("ابحث في فرصك...", "Search your opportunities...")}
           className="min-h-11 w-full rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base"
         />
-        <CollapsibleSection
-          title={tr("فرز حسب النوع", "Filter by type")}
-          badge={category ? categories.find((c) => c.value === category)?.label : undefined}
-          className="!mt-3"
-        >
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-pressed={category === ""}
-            onClick={() => setCategory("")}
-            className={`min-h-11 rounded-full border px-4 py-2 font-bold transition ${
-              category === ""
-                ? "border-violet-700 bg-violet-700 text-white"
-                : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
-            }`}
-          >
-            {tr("كل الأنواع", "All types")}
-          </button>
-          {categories.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={category === option.value}
-              onClick={() =>
-                setCategory(category === option.value ? "" : option.value)
-              }
-              className={`min-h-11 rounded-full border px-4 py-2 font-bold transition ${
-                category === option.value
-                  ? "border-violet-700 bg-violet-700 text-white"
-                  : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        </CollapsibleSection>
       </div>
 
       <section aria-labelledby="closing-soon-title" className="mt-8">
@@ -361,15 +369,74 @@ export default function DashboardPage() {
       </section>
 
       <section aria-labelledby="all-opportunities-title" className="mt-10">
-        <h2
-          id="all-opportunities-title"
-          className="text-xl font-extrabold sm:text-2xl"
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            id="all-opportunities-title"
+            className="text-xl font-extrabold sm:text-2xl"
+          >
+            {tr("كل الفرص", "All opportunities")}{" "}
+            <span className="text-base font-bold text-slate-600">
+              ({rest.length.toLocaleString(locale)})
+            </span>
+          </h2>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-label={tr("فرز حسب النوع", "Filter by type")}
+            title={tr("فرز حسب النوع", "Filter by type")}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 py-1 text-sm font-bold transition ${
+              category
+                ? "border-violet-700 bg-violet-700 text-white"
+                : "border-slate-200 bg-white text-violet-800 hover:border-violet-400 hover:bg-violet-50"
+            }`}
+          >
+            {category
+              ? categories.find((c) => c.value === category)?.label
+              : tr("فرز", "Filter")}
+            <span
+              aria-hidden="true"
+              className={`leading-none transition-transform ${filtersOpen ? "rotate-180" : ""}`}
+            >
+              ▾
+            </span>
+          </button>
+        </div>
+        {filtersOpen && (
+          <div className="summ-enter mt-3">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-pressed={category === ""}
+          onClick={() => setCategory("")}
+          className={`min-h-11 rounded-full border px-4 py-2 font-bold transition ${
+            category === ""
+              ? "border-violet-700 bg-violet-700 text-white"
+              : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
+          }`}
         >
-          {tr("كل الفرص", "All opportunities")}{" "}
-          <span className="text-base font-bold text-slate-600">
-            ({rest.length.toLocaleString(locale)})
-          </span>
-        </h2>
+          {tr("كل الأنواع", "All types")}
+        </button>
+        {categories.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={category === option.value}
+            onClick={() =>
+              setCategory(category === option.value ? "" : option.value)
+            }
+            className={`min-h-11 rounded-full border px-4 py-2 font-bold transition ${
+              category === option.value
+                ? "border-violet-700 bg-violet-700 text-white"
+                : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+          </div>
+        )}
         <p className="mt-1 text-[14px] leading-6 text-slate-600">
           {tr(
             "باقي الفرص المنشورة المناسبة ليك، بعد اللي قربت تقفل فوق.",

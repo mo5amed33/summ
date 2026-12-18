@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AppDirectoryCard } from "@/components/app-directory-card";
+import { AppDirectoryCard, officialFaviconUrl } from "@/components/app-directory-card";
 import {
   MessageBanner,
   StateCard,
@@ -18,8 +18,6 @@ import {
 } from "@/lib/student-workspace";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
-import { segmentLabels } from "@/lib/taxonomy";
-import { profileSegment } from "@/lib/profile";
 
 const pricingLabels: Record<UniversityApp["pricing_model"], string> = {
   free: "مجاني",
@@ -144,11 +142,6 @@ export default function UniversityAppsPage() {
         title={tr("تطبيقات هتساعدك", "Apps that can help you")}
         description={tr("تطبيقات ومنصات منشورة ومتوافقة مع مرحلتك وصفك بالظبط، مع روابط وخطوات التسجيل.", "Published apps and platforms matched exactly to your stage and grade, with links and registration steps.")}
       />
-      {profile && (
-        <p className="mt-3 break-words rounded-2xl bg-violet-50 p-4 font-bold leading-7 text-violet-900">
-          العرض الحالي مضبوط على: {segmentLabels(profileSegment(profile)).join(" • ")}
-        </p>
-      )}
       <MessageBanner message={message} tone={messageTone} />
 
       <div className="mt-4 grid min-w-0 gap-3">
@@ -202,7 +195,7 @@ export default function UniversityAppsPage() {
                 key={app.id}
                 name={app.name}
                 brief={app.summary}
-                logoUrl={app.logo_url}
+                logoUrl={app.logo_url ?? officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
                 saved={savedIds.has(app.id)}
                 saveBusy={busyId === app.id}
                 onToggleSaved={() => void toggleSaved(app)}

@@ -12,6 +12,32 @@ import { secondaryButtonClass } from "@/components/workspace-ui";
  * requirements, and category. The save icon works without opening.
  */
 
+/**
+ * Real app icon from the app's own official domain (its /favicon.ico).
+ * Store/source-only links are skipped; the card falls back to the app's
+ * initial letter if the icon fails to load. No expiring/hotlinked URLs.
+ */
+export function officialFaviconUrl(
+  ...urls: Array<string | null | undefined>
+): string | null {
+  for (const url of urls) {
+    if (!url) continue;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") continue;
+      if (
+        ["play.google.com", "apps.apple.com", "apple.co"].includes(parsed.hostname)
+      ) {
+        continue;
+      }
+      return `${parsed.origin}/favicon.ico`;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export type AppDirectoryLink = {
   href: string;
   label: string;
@@ -72,6 +98,8 @@ function DotsIcon() {
 
 export function AppDirectoryCard(props: AppDirectoryCardProps) {
   const [open, setOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const showLogo = Boolean(props.logoUrl) && !logoFailed;
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -123,12 +151,13 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           aria-label={`${props.detailsLabel}: ${props.name}`}
           className="flex w-full min-w-0 items-start gap-2.5 rounded-[20px] p-3 text-start sm:p-3.5"
         >
-          {props.logoUrl ? (
+          {showLogo ? (
             // Admin-provided logos can live on arbitrary verified hosts.
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={props.logoUrl}
+              src={props.logoUrl as string}
               alt=""
+              onError={() => setLogoFailed(true)}
               className="h-10 w-10 shrink-0 rounded-xl border border-slate-100 object-contain"
               loading="lazy"
             />
@@ -184,11 +213,12 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               className="summ-enter relative max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-[20px] border border-slate-200 bg-white p-4 shadow-2xl sm:p-5"
             >
               <div className="flex min-w-0 items-start gap-3">
-                {props.logoUrl ? (
+                {showLogo ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={props.logoUrl}
+                    src={props.logoUrl as string}
                     alt=""
+                    onError={() => setLogoFailed(true)}
                     className="h-11 w-11 shrink-0 rounded-2xl border border-slate-100 object-contain"
                     loading="lazy"
                   />

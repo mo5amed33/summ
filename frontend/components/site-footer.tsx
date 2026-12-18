@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import {
@@ -62,9 +63,10 @@ function FooterAnchor({
 }
 
 export function SiteFooter() {
+  const pathname = usePathname();
   const { language, tr } = useLanguage();
   const [settings, setSettings] = useState<FooterSettings>(defaultFooterSettings);
-  const [signedIn, setSignedIn] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [hasStage, setHasStage] = useState(false);
   const year = new Date().getFullYear();
 
@@ -84,6 +86,7 @@ export function SiteFooter() {
     }
     void loadSettings();
     if (!supabase) {
+      setSignedIn(false);
       return () => {
         active = false;
       };
@@ -117,6 +120,12 @@ export function SiteFooter() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // Footer is for guests and the homepage; once a student is signed in
+  // and inside their own pages, hide it so their workspace stays clean.
+  // While auth is still resolving off the homepage, render nothing to
+  // avoid a footer flash for signed-in students.
+  if (pathname !== "/" && signedIn !== false) return null;
 
   const brandName =
     localizedFooterText(language, settings.brandNameAr, settings.brandNameEn) ||

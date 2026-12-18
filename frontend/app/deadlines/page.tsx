@@ -35,7 +35,7 @@ import { supabase } from "@/lib/supabase";
 import { ClosingCalendar } from "@/components/closing-calendar";
 import { useLanguage } from "@/lib/i18n";
 
-type Filter = "today" | "week" | "overdue" | "upcoming" | "completed" | "all";
+type Filter = "today" | "week" | "overdue" | "completed" | "all";
 type TaskForm = {
   course_id: string;
   title: string;
@@ -126,21 +126,11 @@ function DeadlinesContent() {
       today: open.filter((task) => new Date(task.due_at) <= endToday),
       week: open.filter((task) => new Date(task.due_at) <= endWeek),
       overdue: open.filter((task) => new Date(task.due_at) < now),
-      upcoming: open.filter((task) => new Date(task.due_at) >= now),
       completed: tasks.filter((task) => task.status === "completed"),
       all: tasks,
     } satisfies Record<Filter, CourseTask[]>;
   }, [tasks]);
 
-  const planTasks = useMemo(() => {
-    const priorityWeight = { urgent: 0, high: 1, normal: 2, low: 3 };
-    return [...groups.week].sort(
-      (a, b) =>
-        new Date(a.due_at).getTime() - new Date(b.due_at).getTime() ||
-        priorityWeight[a.priority] - priorityWeight[b.priority],
-    );
-  }, [groups.week]);
-  const planMinutes = planTasks.reduce((sum, task) => sum + (task.estimated_minutes ?? 0), 0);
 
   function edit(task: CourseTask) {
     setFormOpen(true);
@@ -312,26 +302,6 @@ function DeadlinesContent() {
         ))}
       </div>
 
-      <Card className="mt-3 border-violet-200 bg-violet-50 p-4">
-        <h2 className="text-xl font-black text-violet-950">{tr("خطة مساعد SUMM للأسبوع", "Your SUMM Assistant weekly plan")}</h2>
-        {planTasks.length === 0 ? (
-          <p className="mt-2 leading-7 text-violet-900">
-            مفيش مهام مفتوحة مستحقة خلال 7 أيام. ضيف مهمة جديدة لو عندك ديدلاين قريب.
-          </p>
-        ) : (
-          <>
-            <p className="mt-2 leading-7 text-violet-900">
-              ابدأ بـ«{planTasks[0].title}» لأنه الأقرب في الموعد
-              {planTasks[0].courses?.title ? ` ضمن ${planTasks[0].courses.title}` : ""}.
-              عندك {planTasks.length} مهمة مفتوحة هذا الأسبوع
-              {planMinutes > 0 ? ` بوقت تقديري إجمالي ${planMinutes} دقيقة` : ""}.
-            </p>
-            <p className="mt-2 text-sm leading-6 text-violet-800">
-              الترتيب ده محسوب من مواعيدك وأولوياتك المحفوظة، مش تخمين.
-            </p>
-          </>
-        )}
-      </Card>
 
       {formOpen && (
       <Card className="mt-4 p-4 sm:p-5">
@@ -461,7 +431,6 @@ function DeadlinesContent() {
             ["today", "النهارده"],
             ["week", "الأسبوع"],
             ["overdue", "متأخر"],
-            ["upcoming", "القادم"],
             ["completed", "خلص"],
             ["all", "الكل"],
           ] as Array<[Filter, string]>
