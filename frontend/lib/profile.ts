@@ -142,6 +142,21 @@ export function friendlyAuthError(message: string, code?: string) {
       ? `لأسباب أمنية، استنى ${cooldown[1]} ثانية قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.`
       : "لأسباب أمنية، استنى دقيقة قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.";
   }
+  if (
+    normalized.includes("token has expired") ||
+    normalized.includes("otp expired") ||
+    code === "otp_expired"
+  ) {
+    return "كود التأكيد انتهت صلاحيته. اطلب كود جديد واستخدم أحدث رسالة وصلتك.";
+  }
+  if (
+    normalized.includes("invalid token") ||
+    normalized.includes("token is invalid") ||
+    normalized.includes("invalid otp") ||
+    code === "otp_invalid"
+  ) {
+    return "كود التأكيد غير صحيح. راجع الـ6 أرقام من أحدث رسالة وحاول تاني، أو اضغط رابط التأكيد في الرسالة.";
+  }
   if (normalized.includes("invalid login credentials")) {
     return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
   }

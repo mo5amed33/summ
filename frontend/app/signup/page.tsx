@@ -26,6 +26,8 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [confirmationCode, setConfirmationCode] = useState("");
+  const [verifyingCode, setVerifyingCode] = useState(false);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -122,7 +124,7 @@ export default function SignupPage() {
     setNeedsConfirmation(true);
     setResendCooldown(60);
     setMessage(
-      "تم إنشاء الحساب وبعتنا رسالة التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واضغط رابط التأكيد. لو موصلتش، استنى دقيقة واضغط إعادة الإرسال مرة واحدة.",
+      "تم إنشاء الحساب وبعتنا كود التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واكتب الكود المكون من 6 أرقام هنا. تقدر كمان تضغط رابط التأكيد في نفس الرسالة.",
     );
   }
 
@@ -144,8 +146,42 @@ export default function SignupPage() {
     setMessage(
       error
         ? friendlyAuthError(error.message, error.code)
-        : "بعتنا رسالة تأكيد جديدة. راجع البريد الوارد وSpam والعروض الترويجية، واستنى دقيقة قبل أي إعادة إرسال تانية.",
+        : "بعتنا كود تأكيد جديد. راجع البريد الوارد وSpam والعروض الترويجية، واستنى دقيقة قبل أي إعادة إرسال تانية.",
     );
+  }
+
+  async function verifyConfirmationCode(event: React.FormEvent) {
+    event.preventDefault();
+    if (!supabase || verifyingCode) return;
+    const token = confirmationCode.replace(/\D/g, "");
+    if (token.length !== 6) {
+      setMessage("اكتب كود التأكيد المكون من 6 أرقام زي ما وصلك في الإيميل.");
+      return;
+    }
+    setVerifyingCode(true);
+    setMessage("");
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token,
+      type: "signup",
+    });
+    setVerifyingCode(false);
+    if (error) {
+      setMessage(friendlyAuthError(error.message, error.code));
+      return;
+    }
+    const user = data.user ?? (await getCurrentUser());
+    if (!user) {
+      setMessage("تم تأكيد البريد. سجّل الدخول عشان تكمل بياناتك.");
+      router.replace("/login");
+      return;
+    }
+    try {
+      const profile = await ensureProfile(user);
+      router.replace(destinationForProfile(profile));
+    } catch {
+      setMessage("تم تأكيد البريد، لكن تعذر تجهيز ملفك. سجّل الدخول وحاول تاني.");
+    }
   }
 
   return (
@@ -235,18 +271,43 @@ export default function SignupPage() {
           <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
         )}
         {needsConfirmation && (
-          <button
-            type="button"
-            onClick={resendConfirmation}
-            disabled={resending || resendCooldown > 0}
-            className="mt-4 font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
-          >
-            {resending
-              ? "جاري الإرسال..."
-              : resendCooldown > 0
-                ? `إعادة الإرسال بعد ${resendCooldown} ثانية`
-                : "إعادة إرسال رسالة التأكيد"}
-          </button>
+          <form onSubmit={verifyConfirmationCode} className="mt-5 rounded-2xl border border-violet-200 bg-violet-50 p-4">
+            <label className="block font-bold">
+              كود تأكيد البريد
+              <input
+                className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-center text-2xl font-black tracking-[0.35em]"
+                value={confirmationCode}
+                onChange={(event) =>
+                  setConfirmationCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                dir="ltr"
+                placeholder="000000"
+                aria-label="كود تأكيد البريد المكون من 6 أرقام"
+              />
+            </label>
+            <Button className="mt-4 w-full" type="submit" disabled={verifyingCode || confirmationCode.length !== 6}>
+              {verifyingCode ? "جاري التأكيد..." : "تأكيد الكود"}
+            </Button>
+            <p className="mt-3 text-sm leading-6 text-slate-600">
+              لو الكود موصلش، راجع Spam والعروض الترويجية. وتقدر تضغط رابط التأكيد في نفس الرسالة بدل الكود.
+            </p>
+            <button
+              type="button"
+              onClick={resendConfirmation}
+              disabled={resending || resendCooldown > 0}
+              className="mt-3 font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
+            >
+              {resending
+                ? "جاري الإرسال..."
+                : resendCooldown > 0
+                  ? `إعادة إرسال الكود بعد ${resendCooldown} ثانية`
+                  : "إعادة إرسال كود التأكيد"}
+            </button>
+          </form>
         )}
         <p className="mt-6 text-slate-600">
           عندك حساب بالفعل؟{" "}
