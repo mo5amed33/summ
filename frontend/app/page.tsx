@@ -10,6 +10,7 @@ import {
   PlatformSections,
 } from "@/components/home-sections";
 import { HeroVideo } from "@/components/hero-video";
+import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { fetchProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -206,7 +207,7 @@ export default function HomePage() {
         <div className="relative grid items-center gap-7 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10">
           <div className="min-w-0">
             <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-extrabold text-violet-700">
-              <span aria-hidden="true">◎</span>
+              <SummMark className="h-5 w-5" />
               {tr("منصة فرص الطلاب المصريين", "For Egyptian students")}
             </p>
             <h1 className="mt-3.5 text-[28px] font-extrabold leading-9 sm:text-4xl sm:leading-[3rem] lg:text-[42px] lg:leading-[3.4rem]">
@@ -232,7 +233,7 @@ export default function HomePage() {
                 href="/assistant"
                 className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
               >
-                <span aria-hidden="true">◎ </span>
+                <SummMark className="me-1.5 h-5 w-5" />
                 {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
               </Link>
             </div>
@@ -263,6 +264,7 @@ export default function HomePage() {
 
           <HeroVideo />
         </div>
+        <SummPathStrip className="relative mt-6 h-8 w-full" />
       </section>
 
       {/* Real stats only */}

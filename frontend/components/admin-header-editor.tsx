@@ -18,6 +18,7 @@ import {
   navigationItems,
 } from "@/lib/navigation";
 import { supabase } from "@/lib/supabase";
+import { SummLogo } from "@/components/summ-logo";
 
 const smallButtonClass =
   "inline-flex min-h-10 items-center justify-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 disabled:opacity-40";
@@ -295,7 +296,7 @@ export function AdminHeaderEditor({ adminId }: { adminId: string }) {
               {tr("معاينة الشريط العلوي", "Top bar preview")}
             </h3>
             <div className="mt-2 flex min-h-14 min-w-0 items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <span className="shrink-0 text-lg font-black text-violet-800">SUMM</span>
+              <SummLogo className="shrink-0 text-violet-800" markClassName="h-8 w-8" wordmarkClassName="text-lg font-black tracking-tight" />
               <span aria-hidden="true" className="grid shrink-0 gap-1 px-1">
                 <span className="block h-0.5 w-5 rounded bg-slate-700" />
                 <span className="block h-0.5 w-5 rounded bg-slate-700" />

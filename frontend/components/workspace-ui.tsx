@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
+import { SummMark } from "@/components/summ-logo";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 
@@ -97,7 +98,7 @@ export function StateCard({
   return (
     <Card className="mt-4 overflow-hidden p-4 sm:p-5">
       <div aria-hidden="true" className="mb-3 flex items-center gap-2">
-        <span className="summ-float-soft flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-lg text-violet-800">◎</span>
+        <span className="summ-float-soft flex h-9 w-9 items-center justify-center rounded-full bg-violet-100"><SummMark className="h-7 w-7" /></span>
         <span className="h-2 w-10 rounded-full bg-violet-100" />
         <span className="h-2 w-5 rounded-full bg-amber-200" />
       </div>

@@ -58,7 +58,7 @@ export const navigationItems: readonly NavigationItem[] = [
     href: "/assistant",
     labelAr: "مساعد SUMM",
     labelEn: "SUMM Assistant",
-    icon: "◎",
+    icon: "✦",
     guestVisible: true,
   },
   {

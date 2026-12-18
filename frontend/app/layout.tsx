@@ -6,6 +6,7 @@ import { AssistantFab } from "@/components/assistant-fab";
 import { AuthNav } from "@/components/auth-nav";
 import { LanguageProvider } from "@/lib/i18n";
 import { SiteFooter } from "@/components/site-footer";
+import { SummLogo } from "@/components/summ-logo";
 import "./globals.css";
 
 // Arabic UI font. Latin glyphs/digits intentionally come from Inter first
@@ -27,6 +28,24 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "SUMM | فرصتك الجاية مش هتضيع منك",
   description: "منح وتدريبات ومسابقات مجانية مناسبة لصفك وقسمك، مع تنبيه قبل ما تقفل.",
+  applicationName: "SUMM",
+  icons: {
+    icon: [{ url: "/summ-icon.svg", type: "image/svg+xml" }],
+    shortcut: "/summ-icon.svg",
+    apple: "/summ-icon.svg",
+  },
+  openGraph: {
+    title: "SUMM | فرصتك الجاية مش هتضيع منك",
+    description: "منح وتدريبات ومسابقات مجانية مناسبة لصفك وقسمك، مع تنبيه قبل ما تقفل.",
+    siteName: "SUMM",
+    locale: "ar_EG",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "SUMM | فرصتك الجاية مش هتضيع منك",
+    description: "منح وتدريبات ومسابقات مجانية مناسبة لصفك وقسمك، مع تنبيه قبل ما تقفل.",
+  },
 };
 
 export const viewport: Viewport = {
@@ -35,8 +54,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f7f8fc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a1122" },
+    { media: "(prefers-color-scheme: light)", color: "#5B3DF5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B1730" },
   ],
 };
 
@@ -61,9 +80,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center justify-between gap-3 px-4 py-1 sm:px-5">
             <Link
               href="/"
-              className="inline-flex min-h-11 shrink-0 items-center text-xl font-extrabold text-violet-800"
+              aria-label="SUMM"
+              className="inline-flex min-h-11 shrink-0 items-center text-violet-800"
             >
-              SUMM
+              <SummLogo />
             </Link>
             <AuthNav />
           </div>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { SummMark, SummPathStrip } from "@/components/summ-logo";
 
 /**
  * Presentational homepage sections. Everything here is generic interface
@@ -136,7 +137,8 @@ export function HowItWorks() {
           "Four steps from signing up to applying.",
         )}
       />
-      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <SummPathStrip className="mt-4 h-7 w-full" />
+      <ol className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map((step, index) => (
           <li
             key={step.title}
@@ -170,7 +172,7 @@ export function AssistantExample() {
     >
       <div>
         <p className="text-[13px] font-extrabold text-violet-700">
-          <span aria-hidden="true">◎ </span>
+          <SummMark className="me-1 inline-block h-5 w-5 align-[-4px]" />
           {tr("مساعد SUMM", "SUMM Assistant")}
         </p>
         <h2
@@ -206,7 +208,7 @@ export function AssistantExample() {
           </p>
           <p className="me-auto w-fit max-w-[92%] rounded-2xl rounded-es-md border border-slate-200 bg-white px-3.5 py-2.5 text-[14px] leading-6 text-slate-600">
             <span className="mb-1 block font-extrabold text-violet-700">
-              <span aria-hidden="true">◎ </span>
+              <SummMark className="me-1 inline-block h-5 w-5 align-[-4px]" />
               {tr("مساعد SUMM", "SUMM Assistant")}
             </span>
             {tr(
@@ -270,11 +272,7 @@ export function PlatformSections() {
     },
     {
       href: "/assistant",
-      icon: (
-        <span aria-hidden="true" className="text-lg font-extrabold leading-none">
-          ◎
-        </span>
-      ),
+      icon: <SummMark className="h-6 w-6" />,
       title: tr("مساعد SUMM", "SUMM Assistant"),
       text: tr(
         "اسأل عن الفرص الظاهرة لبياناتك وخد رد مبني عليها.",
@@ -436,7 +434,7 @@ export function FinalCta({ signedIn }: { signedIn: boolean }) {
               href="/assistant"
               className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
             >
-              <span aria-hidden="true">◎ </span>
+              <SummMark className="me-1 inline-block h-5 w-5 align-[-4px]" />
               {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
             </Link>
           ) : (

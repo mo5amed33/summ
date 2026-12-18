@@ -13,10 +13,11 @@ import {
   type FooterSettings,
 } from "@/lib/site-settings";
 import { supabase } from "@/lib/supabase";
+import { SummLogo, SummPathStrip } from "@/components/summ-logo";
 
 const socialGlyphs: Record<string, string> = {
   facebook: "f",
-  instagram: "◎",
+  instagram: "IG",
   x: "X",
   twitter: "X",
   youtube: "▶",
@@ -138,32 +139,26 @@ export function SiteFooter() {
     );
 
   return (
-    <footer className="mt-10 overflow-hidden bg-[#0b1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,75,219,0.35),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(45,212,191,0.16),transparent_30%)]">
+    <footer className="mt-10 overflow-hidden bg-[#0B1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,61,245,0.38),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(0,169,157,0.20),transparent_30%)]">
       <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
         <div className="flex min-w-0 flex-col gap-7 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
           <div className="min-w-0 lg:max-w-sm lg:shrink-0">
             <Link
               href="/"
-              className="inline-flex min-h-11 items-center gap-2 text-lg font-extrabold text-white sm:text-xl"
+              aria-label={brandName}
+              className="inline-flex min-h-11 items-center text-white"
             >
-              <span
-                aria-hidden="true"
-                className="summ-float-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-lg"
-              >
-                ◎
-              </span>
-              <span className="break-words">{brandName}</span>
+              <SummLogo
+                wordmark={brandName}
+                wordmarkClassName="text-lg font-extrabold tracking-tight sm:text-xl"
+              />
             </Link>
             {description && (
               <p className="mt-2 max-w-sm break-words text-[15px] leading-7 text-slate-300">
                 {description}
               </p>
             )}
-            <div aria-hidden="true" className="mt-4 flex items-center gap-2">
-              <span className="h-2 w-10 rounded-full bg-violet-500" />
-              <span className="h-2 w-5 rounded-full bg-teal-300" />
-              <span className="h-2.5 w-2.5 rotate-45 rounded-[3px] bg-amber-300" />
-            </div>
+            <SummPathStrip className="mt-4 h-7 w-44 max-w-full" />
 
             {socialLinks.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2">

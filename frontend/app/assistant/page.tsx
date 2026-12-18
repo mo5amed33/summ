@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiUrl, backendAuthHeaders } from "@/lib/api";
 import { useLanguage } from "@/lib/i18n";
+import { SummMark } from "@/components/summ-logo";
 
 export default function AssistantPage() {
   const { language, tr } = useLanguage();
@@ -50,7 +51,7 @@ export default function AssistantPage() {
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
-      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl"><span aria-hidden="true">◎ </span>{tr("مساعد SUMM", "SUMM Assistant")}</h1>
+      <h1 className="flex items-center gap-2 text-[22px] font-extrabold leading-7 sm:text-2xl"><SummMark className="h-8 w-8 shrink-0" />{tr("مساعد SUMM", "SUMM Assistant")}</h1>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM Assistant answers only from opportunities visible to your profile.")}</p>
       <Card className="mt-4">
         <textarea

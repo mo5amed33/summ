@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
+import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -234,6 +236,38 @@ export default function DashboardPage() {
           `Hello, ${profile?.first_name || "there"}`,
         )}
       </h1>
+
+      {/* Identity path: opportunities → courses → deadlines → assistant.
+          Plain navigation chips, no invented numbers. */}
+      <div className="mt-3 min-w-0">
+        <SummPathStrip className="h-7 w-full" />
+        <nav
+          aria-label={tr("مسارك في SUMM", "Your SUMM path")}
+          className="mt-1 flex flex-wrap gap-2"
+        >
+          {[
+            { href: "/dashboard", label: tr("فرصي", "My opportunities") },
+            { href: "/courses", label: tr("كورساتي", "My courses") },
+            { href: "/deadlines", label: tr("مواعيدي", "My deadlines") },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
+            >
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#00A99D]" />
+              {item.label}
+            </Link>
+          ))}
+          <Link
+            href="/assistant"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-violet-700 bg-white px-4 py-2 text-sm font-bold text-violet-800 transition hover:bg-violet-50"
+          >
+            <SummMark className="h-5 w-5" />
+            {tr("مساعد SUMM", "SUMM Assistant")}
+          </Link>
+        </nav>
+      </div>
 
       {message && (
         <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">

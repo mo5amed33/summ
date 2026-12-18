@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { SummLogo, SummMark } from "@/components/summ-logo";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 import {
@@ -162,9 +163,13 @@ export function AuthNav() {
             : "bg-slate-50 text-slate-800 hover:bg-violet-50"
         }`}
       >
-        <span aria-hidden="true" className="w-6 text-center text-xl leading-none">
-          {item.icon}
-        </span>
+        {item.id === "assistant" ? (
+          <SummMark className="h-6 w-6 shrink-0" />
+        ) : (
+          <span aria-hidden="true" className="w-6 text-center text-xl leading-none">
+            {item.icon}
+          </span>
+        )}
         <span className="min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
       </Link>
     );
@@ -262,7 +267,7 @@ export function AuthNav() {
             className="summ-drawer-enter absolute inset-y-0 start-0 flex w-[min(86vw,320px)] max-w-full flex-col overflow-y-auto bg-white p-4 shadow-2xl [padding-bottom:calc(1rem+env(safe-area-inset-bottom))] [padding-top:calc(1rem+env(safe-area-inset-top))]"
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xl font-extrabold text-violet-800">SUMM</span>
+              <SummLogo className="text-violet-800" />
               <button
                 type="button"
                 aria-label={tr("إغلاق القائمة", "Close menu")}
@@ -323,9 +328,13 @@ export function AuthNav() {
                 isActive(item.href) ? "text-violet-800 after:w-6 after:opacity-100" : "text-slate-600 after:w-0 after:opacity-0"
               }`}
             >
-              <span aria-hidden="true" className="text-xl leading-none">
-                {item.icon}
-              </span>
+              {item.id === "assistant" ? (
+                <SummMark className="h-6 w-6" />
+              ) : (
+                <span aria-hidden="true" className="text-xl leading-none">
+                  {item.icon}
+                </span>
+              )}
               <span className="max-w-full break-words">
                 {tr(item.shortLabelAr ?? item.labelAr, item.shortLabelEn ?? item.labelEn)}
               </span>

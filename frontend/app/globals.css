@@ -1,6 +1,39 @@
 @import "tailwindcss";
 
 /*
+ * Identity A «مسار SUMM»: remap the Tailwind violet/teal scales used across
+ * pages onto the brand colors so existing utilities (bg-violet-700,
+ * text-teal-700, …) render the identity without per-page rewrites.
+ *   violet-700 #5B3DF5 — brand / primary actions (white text ≈ 5.9:1)
+ *   teal-500   #00A99D — goal/interactive graphics
+ *   teal-700   #007A6E — teal as text on light surfaces (contrast-safe)
+ */
+@theme {
+  --color-violet-50: #f2efff;
+  --color-violet-100: #e6e0ff;
+  --color-violet-200: #cbc0ff;
+  --color-violet-300: #ab97ff;
+  --color-violet-400: #8a6fff;
+  --color-violet-500: #6c52ff;
+  --color-violet-600: #5b3df5;
+  --color-violet-700: #5b3df5;
+  --color-violet-800: #4527d6;
+  --color-violet-900: #3720a8;
+  --color-violet-950: #221266;
+  --color-teal-50: #e0f7f4;
+  --color-teal-100: #c2efe9;
+  --color-teal-200: #8fe3d9;
+  --color-teal-300: #4fd3c4;
+  --color-teal-400: #1fbfae;
+  --color-teal-500: #00a99d;
+  --color-teal-600: #009184;
+  --color-teal-700: #007a6e;
+  --color-teal-800: #00665c;
+  --color-teal-900: #00524a;
+  --radius-card: 20px;
+}
+
+/*
  * SUMM color system
  *   brand   violet  — primary identity, primary actions
  *   accent  teal    — interactive highlights / links / success-adjacent cues
@@ -18,12 +51,13 @@
  */
 :root {
   color-scheme: light;
-  --brand: #5b4bdb;
-  --brand-strong: #4c3ec4;
-  --brand-soft: #efecfd;
-  --accent: #0f766e;
-  --accent-soft: #e0f5f1;
-  --ink: #17233f;
+  --brand: #5b3df5;
+  --brand-strong: #4527d6;
+  --brand-soft: #efebff;
+  --accent: #00a99d;
+  --accent-strong: #007a6e;
+  --accent-soft: #e0f7f4;
+  --ink: #14213f;
   --surface: #ffffff;
   --surface-muted: #eef1f8;
   --background: #f7f8fc;
@@ -35,19 +69,24 @@
   --danger: #b91c1c;
   --danger-soft: #fdecec;
   --navy: #0b1730;
+  --path: #5b3df5;
+  --goal: #00a99d;
 }
 
 .dark {
   color-scheme: dark;
-  --brand: #a394ff;
-  --brand-strong: #c2b8ff;
-  --brand-soft: #2a2350;
-  --accent: #2dd4bf;
-  --accent-soft: #0d3330;
+  --brand: #b7a8ff;
+  --brand-strong: #d3c9ff;
+  --brand-soft: #2b2160;
+  --accent: #2ee6d6;
+    --accent-strong: #2ee6d6;
+  --accent-soft: #0b3532;
   --ink: #edf1fd;
   --surface: #131c33;
   --surface-muted: #1b2745;
   --background: #0a1122;
+    --path: #b7a8ff;
+    --goal: #2ee6d6;
   --foreground: var(--ink);
   --muted: #a9b6d4;
   --border: #2b3a5f;
@@ -124,6 +163,11 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
 ::selection {
   background: var(--brand-soft);
   color: var(--ink);
@@ -176,7 +220,7 @@ a {
   background-color: color-mix(in srgb, var(--brand-soft) 78%, var(--surface-muted));
 }
 .dark .bg-violet-200 {
-  background-color: #3a2f73;
+  background-color: #3d2f85;
 }
 .dark .bg-amber-50,
 .dark .bg-amber-100 {
@@ -268,11 +312,11 @@ a {
 }
 .dark .border-violet-200,
 .dark .border-violet-300 {
-  border-color: #463a8f;
+  border-color: #4c3a9e;
 }
 .dark .hover\:border-violet-300:hover,
 .dark .hover\:border-violet-400:hover {
-  border-color: #6a58c9;
+  border-color: #7a63e8;
 }
 .dark .border-amber-200,
 .dark .border-amber-300 {
@@ -286,7 +330,7 @@ a {
 .dark .border-emerald-300,
 .dark .border-teal-200,
 .dark .border-teal-300 {
-  border-color: #14544d;
+  border-color: #145a52;
 }
 .dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
 .dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
