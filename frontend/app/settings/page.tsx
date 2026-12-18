@@ -216,14 +216,14 @@ export default function SettingsPage() {
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
       <MessageBanner message={message} tone={messageTone} />
 
-      <CollapsibleSection title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
+      <CollapsibleSection icon="user" tone="sky" title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
         <div className="grid min-w-0 gap-3">
           <ProfileSegmentSummary profile={profile} compact />
           {profile && <PersonalDetails profile={profile} onSaved={setProfile} />}
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
+      <CollapsibleSection icon="bell" tone="amber" id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
         <form className="grid min-w-0 gap-3" onSubmit={submit}>
           <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2">
             <p className="text-sm font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
@@ -388,8 +388,8 @@ export default function SettingsPage() {
         </form>
       </CollapsibleSection>
 
-      {profile && (<CollapsibleSection title={tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
-      {profile && (<CollapsibleSection title={tr("الشارات التحفيزية", "Motivational badges")}><AchievementBadges userId={profile.id} /></CollapsibleSection>)}
+      {profile && (<CollapsibleSection icon="mail" tone="teal" title={tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
+      {profile && (<CollapsibleSection icon="award" tone="rose" title={tr("الشارات التحفيزية", "Motivational badges")}><AchievementBadges userId={profile.id} /></CollapsibleSection>)}
     </section>
   );
 }

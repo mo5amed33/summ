@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PastelIcon } from "@/components/pastel-icon";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -283,10 +284,10 @@ export default function CoursesPage() {
           description={tr("ضيف أول كورس من زرار «إضافة كورس» اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان مساعد SUMM يتابعك.", "Add your first course with the button above, then connect its tasks to deadlines so SUMM Assistant can follow up.")}
         />
       ) : (
-        <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="mt-3 grid min-w-0 gap-2.5 md:grid-cols-2">
           {courses.map((course) => (
-            <Card key={course.id} className="min-w-0 p-4">
-              <h2 className="min-w-0 break-words text-xl font-extrabold">{course.title}</h2>
+            <Card key={course.id} className="min-w-0 p-3">
+              <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="book" tone="emerald" /><h2 className="min-w-0 break-words text-[15px] font-extrabold">{course.title}</h2></span>
               {course.provider && <p className="mt-2 font-bold text-violet-700">{course.provider}</p>}
               <p className="mt-3 text-sm leading-6 text-slate-500">{tr("تاريخ البداية", "Start date")}: {formatDate(course.starts_on, locale)}</p>
               <button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="mt-2 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button>

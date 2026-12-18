@@ -501,7 +501,7 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
         </div>
         {!showForm && (
           <button type="button" onClick={startCreate} className={smallPrimaryButtonClass}>
-            إضافة تطبيق
+            + إضافة
           </button>
         )}
       </div>
@@ -762,7 +762,7 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
         </div>
       ) : (
         <>
-          <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+          <details className="mt-2"><summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-bold text-slate-600">فرز وبحث ▾</summary><div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
             <label className={labelClass}>
               ابحث في الدليل
               <input
@@ -798,7 +798,7 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
               ))}
             </div>
           </div>
-
+</details>
           {loading ? (
             <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-600">
               جاري تحميل تطبيقات الجامعة...

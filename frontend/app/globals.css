@@ -546,3 +546,9 @@ a:active {
     transform: none;
   }
 }
+
+/* Admin mobile: summary rows only, compact everything inside sections. */
+.summ-admin h2 { font-size: 15px !important; line-height: 1.4 !important; }
+.summ-admin h3 { font-size: 13px !important; }
+.summ-admin input, .summ-admin select, .summ-admin textarea { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+.summ-admin label { font-size: 13px; }

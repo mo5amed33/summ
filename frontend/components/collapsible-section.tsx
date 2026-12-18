@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
 
 /**
  * Compact collapsible block with an arrow toggle, so long sections
@@ -11,6 +12,8 @@ import { useLanguage } from "@/lib/i18n";
 export function CollapsibleSection({
   title,
   badge,
+  icon,
+  tone,
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
@@ -20,6 +23,8 @@ export function CollapsibleSection({
 }: {
   title: string;
   badge?: string;
+  icon?: PastelIconName;
+  tone?: PastelTone;
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -46,10 +51,11 @@ export function CollapsibleSection({
         onClick={() => setOpen((value) => !value)}
         className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-start"
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2.5">
+          {icon && <PastelIcon name={icon} tone={tone} />}
           <span className="truncate text-[15px] font-extrabold">{title}</span>
           {badge && (
-            <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-0.5 text-[13px] font-bold text-violet-900">
+            <span className="shrink-0 rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-extrabold text-white">
               {badge}
             </span>
           )}

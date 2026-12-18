@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { PastelIcon } from "@/components/pastel-icon";
 import { Card } from "@/components/ui/card";
 import {
   ChoiceCards,
@@ -420,18 +421,18 @@ function DeadlinesContent() {
           description={tr("غيّر الفلتر أو ضيف مهمة جديدة بموعد نهائي من زرار «إضافة موعد» اللي فوق.", "Change the filter or add a task with a deadline using the button above.")}
         />
       ) : (
-        <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="mt-3 grid min-w-0 gap-2.5 md:grid-cols-2">
           {visible.map((task) => {
             const overdue =
               new Date(task.due_at) < new Date() && !["completed", "cancelled"].includes(task.status);
             const directUrl = task.task_url || task.courses?.course_url;
             return (
-              <Card key={task.id} className={`min-w-0 p-4 ${overdue ? "border-red-200" : ""}`}>
+              <Card key={task.id} className={`min-w-0 p-3 ${overdue ? "border-red-200" : ""}`}>
                 <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                  <h2 className="min-w-0 break-words text-lg font-extrabold sm:text-xl">{task.title}</h2>
+                  <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="clock" tone={overdue ? "rose" : "violet"} /><h2 className="min-w-0 break-words text-[15px] font-extrabold">{task.title}</h2></span>
                   <span
-                    className={`rounded-full px-3 py-1 text-sm font-bold ${
-                      overdue ? "bg-red-50 text-red-800" : "bg-violet-50 text-violet-800"
+                    className={`rounded-full px-2.5 py-0.5 text-[12px] font-extrabold ${
+                      overdue ? "bg-red-500 text-white" : "bg-violet-600 text-white"
                     }`}
                   >
                     {timeRemainingLabel(task.due_at, new Date(), language)}

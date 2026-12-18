@@ -594,7 +594,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
     <Card id="ministry-apps-admin" className="mt-4 scroll-mt-20 p-3 sm:p-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-base font-extrabold sm:text-lg">تطبيقات الوزارات</h2>
+          
           <p className="mt-0.5 text-xs font-bold text-slate-500">
             {apps.length} عنصر إجمالًا •{" "}
             {apps.filter((app) => app.status === "published").length} منشور
@@ -602,7 +602,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
         </div>
         {!showForm && (
           <button type="button" onClick={startCreate} className={smallPrimaryButtonClass}>
-            إضافة تطبيق وزاري
+            + إضافة
           </button>
         )}
       </div>
@@ -925,7 +925,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
         </div>
       ) : (
         <>
-          <div className="mt-3 grid min-w-0 gap-2">
+          <details className="mt-2"><summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-bold text-slate-600">فرز وبحث ▾</summary><div className="mt-3 grid min-w-0 gap-2">
             <label className={labelClass}>
               ابحث في دليل الوزارات
               <input
@@ -983,7 +983,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
               ))}
             </div>
           </div>
-
+</details>
           {loading ? (
             <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-600">
               جاري تحميل تطبيقات الوزارات...

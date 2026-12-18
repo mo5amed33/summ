@@ -8,6 +8,11 @@ import { LogoutButton } from "@/components/logout-button";
 import { ShareSummButton } from "@/components/share-summ-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SummLogo, SummMark } from "@/components/summ-logo";
+import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
+
+const navIcons: Record<string, {name: PastelIconName; tone: PastelTone}> = {
+  dashboard:{name:"target",tone:"violet"}, assistant:{name:"sparkles",tone:"violet"}, search:{name:"search",tone:"sky"}, calendar:{name:"calendar",tone:"amber"}, notes:{name:"note",tone:"sky"}, deadlines:{name:"clock",tone:"rose"}, courses:{name:"book",tone:"emerald"}, "university-apps":{name:"apps",tone:"teal"}, "ministry-apps":{name:"building",tone:"sky"}, stories:{name:"heart",tone:"rose"}, settings:{name:"settings",tone:"violet"}, "stage-change":{name:"shield",tone:"amber"}, admin:{name:"layout",tone:"violet"},
+};
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 import { normalizeFooterSettings } from "@/lib/site-settings";
@@ -184,18 +189,16 @@ export function AuthNav() {
         key={item.id}
         href={item.href}
         aria-current={isActive(item.href) ? "page" : undefined}
-        className={`flex min-h-11 items-center gap-2.5 rounded-full px-3.5 py-2 text-[15px] font-bold transition ${
+        className={`flex min-h-11 items-center gap-2.5 rounded-2xl border px-2.5 py-1.5 text-[15px] font-bold transition ${
           isActive(item.href)
-            ? "bg-violet-700 text-white"
-            : "bg-slate-50 text-slate-800 hover:bg-violet-50"
+            ? "border-violet-200 bg-violet-50 text-violet-900"
+            : "border-slate-100 bg-white text-slate-800 hover:bg-violet-50"
         }`}
       >
         {item.id === "assistant" ? (
-          <SummMark className="h-6 w-6 shrink-0" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-violet-100"><SummMark className="h-5 w-5" /></span>
         ) : (
-          <span aria-hidden="true" className="w-6 text-center text-xl leading-none">
-            {item.icon}
-          </span>
+          <PastelIcon name={navIcons[item.id]?.name ?? "apps"} tone={navIcons[item.id]?.tone} />
         )}
         <span className="min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
       </Link>
@@ -403,11 +406,9 @@ export function AuthNav() {
               }`}
             >
               {item.id === "assistant" ? (
-                <SummMark className="h-6 w-6" />
+                <span className={`flex h-8 w-8 items-center justify-center rounded-[10px] ${isActive(item.href) ? "bg-violet-100" : "bg-slate-100"}`}><SummMark className="h-[18px] w-[18px]" /></span>
               ) : (
-                <span aria-hidden="true" className="text-xl leading-none">
-                  {item.icon}
-                </span>
+                <PastelIcon size="sm" name={navIcons[item.id]?.name ?? "apps"} tone={isActive(item.href) ? navIcons[item.id]?.tone : "sky"} />
               )}
               <span className="max-w-full break-words">
                 {tr(item.shortLabelAr ?? item.labelAr, item.shortLabelEn ?? item.labelEn)}

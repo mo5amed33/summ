@@ -108,6 +108,7 @@ export default function AdminPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [openSection, setOpenSection] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const tabsRef = useRef<HTMLElement | null>(null);
   const [tabsCanScroll, setTabsCanScroll] = useState(false);
@@ -391,8 +392,12 @@ export default function AdminPage() {
   }
 
   return (
-    <section className="py-4 sm:py-6">
-      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
+    <section className="summ-admin py-3 sm:py-6">
+      {openSection ? (
+        <button type="button" onClick={() => setOpenSection(null)} className="mb-2 flex min-h-11 items-center gap-1 text-[15px] font-extrabold text-violet-800">‹ إدارة SUMM</button>
+      ) : (
+        <h1 className="text-[20px] font-extrabold leading-7">إدارة SUMM</h1>
+      )}
 
       {message && (
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -400,9 +405,9 @@ export default function AdminPage() {
         </p>
       )}
 
-      <CollapsibleSection id="opportunities-admin" title="الفرص" badge={`${opportunities.length}`} open={openSection === "opportunities-admin"} onOpenChange={(open) => setOpenSection(open ? "opportunities-admin" : null)}>
+      <CollapsibleSection icon="target" tone="violet" className={openSection && openSection !== "opportunities-admin" ? "hidden" : ""} id="opportunities-admin" title="الفرص" badge={`${opportunities.length}`} open={openSection === "opportunities-admin"} onOpenChange={(open) => setOpenSection(open ? "opportunities-admin" : null)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-slate-600">{opportunities.filter((item) => item.status === "published").length} منشورة</p>
+          <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className="flex min-h-11 items-center gap-1 text-sm font-bold text-slate-600">فرز {filtersOpen ? "▴" : "▾"}</button>
           {!showForm && (
             <Button className="min-h-9 px-3 py-1 text-sm"
               onClick={() => {
@@ -411,7 +416,7 @@ export default function AdminPage() {
                 setMessage("");
               }}
             >
-              إضافة فرصة جديدة
+              + إضافة
             </Button>
           )}
         </div>
@@ -431,7 +436,7 @@ export default function AdminPage() {
           </div>
         ) : (
           <>
-            <div className="mt-6 flex flex-wrap gap-2">
+            {filtersOpen && (<div className="mt-2 flex flex-wrap gap-1.5">
               {[{ value: "all" as const, label: "كل الحالات" }, ...opportunityStatusOptions].map(
                 (option) => {
                   const selected = statusFilter === option.value;
@@ -452,12 +457,11 @@ export default function AdminPage() {
                   );
                 },
               )}
-            </div>
+            </div>)}
 
             {visibleOpportunities.length === 0 ? (
-              <p className="mt-6 rounded-2xl bg-slate-50 p-5 leading-7 text-slate-600">
-                مفيش فرص بالحالة دي لسه. اضغط «إضافة فرصة جديدة» وابدأ بمسودة،
-                وبعد مراجعة الاستهداف والمصدر انشرها.
+              <p className="mt-3 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">
+                مفيش فرص بالحالة دي.
               </p>
             ) : (
               <div className="mt-3 grid gap-2">
@@ -467,7 +471,7 @@ export default function AdminPage() {
                   <article key={opportunity.id} className="rounded-2xl border border-slate-200 px-3 py-2">
                     <button type="button" aria-expanded={expandedId===opportunity.id} onClick={()=>setExpandedId(expandedId===opportunity.id?null:opportunity.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-start">
                       <span className="min-w-0 truncate text-[15px] font-extrabold">{opportunity.title}</span>
-                      <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-900">{opportunityStatusLabel(opportunity.status)}</span><span aria-hidden className={expandedId===opportunity.id?"rotate-180 transition":"transition"}>▾</span></span>
+                      <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-extrabold text-white">{opportunityStatusLabel(opportunity.status)}</span><span aria-hidden className={expandedId===opportunity.id?"rotate-180 transition":"transition"}>▾</span></span>
                     </button>
                     {expandedId===opportunity.id && (<div className="pb-2">
                     <p className="text-sm font-bold text-violet-700">{opportunity.provider} • {categoryLabel(opportunity.stage, opportunity.category)}</p>
@@ -586,7 +590,7 @@ export default function AdminPage() {
         )}
       </CollapsibleSection>
 
-      <CollapsibleSection id="discovery-admin" title="اكتشاف الفرص" open={openSection === "discovery-admin"} onOpenChange={(open) => setOpenSection(open ? "discovery-admin" : null)}><AdminDiscovery
+      <CollapsibleSection icon="search" tone="sky" className={openSection && openSection !== "discovery-admin" ? "hidden" : ""} id="discovery-admin" title="اكتشاف الفرص" open={openSection === "discovery-admin"} onOpenChange={(open) => setOpenSection(open ? "discovery-admin" : null)}><AdminDiscovery
         adminId={admin.id}
         onOpportunityCreated={(created) =>
           setOpportunities((current) =>
@@ -596,17 +600,17 @@ export default function AdminPage() {
           )
         }
       /></CollapsibleSection>
-      <CollapsibleSection id="ministry-apps-admin" title="تطبيقات الوزارات" open={openSection === "ministry-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "ministry-apps-admin" : null)}><AdminMinistryApps adminId={admin.id} /></CollapsibleSection>
-      <CollapsibleSection id="university-apps-admin" title="تطبيقات هتساعدك" open={openSection === "university-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "university-apps-admin" : null)}><AdminUniversityApps adminId={admin.id} /></CollapsibleSection>
-      <CollapsibleSection id="header-editor" title="الهيدر" open={openSection === "header-editor"} onOpenChange={(open) => setOpenSection(open ? "header-editor" : null)}><AdminHeaderEditor adminId={admin.id} /></CollapsibleSection>
-      <CollapsibleSection id="footer-editor" title="الفوتر" open={openSection === "footer-editor"} onOpenChange={(open) => setOpenSection(open ? "footer-editor" : null)}><AdminFooterEditor adminId={admin.id} /></CollapsibleSection>
-      <CollapsibleSection id="success-stories-admin" title="حكايات SUMM" open={openSection === "success-stories-admin"} onOpenChange={(open) => setOpenSection(open ? "success-stories-admin" : null)}><AdminSuccessStories adminId={admin.id} /></CollapsibleSection>
-      <CollapsibleSection id="newsletter-admin" title="النشرة الأسبوعية" open={openSection === "newsletter-admin"} onOpenChange={(open) => setOpenSection(open ? "newsletter-admin" : null)}><AdminNewsletterPreview /></CollapsibleSection>
+      <CollapsibleSection icon="building" tone="teal" className={openSection && openSection !== "ministry-apps-admin" ? "hidden" : ""} id="ministry-apps-admin" title="تطبيقات الوزارات" open={openSection === "ministry-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "ministry-apps-admin" : null)}><AdminMinistryApps adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection icon="apps" tone="emerald" className={openSection && openSection !== "university-apps-admin" ? "hidden" : ""} id="university-apps-admin" title="تطبيقات هتساعدك" open={openSection === "university-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "university-apps-admin" : null)}><AdminUniversityApps adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection icon="layout" tone="amber" className={openSection && openSection !== "header-editor" ? "hidden" : ""} id="header-editor" title="الهيدر" open={openSection === "header-editor"} onOpenChange={(open) => setOpenSection(open ? "header-editor" : null)}><AdminHeaderEditor adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection icon="layout" tone="rose" className={openSection && openSection !== "footer-editor" ? "hidden" : ""} id="footer-editor" title="الفوتر" open={openSection === "footer-editor"} onOpenChange={(open) => setOpenSection(open ? "footer-editor" : null)}><AdminFooterEditor adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection icon="book" tone="sky" className={openSection && openSection !== "success-stories-admin" ? "hidden" : ""} id="success-stories-admin" title="حكايات SUMM" open={openSection === "success-stories-admin"} onOpenChange={(open) => setOpenSection(open ? "success-stories-admin" : null)}><AdminSuccessStories adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection icon="mail" tone="teal" className={openSection && openSection !== "newsletter-admin" ? "hidden" : ""} id="newsletter-admin" title="النشرة الأسبوعية" open={openSection === "newsletter-admin"} onOpenChange={(open) => setOpenSection(open ? "newsletter-admin" : null)}><AdminNewsletterPreview /></CollapsibleSection>
 
-      <CollapsibleSection id="stage-requests-admin" title="طلبات تغيير المرحلة" badge={`${requests.length}`} open={openSection === "stage-requests-admin"} onOpenChange={(open) => setOpenSection(open ? "stage-requests-admin" : null)}>
+      <CollapsibleSection icon="shield" tone="amber" className={openSection && openSection !== "stage-requests-admin" ? "hidden" : ""} id="stage-requests-admin" title="طلبات تغيير المرحلة" badge={`${requests.length}`} open={openSection === "stage-requests-admin"} onOpenChange={(open) => setOpenSection(open ? "stage-requests-admin" : null)}>
 
         {requests.length === 0 ? (
-          <p className="mt-6 rounded-2xl bg-slate-50 p-5 leading-7 text-slate-600">
+          <p className="mt-3 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">
             مفيش طلبات تغيير مرحلة قيد المراجعة دلوقتي.
           </p>
         ) : (
@@ -632,7 +636,7 @@ export default function AdminPage() {
                 <article key={request.id} className="rounded-2xl border border-slate-200 px-3 py-2">
                   <button type="button" aria-expanded={expandedId===request.id} onClick={()=>setExpandedId(expandedId===request.id?null:request.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-start">
                     <span className="min-w-0 truncate text-[15px] font-extrabold">{student ? `${student.first_name} ${student.last_name}`.trim() || "طالب SUMM" : "طالب SUMM"}</span>
-                    <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900">قيد المراجعة</span><span aria-hidden className={expandedId===request.id?"rotate-180 transition":"transition"}>▾</span></span>
+                    <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-extrabold text-white">قيد المراجعة</span><span aria-hidden className={expandedId===request.id?"rotate-180 transition":"transition"}>▾</span></span>
                   </button>
                   {expandedId===request.id && (<div className="pb-2">
                   <p className="mt-2 leading-7 text-slate-600" dir="ltr">
