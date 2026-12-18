@@ -464,14 +464,6 @@ export function FinalCta({
               >
                 {tr("فرصي", "My opportunities")}
               </Link>
-              <Link
-                href="/settings"
-                className="inline-flex min-h-11 max-w-full items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-              >
-                <span className="break-words">
-                  {accountName || tr("حسابي", "My account")}
-                </span>
-              </Link>
             </>
           ) : (
             <>

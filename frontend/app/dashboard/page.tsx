@@ -51,6 +51,7 @@ export default function DashboardPage() {
   const [message, setMessage] = useState("");
   const [openTile, setOpenTile] = useState<"goals" | "badges" | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
@@ -160,17 +161,26 @@ export default function DashboardPage() {
 
   function opportunityCard(opportunity: Opportunity) {
     const days = daysLeft(opportunity.deadline);
+    const expanded = expandedIds.has(opportunity.id);
     return (
-      <Card key={opportunity.id}>
-        <p className="font-bold text-violet-700">
-          {opportunity.provider} •{" "}
-          {categoryLabel(profile?.stage ?? "", opportunity.category)}
-        </p>
-        <h3 className="mt-2 text-[20px] font-extrabold leading-7">
-          {opportunity.title}
-        </h3>
-        <p className="mt-2.5 leading-7 text-slate-600">{opportunity.description}</p>
-        <p className="mt-3.5 font-bold">
+      <article
+        key={opportunity.id}
+        className="min-w-0 rounded-[18px] border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="break-words text-[16px] font-extrabold leading-6">
+              {opportunity.title}
+            </h3>
+            <p className="mt-0.5 break-words text-[13px] font-bold leading-5 text-violet-700">
+              {opportunity.provider}
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[12px] font-bold text-violet-800">
+            {categoryLabel(profile?.stage ?? "", opportunity.category)}
+          </span>
+        </div>
+        <p className="mt-2 text-[13.5px] font-bold leading-5 text-slate-700">
           {tr("الموعد النهائي:", "Deadline:")}{" "}
           {new Intl.DateTimeFormat(locale, {
             day: "numeric",
@@ -178,41 +188,71 @@ export default function DashboardPage() {
             year: "numeric",
           }).format(new Date(`${opportunity.deadline}T00:00:00`))}
           {" • "}
-          {days <= 0
-            ? tr("بيقفل النهارده", "Closes today")
-            : days === 1
-              ? tr("فاضل يوم واحد", "1 day left")
-              : tr(`فاضل ${days} يوم`, `${days} days left`)}
+          <span className={days <= 14 ? "text-orange-600" : ""}>
+            {days <= 0
+              ? tr("بيقفل النهارده", "Closes today")
+              : days === 1
+                ? tr("فاضل يوم واحد", "1 day left")
+                : tr(`فاضل ${days} يوم`, `${days} days left`)}
+          </span>
         </p>
-        <p className="mt-1 text-sm text-slate-500">
-          {opportunity.verified
-            ? tr("مصدر موثق", "Verified source")
-            : tr("لسه مش موثق", "Not verified yet")}
-          {opportunity.last_verified_at
-            ? ` • ${tr("آخر تحقق:", "Last verified:")} ${new Intl.DateTimeFormat(
-                locale,
-              ).format(new Date(opportunity.last_verified_at))}`
-            : ""}
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2.5">
-          <a
-            className="inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white"
-            href={opportunity.application_url}
-            target="_blank"
-            rel="noreferrer"
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() =>
+            setExpandedIds((current) => {
+              const next = new Set(current);
+              if (next.has(opportunity.id)) next.delete(opportunity.id);
+              else next.add(opportunity.id);
+              return next;
+            })
+          }
+          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-bold text-violet-800 transition hover:border-violet-400 hover:bg-violet-50"
+        >
+          {expanded ? tr("اقفل التفاصيل", "Hide details") : tr("التفاصيل", "Details")}
+          <span
+            aria-hidden="true"
+            className={`leading-none transition-transform ${expanded ? "rotate-180" : ""}`}
           >
-            {tr("رابط التقديم", "Apply now")}
-          </a>
-          <a
-            className="inline-flex min-h-11 items-center rounded-full border border-violet-700 px-5 py-2.5 font-bold text-violet-800"
-            href={opportunity.source_url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {tr("المصدر", "Source")}
-          </a>
-        </div>
-      </Card>
+            ▾
+          </span>
+        </button>
+        {expanded && (
+          <div className="summ-enter mt-3 border-t border-slate-100 pt-3">
+            <p className="whitespace-pre-line break-words text-[14px] leading-6 text-slate-600">
+              {opportunity.description}
+            </p>
+            <p className="mt-2 text-[12.5px] leading-5 text-slate-500">
+              {opportunity.verified
+                ? tr("مصدر موثق", "Verified source")
+                : tr("لسه مش موثق", "Not verified yet")}
+              {opportunity.last_verified_at
+                ? ` • ${tr("آخر تحقق:", "Last verified:")} ${new Intl.DateTimeFormat(
+                    locale,
+                  ).format(new Date(opportunity.last_verified_at))}`
+                : ""}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a
+                className="inline-flex min-h-10 items-center rounded-full bg-violet-700 px-4 py-2 text-sm font-bold text-white"
+                href={opportunity.application_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {tr("رابط التقديم", "Apply now")}
+              </a>
+              <a
+                className="inline-flex min-h-10 items-center rounded-full border border-violet-700 px-4 py-2 text-sm font-bold text-violet-800"
+                href={opportunity.source_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {tr("المصدر", "Source")}
+              </a>
+            </div>
+          </div>
+        )}
+      </article>
     );
   }
 
@@ -362,7 +402,7 @@ export default function DashboardPage() {
             </p>
           </Card>
         ) : (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
             {closingSoon.map(opportunityCard)}
           </div>
         )}
@@ -463,7 +503,7 @@ export default function DashboardPage() {
             </p>
           </Card>
         ) : (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
             {rest.map(opportunityCard)}
           </div>
         )}
