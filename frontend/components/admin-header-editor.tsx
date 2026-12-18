@@ -175,12 +175,6 @@ export function AdminHeaderEditor({ adminId }: { adminId: string }) {
           <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
             {tr("تعديل الهيدر", "Edit header")}
           </h2>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            {tr(
-              `اختار عناصر الشريط العلوي (لحد ${MAX_HEADER_ITEMS} عناصر) ورتّبها، وبعدين احفظ. باقي الأقسام بتفضل موجودة في القائمة الجانبية.`,
-              `Pick the top-bar items (up to ${MAX_HEADER_ITEMS}) and order them, then save. Everything else stays in the side drawer.`,
-            )}
-          </p>
         </div>
         <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-900">
           {settings.items.length}/{MAX_HEADER_ITEMS}

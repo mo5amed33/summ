@@ -11,6 +11,7 @@ import { AdminMinistryApps } from "@/components/admin-ministry-apps";
 import { AdminNewsletterPreview } from "@/components/admin-newsletter-preview";
 import { AdminSuccessStories } from "@/components/admin-success-stories";
 import { AdminUniversityApps } from "@/components/admin-university-apps";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -106,6 +107,7 @@ export default function AdminPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [openSection, setOpenSection] = useState<string | null>(null);
   const tabsRef = useRef<HTMLElement | null>(null);
   const [tabsCanScroll, setTabsCanScroll] = useState(false);
   const [tabsAtEnd, setTabsAtEnd] = useState(false);
@@ -389,64 +391,7 @@ export default function AdminPage() {
 
   return (
     <section className="py-4 sm:py-6">
-      <div>
-        <div className="min-w-0">
-          <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص واكتشاف
-            الفرص ومراجعتها وتطبيقات الوزارات وتطبيقات الجامعة والهيدر والفوتر
-            وقصص النجاح ومعاينة النشرة الأسبوعية وطلبات تغيير المرحلة.
-          </p>
-        </div>
-      </div>
-
-      <div className="relative mt-4 min-w-0">
-      <nav
-        ref={tabsRef}
-        onScroll={syncTabsScroll}
-        aria-label="أقسام الإدارة"
-        className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 pe-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {[
-          ["#opportunities-admin", "الفرص"],
-          ["#discovery-admin", "اكتشاف الفرص"],
-          ["#ministry-apps-admin", "تطبيقات الوزارات"],
-          ["#university-apps-admin", "تطبيقات الجامعة"],
-          ["#header-editor", "الهيدر"],
-          ["#footer-editor", "الفوتر"],
-          ["#success-stories-admin", "حكايات SUMM"],
-          ["#newsletter-admin", "النشرة الأسبوعية"],
-          ["#stage-requests-admin", "طلبات المرحلة"],
-        ].map(([href, label]) => (
-          <a
-            key={href}
-            href={href}
-            className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
-      {tabsCanScroll && !tabsAtEnd && (
-        <>
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 end-0 w-10 bg-gradient-to-l from-[var(--background)] via-[var(--background)]/70 to-transparent rtl:bg-gradient-to-r"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute end-0.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-violet-200 bg-white text-sm font-extrabold text-violet-800 shadow-sm rtl:rotate-180"
-          >
-            ›
-          </span>
-        </>
-      )}
-      </div>
-      {tabsCanScroll && !tabsAtEnd && (
-        <p className="mt-1 text-[13px] font-bold text-slate-500">
-          اسحب تبويبات الأقسام لعرض باقي أقسام الإدارة.
-        </p>
-      )}
+      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
 
       {message && (
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -454,16 +399,9 @@ export default function AdminPage() {
         </p>
       )}
 
-      <Card id="opportunities-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
+      <CollapsibleSection id="opportunities-admin" title="الفرص" badge={`${opportunities.length}`} open={openSection === "opportunities-admin"} onOpenChange={(open) => setOpenSection(open ? "opportunities-admin" : null)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-extrabold sm:text-2xl">الفرص</h2>
-            <p className="mt-2 text-slate-600">
-              {opportunities.length} فرصة إجمالًا •{" "}
-              {opportunities.filter((item) => item.status === "published").length}{" "}
-              منشورة
-            </p>
-          </div>
+          <p className="text-slate-600">{opportunities.filter((item) => item.status === "published").length} منشورة</p>
           {!showForm && (
             <Button
               onClick={() => {
@@ -653,9 +591,9 @@ export default function AdminPage() {
             )}
           </>
         )}
-      </Card>
+      </CollapsibleSection>
 
-      <AdminDiscovery
+      <CollapsibleSection id="discovery-admin" title="اكتشاف الفرص" open={openSection === "discovery-admin"} onOpenChange={(open) => setOpenSection(open ? "discovery-admin" : null)}><AdminDiscovery
         adminId={admin.id}
         onOpportunityCreated={(created) =>
           setOpportunities((current) =>
@@ -664,20 +602,15 @@ export default function AdminPage() {
             ),
           )
         }
-      />
-      <AdminMinistryApps adminId={admin.id} />
-      <AdminUniversityApps adminId={admin.id} />
-      <AdminHeaderEditor adminId={admin.id} />
-      <AdminFooterEditor adminId={admin.id} />
-      <AdminSuccessStories adminId={admin.id} />
-      <AdminNewsletterPreview />
+      /></CollapsibleSection>
+      <CollapsibleSection id="ministry-apps-admin" title="تطبيقات الوزارات" open={openSection === "ministry-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "ministry-apps-admin" : null)}><AdminMinistryApps adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection id="university-apps-admin" title="تطبيقات هتساعدك" open={openSection === "university-apps-admin"} onOpenChange={(open) => setOpenSection(open ? "university-apps-admin" : null)}><AdminUniversityApps adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection id="header-editor" title="الهيدر" open={openSection === "header-editor"} onOpenChange={(open) => setOpenSection(open ? "header-editor" : null)}><AdminHeaderEditor adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection id="footer-editor" title="الفوتر" open={openSection === "footer-editor"} onOpenChange={(open) => setOpenSection(open ? "footer-editor" : null)}><AdminFooterEditor adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection id="success-stories-admin" title="حكايات SUMM" open={openSection === "success-stories-admin"} onOpenChange={(open) => setOpenSection(open ? "success-stories-admin" : null)}><AdminSuccessStories adminId={admin.id} /></CollapsibleSection>
+      <CollapsibleSection id="newsletter-admin" title="النشرة الأسبوعية" open={openSection === "newsletter-admin"} onOpenChange={(open) => setOpenSection(open ? "newsletter-admin" : null)}><AdminNewsletterPreview /></CollapsibleSection>
 
-      <Card id="stage-requests-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
-        <h2 className="text-xl font-extrabold sm:text-2xl">طلبات تغيير المرحلة قيد المراجعة</h2>
-        <p className="mt-2 leading-7 text-slate-600">
-          الموافقة بتحدّث بيانات الطالب المقفولة الأول، وبعد نجاحها بس بنعلّم
-          الطلب كمقبول. الرفض مش بيغيّر بيانات الطالب.
-        </p>
+      <CollapsibleSection id="stage-requests-admin" title="طلبات تغيير المرحلة" badge={`${requests.length}`} open={openSection === "stage-requests-admin"} onOpenChange={(open) => setOpenSection(open ? "stage-requests-admin" : null)}>
 
         {requests.length === 0 ? (
           <p className="mt-6 rounded-2xl bg-slate-50 p-5 leading-7 text-slate-600">
@@ -763,7 +696,7 @@ export default function AdminPage() {
             })}
           </div>
         )}
-      </Card>
+      </CollapsibleSection>
     </section>
   );
 }

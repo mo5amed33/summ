@@ -10,7 +10,6 @@ import {
   ConfirmDeleteModal,
   MessageBanner,
   StateCard,
-  WorkspaceHeader,
   dangerButtonClass,
   inputClass,
   labelClass,
@@ -79,6 +78,7 @@ function DeadlinesContent() {
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
   const [formOpen, setFormOpen] = useState(Boolean(requestedCourse));
   const [pendingDelete, setPendingDelete] = useState<CourseTask | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
@@ -245,42 +245,17 @@ function DeadlinesContent() {
 
   return (
     <section className="py-4 sm:py-6">
-      <WorkspaceHeader
-        title={tr("متابعة المواعيد", "Deadlines")}
-        description={tr("شوف المطلوب النهارده والأسبوع ده، ورتب مهام الكورسات حسب الديدلاين والأولوية. تذكيرات WhatsApp تتظبط من الإعدادات.", "See what is due today and this week, ordered by deadline and priority. Configure WhatsApp reminders in Settings.")}
-        action={
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm(requestedCourse)); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
-              {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة موعد", "Add a deadline")}
-            </Button>
-            <Link href="/settings" className={secondaryButtonClass}>
-              {tr("إعدادات التذكير", "Reminder settings")}
-            </Link>
-          </div>
-        }
-      />
-      <MessageBanner message={message} tone={messageTone} />
-
-      <div className="mt-4 flex gap-2" role="tablist" aria-label={tr("مواعيدي والتقويم", "Deadlines and calendar")}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "tasks"}
-          onClick={() => setTab("tasks")}
-          className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "tasks" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}
-        >
-          {tr("مواعيدي", "My deadlines")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "calendar"}
-          onClick={() => setTab("calendar")}
-          className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "calendar" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}
-        >
-          ⊞ {tr("تقويم إغلاق الفرص", "Closing calendar")}
-        </button>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex gap-2" role="tablist" aria-label={tr("مواعيدي والتقويم", "Deadlines and calendar")}>
+          <button type="button" role="tab" aria-selected={tab === "tasks"} onClick={() => setTab("tasks")} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "tasks" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}>{tr("مواعيدي", "My deadlines")}</button>
+          <button type="button" role="tab" aria-selected={tab === "calendar"} onClick={() => setTab("calendar")} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "calendar" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}>⊞ {tr("تقويم إغلاق الفرص", "Closing calendar")}</button>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button type="button" aria-label={tr("إضافة موعد", "Add a deadline")} title={tr("إضافة موعد", "Add a deadline")} onClick={() => { setTab("tasks"); setEditingId(null); setForm(emptyForm(requestedCourse)); setFormOpen((open) => !open); }} aria-expanded={formOpen} className="flex h-11 w-11 items-center justify-center rounded-full bg-violet-700 text-xl font-extrabold text-white">+</button>
+          <Link href="/settings?section=reminders#reminders" aria-label={tr("إعدادات التذكير", "Reminder settings")} title={tr("إعدادات التذكير", "Reminder settings")} className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-lg">⚙</Link>
+        </div>
       </div>
+      <MessageBanner message={message} tone={messageTone} />
 
       {tab === "calendar" && profile ? (
         <div className="mt-4">
@@ -288,20 +263,6 @@ function DeadlinesContent() {
         </div>
       ) : (
       <>
-
-      <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
-        {[
-          ["النهارده", groups.today.length],
-          ["الأسبوع ده", groups.week.length],
-          ["متأخر", groups.overdue.length],
-        ].map(([label, count]) => (
-          <Card key={label} className="min-w-0 p-3 text-center">
-            <p className="text-2xl font-extrabold text-violet-800">{count}</p>
-            <p className="mt-1 break-words font-bold text-slate-600">{label}</p>
-          </Card>
-        ))}
-      </div>
-
 
       {formOpen && (
       <Card className="mt-4 p-4 sm:p-5">
@@ -479,12 +440,13 @@ function DeadlinesContent() {
                 {task.courses?.title && (
                   <p className="mt-2 break-words font-bold text-violet-700">{task.courses.title}</p>
                 )}
+                <p className="mt-3 leading-7 text-slate-600">{tr("الموعد", "When")}: <strong className="text-slate-900">{formatDateTime(task.due_at, locale)}</strong></p>
+                <button type="button" aria-expanded={expandedId === task.id} onClick={() => setExpandedId(expandedId === task.id ? null : task.id)} className="mt-2 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === task.id ? "▴" : "▾"}</button>
+                {expandedId === task.id && (<>
                 {task.description && (
                   <p className="mt-3 break-words leading-7 text-slate-600">{task.description}</p>
                 )}
                 <p className="mt-3 leading-7 text-slate-600">
-                  الموعد: <strong className="text-slate-900">{formatDateTime(task.due_at, locale)}</strong>
-                  <br />
                   الأولوية: {priorityLabels[task.priority]} • الحالة: {taskStatusLabels[task.status]}
                   {task.estimated_minutes ? ` • حوالي ${task.estimated_minutes} دقيقة` : ""}
                 </p>
@@ -510,6 +472,7 @@ function DeadlinesContent() {
                     {tr("حذف", "Delete")}
                   </button>
                 </div>
+                </>)}
               </Card>
             );
           })}

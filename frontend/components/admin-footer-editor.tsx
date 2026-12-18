@@ -161,10 +161,6 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-xl font-extrabold sm:text-2xl">تعديل الفوتر</h2>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            عدّل الاسم والوصف وبيانات التواصل والسوشيال وأعمدة الروابط بالعربي
-            والإنجليزي. استخدم {"{year}"} في حقوق النشر عشان السنة تتحدث تلقائيًا.
-          </p>
         </div>
         <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-900">
           قراءة عامة • تعديل أدمن فقط

@@ -2223,12 +2223,6 @@ export function AdminDiscovery({
           <h2 className="text-xl font-extrabold sm:text-2xl">
             {tr("اكتشاف الفرص ومراجعتها", "Opportunity discovery & review")}
           </h2>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            {tr(
-              "الاكتشاف بيجيب مرشحات من مصادر رسمية لطابور المراجعة بس. مفيش حاجة بتتنشر للطلاب غير لما تعتمدها وتنشرها بنفسك.",
-              "Discovery only brings candidates from official sources into this review queue. Nothing reaches students until you approve and publish it yourself.",
-            )}
-          </p>
           <p className="mt-1 text-sm font-bold text-slate-500">
             {pendingCount} {tr("محتاجة مراجعة", "awaiting review")} • {candidates.length}{" "}
             {tr("مرشحة", "candidates")} • {sources.filter((s) => s.enabled).length}/

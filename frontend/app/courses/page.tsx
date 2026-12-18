@@ -9,7 +9,6 @@ import {
   ConfirmDeleteModal,
   MessageBanner,
   StateCard,
-  WorkspaceHeader,
   dangerButtonClass,
   inputClass,
   labelClass,
@@ -59,6 +58,7 @@ export default function CoursesPage() {
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
   const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Course | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
@@ -171,15 +171,11 @@ export default function CoursesPage() {
 
   return (
     <section className="py-4 sm:py-6">
-      <WorkspaceHeader
-        title={tr("كورساتي", "My courses")}
-        description={tr("اجمع كورساتك وروابطها وخطتك في مكان واحد، واربط كل واجب أو درس بموعد نهائي في «متابعة المواعيد».", "Keep your courses, links, and plan together, then connect each assignment or lesson to a deadline.")}
-        action={
-          <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
-            {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة كورس", "Add a course")}
-          </Button>
-        }
-      />
+      <div className="flex justify-end">
+        <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
+          {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة كورس", "Add a course")}
+        </Button>
+      </div>
       <MessageBanner message={message} tone={messageTone} />
 
       {formOpen && (
@@ -290,17 +286,14 @@ export default function CoursesPage() {
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
           {courses.map((course) => (
             <Card key={course.id} className="min-w-0 p-4">
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                <h2 className="min-w-0 break-words text-xl font-extrabold">{course.title}</h2>
-                <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-800">
-                  {courseStatusLabels[course.status]}
-                </span>
-              </div>
+              <h2 className="min-w-0 break-words text-xl font-extrabold">{course.title}</h2>
               {course.provider && <p className="mt-2 font-bold text-violet-700">{course.provider}</p>}
+              <p className="mt-3 text-sm leading-6 text-slate-500">{tr("تاريخ البداية", "Start date")}: {formatDate(course.starts_on, locale)}</p>
+              <button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="mt-2 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button>
+              {expandedId === course.id && (<>
+              <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-800">{courseStatusLabels[course.status]}</span>
               {course.goal && <p className="mt-3 break-words leading-7 text-slate-600">{course.goal}</p>}
-              <p className="mt-3 text-sm leading-6 text-slate-500">
-                البداية: {formatDate(course.starts_on, locale)} • النهاية: {formatDate(course.ends_on, locale)}
-              </p>
+              <p className="mt-3 text-sm leading-6 text-slate-500">{tr("تاريخ النهاية", "End date")}: {formatDate(course.ends_on, locale)}</p>
               <div className="mt-5 grid grid-cols-2 gap-2 min-[430px]:flex min-[430px]:flex-wrap">
                 <Link href={`/deadlines?course=${course.id}`} className={secondaryButtonClass}>
                   {tr("إضافة مهمة", "Add task")}
@@ -317,6 +310,7 @@ export default function CoursesPage() {
                   {tr("حذف", "Delete")}
                 </button>
               </div>
+              </>)}
             </Card>
           ))}
         </div>

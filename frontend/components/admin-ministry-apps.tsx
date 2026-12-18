@@ -590,9 +590,6 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-xl font-extrabold sm:text-2xl">تطبيقات الوزارات</h2>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            تطبيقات وخدمات حكومية رسمية بس، وكل عنصر لمرحلة واحدة فقط. التدريبات والمنح ما تتحطش هنا؛ مكانها اكتشاف الفرص ومراجعتها ثم فرصي. ترك الصفوف أو الأنظمة أو المسارات فاضية يعني الكل داخل المرحلة دي بس، ومش بيفتح أي مرحلة تانية.
-          </p>
           <p className="mt-1 text-sm font-bold text-slate-500">
             {apps.length} عنصر إجمالًا •{" "}
             {apps.filter((app) => app.status === "published").length} منشور

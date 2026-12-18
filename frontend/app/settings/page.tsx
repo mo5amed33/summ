@@ -2,12 +2,10 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   ChoiceCards,
   MessageBanner,
   StateCard,
-  WorkspaceHeader,
   inputClass,
   labelClass,
   useWorkspaceProfile,
@@ -17,6 +15,7 @@ import {
   preferenceColumns,
   type StudyReminderPreferences,
 } from "@/lib/student-workspace";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
 import { AchievementBadges } from "@/components/achievement-badges";
 import { NewsletterPreference } from "@/components/newsletter-preference";
@@ -69,6 +68,13 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [remindersOpen, setRemindersOpen] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("section") === "reminders" || window.location.hash === "#reminders") {
+      setRemindersOpen(true);
+      requestAnimationFrame(() => document.getElementById("reminders")?.scrollIntoView({ behavior: "smooth" }));
+    }
+  }, []);
 
   useEffect(() => {
     if (!profile || !supabase) return;
@@ -207,34 +213,14 @@ export default function SettingsPage() {
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
-      <WorkspaceHeader
-        title={tr("الإعدادات", "Settings")}
-        description={tr("ظبط وقت المذاكرة وتذكيرات الديدلاين على WhatsApp. مش هنبعت أي رسالة من غير موافقتك، وتقدر توقفها في أي وقت.", "Set your study time and WhatsApp deadline reminders. Nothing is sent without your consent, and you can stop it anytime.")}
-      />
       <MessageBanner message={message} tone={messageTone} />
 
-      <Card className="mt-4 p-4 sm:p-5">
-        <h2 className="text-xl font-extrabold">
-          {tr("بياناتك الأكاديمية", "Your academic details")}
-        </h2>
-        <p className="mb-3 mt-1 text-[15px] leading-6 text-slate-600">
-          {tr(
-            "دي البيانات اللي فرصك معزولة على أساسها بالضبط.",
-            "These are the exact details your opportunities are isolated by.",
-          )}
-        </p>
+      <CollapsibleSection title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
         <ProfileSegmentSummary profile={profile} />
-        <p className="mt-2 text-[14px] leading-6 text-slate-600">
-          {tr(
-            "اهتماماتك تقدر تغيّرها بحرية من «فرصي»؛ البيانات الأكاديمية بس هي المقفولة.",
-            "Your interests can be changed freely from My opportunities; only the academic details are locked.",
-          )}
-        </p>
-      </Card>
+      </CollapsibleSection>
 
-      <Card className="mt-3 p-4 sm:p-5">
-        <h2 className="text-xl font-extrabold">تذكيرات الكورسات والمهام</h2>
-        <form className="mt-4 grid min-w-0 gap-4" onSubmit={submit}>
+      <CollapsibleSection id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
+        <form className="grid min-w-0 gap-4" onSubmit={submit}>
           <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4">
             <p className="font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
             <p className="mt-1 text-sm leading-6 text-violet-900">{tr("اختار وسيلة إضافية واحدة للتنبيهات.", "Choose one extra alert channel.")}</p>
@@ -393,10 +379,10 @@ export default function SettingsPage() {
             {saving ? tr("جاري الحفظ...", "Saving...") : tr("حفظ الإعدادات", "Save settings")}
           </Button>
         </form>
-      </Card>
+      </CollapsibleSection>
 
-      {profile && <NewsletterPreference userId={profile.id} />}
-      {profile && <AchievementBadges userId={profile.id} />}
+      {profile && (<CollapsibleSection title={tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
+      {profile && (<CollapsibleSection title={tr("الشارات التحفيزية", "Motivational badges")}><AchievementBadges userId={profile.id} /></CollapsibleSection>)}
     </section>
   );
 }

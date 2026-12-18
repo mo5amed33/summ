@@ -59,10 +59,6 @@ export function AdminNewsletterPreview() {
       <h2 className="text-xl font-extrabold sm:text-2xl">
         معاينة النشرة الأسبوعية
       </h2>
-      <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-        أحدث الفرص المنشورة ولسه مفتوحة، متقسمة حسب المرحلة — ده المحتوى
-        اللي هيتبعت لكل طالب حسب مرحلته بالظبط لما إرسال البريد يتفعّل.
-      </p>
       <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
         المعاينة بس: مفيش إرسال حقيقي لحد ما إعدادات البريد (SMTP) تكتمل
         ويتفعّل الإرسال صراحة. اشتراكات الطلاب بتتسجل من الإعدادات.

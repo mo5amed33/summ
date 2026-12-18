@@ -12,20 +12,32 @@ export function CollapsibleSection({
   title,
   badge,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  id,
   className = "",
   children,
 }: {
   title: string;
   badge?: string;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  id?: string;
   className?: string;
   children: ReactNode;
 }) {
   const { tr } = useLanguage();
-  const [open, setOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (updater: (value: boolean) => boolean) => {
+    const next = updater(open);
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const panelId = useId();
   return (
-    <section className={`mt-4 rounded-[20px] border border-slate-200 bg-white shadow-sm ${className}`}>
+    <section id={id} className={`mt-3 scroll-mt-20 rounded-[20px] border border-slate-200 bg-white shadow-sm ${className}`}>
       <button
         type="button"
         aria-expanded={open}

@@ -159,6 +159,8 @@ export default function AssistantPage() {
   }
 
   const suggestions = [
+    tr("عرفني على التطبيق", "Tell me about the app"),
+    tr("إيه أكتر حاجة بتتعبك في اليوم؟", "What tires you most during the day?"),
     tr("إيه الفرص المناسبة ليا؟", "What opportunities are right for me?"),
     tr("إيه الفرص اللي قربت تقفل؟", "Which opportunities are closing soon?"),
   ];

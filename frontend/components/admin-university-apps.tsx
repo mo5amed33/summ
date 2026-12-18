@@ -489,10 +489,6 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
           <h2 className="text-xl font-extrabold sm:text-2xl">
             دليل تطبيقات الجامعة
           </h2>
-          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            ضيف التطبيقات والخدمات المتحقق منها بس. النشر بيظهر التطبيق لطلاب
-            الجامعة المطابقين للسنة والكلية ونظام الجامعة المحددين.
-          </p>
           <p className="mt-1 text-sm font-bold text-slate-500">
             {apps.length} تطبيق إجمالًا •{" "}
             {apps.filter((app) => app.status === "published").length} منشور
