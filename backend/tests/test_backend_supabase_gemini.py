@@ -293,6 +293,52 @@ def test_gemini_http_error_diagnostics_are_safe(
     assert "x" * 300 not in caplog.text
 
 
+def test_gemini_invalid_json_is_invalid_response_and_logged_safely(monkeypatch, caplog):
+    settings = make_settings(
+        monkeypatch, GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-test"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"not-json test-key")
+
+    with caplog.at_level(logging.WARNING, logger="app.services.gemini"):
+        result = asyncio.run(
+            generate_grounded_answer(
+                settings, "prompt", transport=httpx.MockTransport(handler)
+            )
+        )
+
+    assert result.answer is None
+    assert result.unavailable_reason == "invalid_response"
+    assert "error_type=JSONDecodeError" in caplog.text
+    assert "model=gemini-test" in caplog.text
+    assert "test-key" not in caplog.text
+    assert "not-json" not in caplog.text
+
+
+def test_gemini_provider_error_logged_safely(monkeypatch, caplog):
+    settings = make_settings(
+        monkeypatch, GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-test"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.HTTPError("raw provider failure mentioning test-key")
+
+    with caplog.at_level(logging.WARNING, logger="app.services.gemini"):
+        result = asyncio.run(
+            generate_grounded_answer(
+                settings, "prompt", transport=httpx.MockTransport(handler)
+            )
+        )
+
+    assert result.answer is None
+    assert result.unavailable_reason == "provider_error"
+    assert "error_type=HTTPError" in caplog.text
+    assert "model=gemini-test" in caplog.text
+    assert "test-key" not in caplog.text
+    assert "raw provider failure" not in caplog.text
+
+
 def test_gemini_success_extracts_answer_and_usage(monkeypatch):
     settings = make_settings(monkeypatch, GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-test")
 

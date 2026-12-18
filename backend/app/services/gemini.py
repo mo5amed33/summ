@@ -129,7 +129,19 @@ async def generate_grounded_answer(
     except httpx.NetworkError:
         logger.warning("Gemini provider network error: model=%s", model)
         return GeminiResult(answer=None, model=model, unavailable_reason="network_error")
-    except (httpx.HTTPError, ValueError):
+    except ValueError as exc:
+        logger.warning(
+            "Gemini provider invalid response: error_type=%s model=%s",
+            type(exc).__name__,
+            model,
+        )
+        return GeminiResult(answer=None, model=model, unavailable_reason="invalid_response")
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "Gemini provider error: error_type=%s model=%s",
+            type(exc).__name__,
+            model,
+        )
         return GeminiResult(answer=None, model=model, unavailable_reason="provider_error")
 
     if not isinstance(data, dict):
