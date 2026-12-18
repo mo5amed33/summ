@@ -28,7 +28,9 @@ from app.services.discovery import (
     build_candidate,
     candidate_rank,
     classify,
+    classify_source_error,
     clean_candidate_title,
+    clean_navigation_text,
     dedupe_raw_items,
     extract_deadline,
     find_duplicate,
@@ -44,6 +46,7 @@ from app.services.discovery import (
     parse_sitemap,
     run_discovery,
     score_confidence,
+    source_is_due,
     upsert_candidate,
     validate_taxonomy,
 )
@@ -687,9 +690,22 @@ def test_interactive_caps_are_smaller_than_scheduled_caps():
         trigger_type="scheduled",
     ))
     assert scheduled.deadline_seconds == 600
-    assert scheduled.limits["max_sources"] == 10
+    # Scheduled cap must cover every enabled source (13 today) in one
+    # hourly pass; the old default of 10 cut the sweep short.
+    assert scheduled.limits["max_sources"] == 25
     assert scheduled.limits["max_pages"] == 60
     assert scheduled.limits["max_candidates_per_source"] == 25
+
+    # A scheduled dry run is not interactive: it sweeps with scheduled
+    # caps/deadline instead of the 7-source/75s admin preview budget.
+    scheduled_dry = asyncio.run(run_discovery(
+        settings=make_settings(), store=MemoryDiscoveryStore(sources=[SOURCE]),
+        fetcher=mock_fetcher(site_handler), dry_run=True,
+        trigger_type="scheduled",
+    ))
+    assert scheduled_dry.deadline_seconds == 600
+    assert scheduled_dry.limits["interactive"] is False
+    assert scheduled_dry.limits["max_sources"] == 25
 
 
 
@@ -989,3 +1005,174 @@ def test_endpoint_hanging_audit_cannot_extend_hard_deadline(
     assert elapsed < 4
     assert response.json()["audit_warning"]
     assert response.json()["candidates"][0]["title"]
+
+
+# ------------------------------------------- scheduled sweep completeness
+
+def test_scheduled_run_checks_all_13_due_sources_with_fair_pages():
+    sources = [
+        _source(f"source-{index}", f"source{index}.example.gov.eg")
+        for index in range(13)
+    ]
+    for source in sources:
+        source.frequency_hours = 1
+
+    def handler(request):
+        host = request.url.host
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/":
+            links = "".join(
+                f'<a href="https://{host}/news/{n}">'
+                f"Free training program {n} for university graduates "
+                f"apply now</a>"
+                for n in range(10)
+            )
+            return httpx.Response(200, text=f"<html><body>{links}</body></html>")
+        return httpx.Response(200, text=DETAIL_HTML)
+
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(),
+        store=MemoryDiscoveryStore(sources=sources),
+        fetcher=mock_fetcher(handler),
+        trigger_type="scheduled", dry_run=True,
+    ))
+    # Every enabled, due source is checked: listing pages are reserved
+    # first and detail pages are split fairly, so early sources cannot
+    # starve later ones out of the shared page budget.
+    assert summary.sources_enabled == 13
+    assert summary.sources_due == 13
+    assert summary.sources_selected == 13
+    assert summary.sources_checked == 13
+    assert summary.pages_fetched <= summary.limits["max_pages"]
+    assert {r["status"] for r in summary.source_results} == {"checked"}
+
+
+def test_failed_source_retries_next_hour_not_after_full_frequency():
+    now = datetime.now(timezone.utc)
+    failed = DiscoverySource(
+        **{**SOURCE.__dict__, "frequency_hours": 72,
+           "last_checked_at": now - timedelta(hours=2),
+           "last_error": "رفض الموقع الطلب (403)",
+           "consecutive_failures": 1}
+    )
+    assert source_is_due(failed, now) is True
+    succeeded = DiscoverySource(
+        **{**SOURCE.__dict__, "frequency_hours": 72,
+           "last_checked_at": now - timedelta(hours=2),
+           "last_error": None, "consecutive_failures": 0}
+    )
+    assert source_is_due(succeeded, now) is False
+
+
+def test_repeated_failure_alert_and_arabic_error():
+    failing = DiscoverySource(
+        **{**SOURCE.__dict__,
+           "last_checked_at": datetime.now(timezone.utc) - timedelta(hours=2),
+           "last_error": "فشل متكرر (2 مرات): رفض الموقع الطلب (403)",
+           "consecutive_failures": 2}
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(403, text="blocked")
+
+    store = MemoryDiscoveryStore(sources=[failing])
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(handler),
+        trigger_type="scheduled", dry_run=False,
+    ))
+    assert summary.sources_checked == 1
+    entry = summary.source_errors[0]
+    assert entry["error_code"] == "http_403"
+    assert "403" in entry["error_ar"]
+    assert entry["consecutive_failures"] == 3
+    assert entry["alert"] is True
+    assert summary.source_alerts[0]["source"] == "mcit-news"
+    assert "تنبيه" in summary.source_alerts[0]["error_ar"]
+    assert "403" in summary.error_summary
+    # Streak is carried in the existing last_error column (no schema
+    # change) and parsed back for the next run.
+    assert store.sources[0].consecutive_failures == 3
+    assert "فشل متكرر (3 مرات)" in store.sources[0].last_error
+    assert classify_source_error("Blocked by robots.txt for x")[0] == "robots_blocked"
+
+
+# ------------------------------------------------------- candidate quality
+
+def test_quantum_computing_is_science_not_languages_or_ai():
+    result = classify(
+        "الحوسبة الكمية",
+        "دورة تدريبية في الحوسبة الكمية. لغات English الذكاء الاصطناعي "
+        "دورات ذات صلة: لغة إنجليزية وذكاء اصطناعي",
+    )
+    assert result.interests == ["science"]
+    assert result.category in {"training", "science_technology"}
+    assert "languages" not in result.interests
+    assert "ai" not in result.interests
+
+
+def test_grant_announcements_is_scholarship_not_sports_or_culture():
+    result = classify(
+        "Grant announcements",
+        "Sports and culture sections. Ministry of Youth and Sports. "
+        "Arts and culture programs are listed elsewhere on this site.",
+    )
+    assert result.category == "scholarship"
+
+
+def test_navigation_text_cleaned_from_description_and_requirements():
+    html = """
+    <html><head><title>منحة</title>
+    <meta name="description" content="الرئيسية | من نحن | منحة تدريبية مجانية لطلاب الجامعات في البرمجة">
+    </head><body>
+    <header><nav><a href="/">الرئيسية</a><a href="/sports">رياضة</a>
+    <a href="/culture">ثقافة</a><a href="/login">تسجيل الدخول</a></nav></header>
+    <main><h1>فتح باب التقديم في منحة البرمجة</h1>
+    <p>منحة تدريبية مجانية لطلاب الجامعات.</p>
+    <p>شروط التقديم: أن يكون المتقدم طالبًا جامعيًا وأن يجتاز اختبار القبول.</p>
+    </main>
+    <footer><a href="/terms">الشروط والأحكام</a>
+    <a href="/privacy">سياسة الخصوصية</a> جميع الحقوق محفوظة</footer>
+    </body></html>
+    """
+    page = parse_html_page(html, "https://mcit.gov.eg/news/grant")
+    assert "تسجيل الدخول" not in page.text
+    assert "سياسة الخصوصية" not in page.text
+    assert "منحة تدريبية مجانية" in page.description
+    assert "الرئيسية" not in page.description
+    assert all("رياضة" != text for _, text in page.anchors)
+
+    item = RawItem(
+        title="فتح باب التقديم في منحة البرمجة",
+        url="https://mcit.gov.eg/news/grant",
+    )
+    draft = build_candidate(
+        source=SOURCE, item=item, page=page, today=date(2026, 12, 18)
+    )
+    assert draft.requirements and "شروط التقديم" in draft.requirements
+    assert "الشروط والأحكام" not in draft.requirements
+    assert "تسجيل الدخول" not in (draft.description or "")
+    assert clean_navigation_text("الرئيسية | اتصل بنا | English") == ""
+
+
+def test_missing_core_fields_are_highlighted():
+    item = RawItem(
+        title="فتح باب التقديم في مسابقة البرمجة",
+        url="https://mcit.gov.eg/news/5",
+        description="مسابقة وطنية في البرمجة.",
+    )
+    draft = build_candidate(source=SOURCE, item=item, today=date(2026, 12, 18))
+    assert "deadline" in draft.missing_fields
+    assert "stage" in draft.missing_fields
+    assert "grades" in draft.missing_fields
+    assert "application_url" in draft.missing_fields
+    assert "missing_deadline" in draft.warnings
+    assert "الموعد النهائي" in draft.evidence["missing_fields_ar"]
+    preview = draft.preview()
+    assert preview["missing_fields"] == draft.missing_fields
+    assert "المرحلة" in preview["missing_fields_ar"]
+    row = draft.to_row(run_id=None, now=datetime.now(timezone.utc))
+    assert row["evidence"]["missing_fields"] == draft.missing_fields

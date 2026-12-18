@@ -56,3 +56,45 @@ export function opportunityStatusLabel(status: OpportunityStatus) {
     status
   );
 }
+
+/** A deadline further out than this needs explicit evidence, not a guess. */
+export const FAR_DEADLINE_DAYS = 365;
+
+export function deadlineDaysFromToday(deadline: string, today = new Date()) {
+  const target = new Date(`${deadline.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  const start = new Date(today);
+  start.setHours(12, 0, 0, 0);
+  return Math.round((target.getTime() - start.getTime()) / 86_400_000);
+}
+
+export type DeadlineRisk = {
+  far: boolean;
+  unconfirmed: boolean;
+  expired: boolean;
+  days: number | null;
+};
+
+/**
+ * Far/unconfirmed deadline check for opportunity management: a deadline
+ * more than a year out, or one with no verification evidence (not
+ * verified / never verified / no confidence), must be flagged for the
+ * admin instead of silently looking trustworthy.
+ */
+export function deadlineRisk(opportunity: {
+  deadline: string;
+  verified: boolean;
+  verification_confidence: number | null;
+  last_verified_at: string | null;
+}): DeadlineRisk {
+  const days = deadlineDaysFromToday(opportunity.deadline);
+  return {
+    days,
+    far: days !== null && days > FAR_DEADLINE_DAYS,
+    expired: days !== null && days < 0,
+    unconfirmed:
+      !opportunity.verified ||
+      !opportunity.last_verified_at ||
+      opportunity.verification_confidence === null,
+  };
+}

@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  deadlineDaysFromToday,
+  FAR_DEADLINE_DAYS,
   opportunityColumns,
   opportunityStatusOptions,
   type Opportunity,
@@ -321,6 +323,14 @@ export function AdminOpportunityForm({
     onSaved(data as Opportunity);
   }
 
+  const deadlineDays = form.deadline
+    ? deadlineDaysFromToday(form.deadline)
+    : null;
+  const farDeadline = deadlineDays !== null && deadlineDays > FAR_DEADLINE_DAYS;
+  const unconfirmedDeadline =
+    Boolean(form.deadline) &&
+    (!form.verified || !form.confidence.trim() || !form.sourceUrl.trim());
+
   const previewSystems =
     form.stage && form.educationSystems.length > 0
       ? optionLabels(
@@ -477,6 +487,19 @@ export function AdminOpportunityForm({
         </label>
       </div>
 
+      {(farDeadline || unconfirmedDeadline) && (
+        <p
+          role="alert"
+          className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-bold leading-6 text-amber-900"
+        >
+          {farDeadline && unconfirmedDeadline
+            ? "تحذير: الموعد النهائي بعيد (أكتر من سنة) ولسه غير مؤكد بدليل توثيق كامل؛ اتأكد إنه مذكور صراحة في المصدر، ووثّق المصدر وحط درجة ثقة قبل النشر."
+            : farDeadline
+              ? "تنبيه: الموعد النهائي بعيد (أكتر من سنة)؛ اتأكد إنه مذكور صراحة في المصدر ومش تاريخ متخمن."
+              : "تنبيه: الموعد النهائي لسه غير مؤكد بدليل توثيق كامل؛ راجع المصدر ووثّقه وحط درجة ثقة قبل الاعتماد على الموعد."}
+        </p>
+      )}
+
       <SingleCards
         title="حالة توثيق المصدر"
         hint="لو علّمتها موثقة، هيتسجل وقت آخر تحقق دلوقتي عند الحفظ لو دي أول مرة تتوثق أو رابط المصدر اتغير."
@@ -565,7 +588,7 @@ export function AdminOpportunityForm({
           type="button"
           onClick={onCancel}
           disabled={saving}
-          className="rounded-xl border border-slate-300 px-5 py-3 font-bold text-slate-700 disabled:opacity-50"
+          className="rounded-xl border border-slate-300 px-5 py-3 font-bold text-slate-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
         >
           إلغاء
         </button>

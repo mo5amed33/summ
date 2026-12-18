@@ -1110,7 +1110,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                             type="button"
                             disabled={busyId === app.id}
                             onClick={() => void deleteApp(app)}
-                            className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50"
+                            className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                           >
                             {busyId === app.id ? "جاري الحذف..." : "أيوه، احذف"}
                           </button>

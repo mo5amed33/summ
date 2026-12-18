@@ -213,7 +213,7 @@ export default function SignupPage() {
             type="button"
             onClick={resendConfirmation}
             disabled={resending}
-            className="mt-4 font-bold text-violet-800 disabled:opacity-50"
+            className="mt-4 font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
           >
             {resending ? "جاري الإرسال..." : "إعادة إرسال رسالة التأكيد"}
           </button>

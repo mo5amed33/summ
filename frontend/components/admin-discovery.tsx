@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -12,7 +12,18 @@ import {
 } from "@/components/workspace-ui";
 import { apiUrl, backendAuthHeaders } from "@/lib/api";
 import {
+  bilingualLabel,
+  candidateActionLabels,
+  candidateApprovalChecklist,
   candidateDraftPayload,
+  candidateMissingEssentials,
+  candidateWarningLabel,
+  disabledReasonExplanation,
+  discoveryErrorExplanation,
+  extractionMethodLabels,
+  runStatusLabels,
+  sourceFailureCounts,
+  triggerTypeLabels,
   candidateOpportunityPayload,
   candidateStatusLabels,
   candidateStatusOptions,
@@ -82,6 +93,49 @@ const chipClass = (selected: boolean) =>
       ? "border-violet-700 bg-violet-700 text-white"
       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
   }`;
+
+/**
+ * Raw identifiers/JSON (hashes, UUIDs, run metadata, raw error text) live
+ * behind this collapsed disclosure so the review surface stays readable.
+ */
+function TechnicalDetails({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="mt-2 min-w-0 rounded-2xl bg-slate-50 p-3">
+      <summary className="min-h-10 cursor-pointer py-1.5 text-sm font-extrabold text-slate-600">
+        {label}
+      </summary>
+      <div className="mt-1 grid min-w-0 gap-1 break-all text-xs leading-5 text-slate-500">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+const EVIDENCE_FIELD_LABELS: Record<string, { ar: string; en: string }> = {
+  title: { ar: "العنوان", en: "Title" },
+  deadline: { ar: "الموعد النهائي", en: "Deadline" },
+  url: { ar: "الرابط", en: "URL" },
+  source_url: { ar: "رابط المصدر", en: "Source URL" },
+  application_url: { ar: "رابط التقديم", en: "Application URL" },
+  provider: { ar: "الجهة", en: "Provider" },
+  description: { ar: "الوصف", en: "Description" },
+  category: { ar: "التصنيف", en: "Category" },
+  stage: { ar: "المرحلة", en: "Stage" },
+  grades: { ar: "الصفوف", en: "Grades" },
+};
+
+function evidenceLabel(snippet: string, language: "ar" | "en") {
+  const match = snippet.match(/^([a-z_]+):\s*(.*)$/s);
+  if (!match) return snippet;
+  const label = EVIDENCE_FIELD_LABELS[match[1]];
+  return label ? `${label[language]}: ${match[2]}` : snippet;
+}
 
 function FilterRow({
   label,
@@ -579,7 +633,9 @@ export function AdminDiscovery({
           dryRun
             ? tr("التجربة الجافة خلصت من غير حفظ مرشحات جديدة.", "Dry run finished; no new candidates were saved.")
             : tr("تشغيل الاكتشاف خلص. المرشحات الجديدة تحتاج مراجعتك قبل أي نشر.", "Discovery run finished. New candidates need your review before anything is published."),
-          status ? `${tr("الحالة", "Status")}: ${status}` : "",
+          status
+            ? `${tr("الحالة", "Status")}: ${bilingualLabel(runStatusLabels, status, language)}`
+            : "",
           summarySource.timed_out === true
             ? tr(
                 "النتيجة جزئية: مصادر بطيئة اتجاوزت بعد المهلة، ومرشحات المصادر الناجحة محفوظة/معروضة.",
@@ -587,7 +643,15 @@ export function AdminDiscovery({
               )
             : "",
           summaryParts.join(" • "),
-          discoveryJsonSummary(summarySource.error_summary ?? summarySource.errors),
+          typeof summarySource.error_summary === "string" &&
+          summarySource.error_summary
+            ? discoveryErrorExplanation(summarySource.error_summary, language)
+            : discoveryJsonSummary(summarySource.errors)
+              ? discoveryErrorExplanation(
+                  discoveryJsonSummary(summarySource.errors),
+                  language,
+                )
+              : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -870,6 +934,17 @@ export function AdminDiscovery({
       forApproval: true,
       confirmExpired,
     });
+    const checklist = candidateApprovalChecklist(draft, { confirmExpired });
+    const missingCount = checklist.filter((entry) => !entry.ok).length;
+    const candidateConfidence = normalizedConfidence(candidate.confidence);
+    const deadlineDays = draft.deadline
+      ? Math.round(
+          (new Date(`${draft.deadline}T12:00:00`).getTime() -
+            new Date().setHours(12, 0, 0, 0)) /
+            86_400_000,
+        )
+      : null;
+    const farDeadline = deadlineDays !== null && deadlineDays > 365;
 
     return (
       <div className="mt-3 grid min-w-0 gap-3 border-t border-slate-100 pt-3">
@@ -1066,23 +1141,83 @@ export function AdminDiscovery({
           </label>
         )}
 
+        {(candidateConfidence === null || candidateConfidence < 50) &&
+          !alreadyApproved && (
+            <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm font-bold leading-6 text-red-900">
+              {candidateConfidence === null
+                ? tr(
+                    "مفيش درجة ثقة للمرشحة دي؛ راجع كل حقل مقابل المصدر قبل الاعتماد.",
+                    "This candidate has no confidence score; check every field against the source before approving.",
+                  )
+                : tr(
+                    `ثقة الاستخراج منخفضة (${candidateConfidence}/100)؛ راجع العنوان والاستهداف والموعد والروابط مقابل المصدر قبل الاعتماد.`,
+                    `Extraction confidence is low (${candidateConfidence}/100); check title, targeting, deadline, and links against the source before approving.`,
+                  )}
+            </p>
+          )}
+        {farDeadline && !alreadyApproved && (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
+            {tr(
+              "الموعد النهائي بعيد (أكتر من سنة)؛ اتأكد إنه مذكور صراحة في المصدر ومش تاريخ متخمن أو تاريخ فعالية قديمة قبل الاعتماد.",
+              "The deadline is far away (over a year); make sure it is stated explicitly in the source and is not a guessed or old event date before approving.",
+            )}
+          </p>
+        )}
+
         {alreadyApproved ? (
           <p className="rounded-2xl bg-emerald-50 p-3 font-bold leading-6 text-emerald-900">
-            {tr("المرشحة دي اتقبلت قبل كده", "This candidate was already approved")}
-            {candidate.approved_opportunity_id
-              ? ` • ${tr("رقم الفرصة", "Opportunity ID")}: ${candidate.approved_opportunity_id}`
-              : ""}
-            {tr("؛ الاعتماد التاني مقفول عشان ما تتكررش الفرصة.", "; approving again is locked so the opportunity is not duplicated.")}
-          </p>
-        ) : approvalErrors.length > 0 ? (
-          <p className="rounded-2xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-            {tr("قبل الاعتماد لازم تكمل:", "Before approval, complete:")}{" "}
-            {validationMessage(approvalErrors)}
+            {tr(
+              "المرشحة دي اتقبلت قبل كده واتعملت منها فرصة موجودة في قائمة الفرص فوق؛ الاعتماد التاني مقفول عشان ما تتكررش الفرصة.",
+              "This candidate was already approved into an opportunity in the list above; approving again is locked so the opportunity is not duplicated.",
+            )}
           </p>
         ) : (
-          <p className="rounded-2xl bg-emerald-50 p-3 text-sm font-bold leading-6 text-emerald-900">
-            {tr("جاهزة للاعتماد. الاعتماد كمسودة مش بينشرها؛ النشر بيحصل بس بزر «اعتماد ونشر».", "Ready to approve. Approving as a draft does not publish it; publishing only happens with the explicit approve-and-publish button.")}
-          </p>
+          <div
+            id={`approval-checklist-${candidate.id}`}
+            className={`rounded-2xl p-3 ${
+              missingCount > 0 ? "bg-amber-50" : "bg-emerald-50"
+            }`}
+          >
+            <p
+              className={`text-sm font-extrabold leading-6 ${
+                missingCount > 0 ? "text-amber-900" : "text-emerald-900"
+              }`}
+            >
+              {missingCount > 0
+                ? tr(
+                    `قائمة التحقق قبل الاعتماد: ناقص ${missingCount} من الحقول الأساسية، والاعتماد مقفول لحد ما تكملها.`,
+                    `Pre-approval checklist: ${missingCount} essential field(s) missing; approval is locked until they are complete.`,
+                  )
+                : tr(
+                    "قائمة التحقق قبل الاعتماد: كل الحقول الأساسية كاملة. الاعتماد كمسودة مش بينشرها؛ النشر بيحصل بس بزر «اعتماد ونشر».",
+                    "Pre-approval checklist: all essential fields are complete. Approving as a draft does not publish it; publishing only happens with the explicit approve-and-publish button.",
+                  )}
+            </p>
+            <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+              {checklist.map((entry) => (
+                <li
+                  key={entry.key}
+                  className={`flex min-w-0 items-start gap-2 rounded-xl px-2.5 py-1.5 text-sm leading-6 ${
+                    entry.ok
+                      ? "bg-white text-slate-700"
+                      : "bg-white font-bold text-amber-900"
+                  }`}
+                >
+                  <span aria-hidden="true" className="shrink-0 font-extrabold">
+                    {entry.ok ? "✓" : "✗"}
+                  </span>
+                  <span className="min-w-0 break-words">
+                    {language === "ar" ? entry.labelAr : entry.labelEn}
+                    {!entry.ok && (
+                      <span className="block font-normal">
+                        {language === "ar" ? entry.fixAr : entry.fixEn}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {confirmAction && (
@@ -1105,7 +1240,7 @@ export function AdminDiscovery({
                     void setCandidateStatus(candidate, confirmAction);
                   }
                 }}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
               >
                 {busy ? tr("جاري التنفيذ...", "Working...") : tr("أيوه، نفّذ", "Yes, do it")}
               </button>
@@ -1127,7 +1262,20 @@ export function AdminDiscovery({
           </Button>
           <button
             type="button"
-            disabled={busy || alreadyApproved}
+            disabled={busy || alreadyApproved || approvalErrors.length > 0}
+            aria-describedby={
+              approvalErrors.length > 0
+                ? `approval-checklist-${candidate.id}`
+                : undefined
+            }
+            title={
+              approvalErrors.length > 0
+                ? tr(
+                    "الاعتماد مقفول: كمّل الحقول الناقصة في قائمة التحقق فوق الأول.",
+                    "Approval is locked: complete the missing fields in the checklist above first.",
+                  )
+                : undefined
+            }
             onClick={() => void approveCandidate(candidate, "draft")}
             className={secondaryButtonClass}
           >
@@ -1135,9 +1283,22 @@ export function AdminDiscovery({
           </button>
           <button
             type="button"
-            disabled={busy || alreadyApproved}
+            disabled={busy || alreadyApproved || approvalErrors.length > 0}
+            aria-describedby={
+              approvalErrors.length > 0
+                ? `approval-checklist-${candidate.id}`
+                : undefined
+            }
+            title={
+              approvalErrors.length > 0
+                ? tr(
+                    "الاعتماد والنشر مقفول: كمّل الحقول الناقصة في قائمة التحقق فوق الأول.",
+                    "Approve & publish is locked: complete the missing fields in the checklist above first.",
+                  )
+                : undefined
+            }
             onClick={() => setConfirmAction("publish")}
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-2 text-center font-bold text-white transition hover:bg-emerald-800 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-2 text-center font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200"
           >
             {tr("اعتماد ونشر", "Approve & publish")}
           </button>
@@ -1186,10 +1347,21 @@ export function AdminDiscovery({
     const requirementsText = Array.isArray(candidate.requirements)
       ? candidate.requirements.join("\n")
       : candidate.requirements ?? "";
+    const lowConfidence = confidence !== null && confidence < 50;
+    const missingEssentials =
+      candidate.status === "approved" || candidate.approved_opportunity_id
+        ? 0
+        : candidateMissingEssentials(candidate);
     return (
       <article
         key={candidate.id}
-        className="min-w-0 rounded-[18px] border border-slate-200 p-3.5 sm:p-4"
+        className={`min-w-0 rounded-[18px] border p-3.5 sm:p-4 ${
+          lowConfidence
+            ? "border-red-300 bg-red-50"
+            : confidence === null
+              ? "border-amber-300 bg-amber-50"
+              : "border-slate-200"
+        }`}
       >
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -1210,18 +1382,28 @@ export function AdminDiscovery({
             <span
               className={`rounded-full px-3 py-1 text-sm font-bold ${
                 confidence === null
-                  ? "bg-slate-100 text-slate-600"
+                  ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
                   : confidence >= 80
                     ? "bg-emerald-50 text-emerald-900"
                     : confidence >= 50
                       ? "bg-amber-50 text-amber-900"
-                      : "bg-red-50 text-red-900"
+                      : "bg-red-600 text-white"
               }`}
             >
               {confidence === null
-                ? tr("بدون ثقة", "No confidence")
-                : `${tr("الثقة", "Confidence")} ${confidence}/100`}
+                ? tr("بدون درجة ثقة — راجع يدويًا", "No confidence — review manually")
+                : lowConfidence
+                  ? `${tr("ثقة منخفضة", "Low confidence")} ${confidence}/100`
+                  : `${tr("الثقة", "Confidence")} ${confidence}/100`}
             </span>
+            {missingEssentials > 0 && (
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900 ring-1 ring-amber-300">
+                {tr(
+                  `ناقص ${missingEssentials} حقل أساسي قبل الاعتماد`,
+                  `${missingEssentials} essential field(s) missing before approval`,
+                )}
+              </span>
+            )}
           </div>
         </div>
 
@@ -1264,7 +1446,7 @@ export function AdminDiscovery({
                 ? sourceDisplayName(source, language)
                 : tr("بدون مصدر مسجل", "No registered source")}
               {candidate.extraction_method
-                ? ` • ${tr("الاستخراج", "Extraction")}: ${candidate.extraction_method}`
+                ? ` • ${bilingualLabel(extractionMethodLabels, candidate.extraction_method, language)}`
                 : ""}
             </dd>
           </div>
@@ -1286,19 +1468,18 @@ export function AdminDiscovery({
               <dd className="inline whitespace-pre-wrap break-words">{candidate.review_notes}</dd>
             </div>
           )}
-          {(candidate.reviewed_by || candidate.reviewed_at) && (
+          {candidate.reviewed_at && (
             <div>
               <dt className="inline font-extrabold text-slate-800">{tr("آخر مراجعة: ", "Last review: ")}</dt>
-              <dd className="inline">
-                {formatDateTime(candidate.reviewed_at)}
-                {candidate.reviewed_by ? ` • ${candidate.reviewed_by}` : ""}
-              </dd>
+              <dd className="inline">{formatDateTime(candidate.reviewed_at)}</dd>
             </div>
           )}
           {candidate.approved_opportunity_id && (
             <div>
               <dt className="inline font-extrabold text-slate-800">{tr("الفرصة المعتمدة: ", "Approved opportunity: ")}</dt>
-              <dd className="inline break-all">{candidate.approved_opportunity_id}</dd>
+              <dd className="inline">
+                {tr("موجودة في قائمة الفرص فوق", "In the opportunities list above")}
+              </dd>
             </div>
           )}
           <div>
@@ -1307,20 +1488,46 @@ export function AdminDiscovery({
               {formatDateTime(candidate.created_at)} / {formatDateTime(candidate.updated_at)}
             </dd>
           </div>
-          {(candidate.fingerprint || candidate.content_hash || candidate.run_id) && (
-            <div className="break-all text-xs leading-5 text-slate-400">
-              {candidate.fingerprint ? `fingerprint: ${candidate.fingerprint} ` : ""}
-              {candidate.content_hash ? `hash: ${candidate.content_hash} ` : ""}
-              {candidate.run_id ? `run: ${candidate.run_id}` : ""}
-            </div>
-          )}
         </dl>
+
+        <TechnicalDetails label={tr("تفاصيل تقنية", "Technical details")}>
+          <p>{tr("رقم المرشحة", "Candidate ID")}: {candidate.id}</p>
+          {candidate.source_id && (
+            <p>{tr("رقم المصدر", "Source ID")}: {candidate.source_id}</p>
+          )}
+          {candidate.run_id && (
+            <p>{tr("رقم التشغيل", "Run ID")}: {candidate.run_id}</p>
+          )}
+          {candidate.fingerprint && <p>fingerprint: {candidate.fingerprint}</p>}
+          {candidate.content_hash && <p>content hash: {candidate.content_hash}</p>}
+          {candidate.reviewed_by && (
+            <p>{tr("راجعها (رقم الحساب)", "Reviewed by (account ID)")}: {candidate.reviewed_by}</p>
+          )}
+          {candidate.approved_opportunity_id && (
+            <p>
+              {tr("رقم الفرصة المعتمدة", "Approved opportunity ID")}:{" "}
+              {candidate.approved_opportunity_id}
+            </p>
+          )}
+          {(candidate.warnings ?? []).length > 0 && (
+            <p>
+              {tr("أكواد التحذيرات الخام", "Raw warning codes")}:{" "}
+              {(candidate.warnings ?? []).join("، ")}
+            </p>
+          )}
+          {candidate.evidence != null && (
+            <p>
+              {tr("أدلة الاستخراج الخام (JSON)", "Raw extraction evidence (JSON)")}:{" "}
+              {discoveryJsonSummary(candidate.evidence, 800)}
+            </p>
+          )}
+        </TechnicalDetails>
 
         {(candidate.warnings ?? []).length > 0 && (
           <ul className="mt-3 grid gap-1.5 rounded-2xl bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
             {(candidate.warnings ?? []).map((warning, index) => (
               <li key={`${warning}-${index}`} className="break-words">
-                ⚠ {warning}
+                ⚠ {candidateWarningLabel(warning, language)}
               </li>
             ))}
           </ul>
@@ -1367,7 +1574,7 @@ export function AdminDiscovery({
             <ul className="mt-2 grid gap-1.5 text-sm leading-6 text-slate-600">
               {snippets.map((snippet, index) => (
                 <li key={`${snippet}-${index}`} className="whitespace-pre-wrap break-words">
-                  • {snippet}
+                  • {evidenceLabel(snippet, language)}
                 </li>
               ))}
             </ul>
@@ -1512,6 +1719,11 @@ export function AdminDiscovery({
   }
 
   function renderSources() {
+    const failureCounts = sourceFailureCounts(runs);
+    const repeatedFailures = sources
+      .map((source) => ({ source, count: failureCounts.get(source.slug) ?? 0 }))
+      .filter((entry) => entry.count >= 2)
+      .sort((a, b) => b.count - a.count);
     return (
       <div className="mt-4 grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1677,15 +1889,45 @@ export function AdminDiscovery({
           </div>
         )}
 
+        {repeatedFailures.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-[15px] leading-7 text-red-900"
+          >
+            <p className="font-extrabold">
+              {tr(
+                "تنبيه: مصادر فشل فحصها بيتكرر في آخر التشغيلات المحملة",
+                "Warning: sources failing repeatedly in the loaded recent runs",
+              )}
+            </p>
+            <ul className="mt-1 grid gap-1">
+              {repeatedFailures.map(({ source, count }) => (
+                <li key={source.id} className="break-words">
+                  {tr(
+                    `«${sourceDisplayName(source, language)}» ظهر في أخطاء ${count} تشغيلات. راجع رابطه ونوعه، أو أوقفه لحد ما يتصلح بدل ما يفضل يفشل كل مرة.`,
+                    `“${sourceDisplayName(source, language)}” appeared in errors in ${count} runs. Check its URL/parser, or disable it until fixed instead of failing every run.`,
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {sources.length === 0 ? (
           <p className="rounded-2xl bg-slate-50 p-4 leading-7 text-slate-600">
             {tr("مفيش مصادر لسه. ضيف مصادر رسمية بس (وزارات، جامعات، جهات مانحة) وخلّي النطاقات المسموحة ضيقة.", "No sources yet. Add official sources only (ministries, universities, funders) and keep allowed domains narrow.")}
           </p>
         ) : (
-          sources.map((source) => (
+          sources.map((source) => {
+            const failureCount = failureCounts.get(source.slug) ?? 0;
+            return (
             <article
               key={source.id}
-              className="min-w-0 rounded-[18px] border border-slate-200 p-3.5 sm:p-4"
+              className={`min-w-0 rounded-[18px] border p-3.5 sm:p-4 ${
+                failureCount >= 2
+                  ? "border-red-300 bg-red-50"
+                  : "border-slate-200"
+              }`}
             >
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1736,19 +1978,48 @@ export function AdminDiscovery({
                     {formatDateTime(source.last_checked_at)} / {formatDateTime(source.last_success_at)}
                   </dd>
                 </div>
-                {!source.enabled && source.disabled_reason && (
+                {!source.enabled && (
                   <div>
                     <dt className="inline font-extrabold text-slate-800">{tr("سبب الإيقاف: ", "Disabled reason: ")}</dt>
-                    <dd className="inline break-words">{source.disabled_reason}</dd>
+                    <dd className="inline break-words">
+                      {disabledReasonExplanation(source.disabled_reason, language)}
+                    </dd>
+                  </div>
+                )}
+                {failureCount >= 2 && (
+                  <div className="rounded-2xl bg-red-100 p-2.5 font-bold text-red-900">
+                    {tr(
+                      `فشل الفحص بيتكرر: ظهر المصدر ده في أخطاء ${failureCount} من آخر التشغيلات المحملة.`,
+                      `Repeated check failure: this source appeared in errors in ${failureCount} of the loaded recent runs.`,
+                    )}
+                    {source.last_success_at
+                      ? ` ${tr("آخر نجاح كان", "Last success was")} ${formatDateTime(source.last_success_at)}.`
+                      : ` ${tr("ومفيش نجاح مسجل ليه لسه.", "And it has no recorded success yet.")}`}
                   </div>
                 )}
                 {source.last_error && (
                   <div className="rounded-2xl bg-red-50 p-2.5 font-bold text-red-900">
                     {tr("آخر خطأ: ", "Last error: ")}
-                    <span className="break-words font-normal">{source.last_error}</span>
+                    <span className="break-words font-normal">
+                      {discoveryErrorExplanation(source.last_error, language)}
+                    </span>
                   </div>
                 )}
               </dl>
+              <TechnicalDetails label={tr("تفاصيل تقنية", "Technical details")}>
+                <p>{tr("رقم المصدر", "Source ID")}: {source.id}</p>
+                {source.disabled_reason && (
+                  <p>
+                    {tr("سبب الإيقاف الخام", "Raw disabled reason")}:{" "}
+                    {source.disabled_reason}
+                  </p>
+                )}
+                {source.last_error && (
+                  <p>
+                    {tr("آخر خطأ خام", "Raw last error")}: {source.last_error}
+                  </p>
+                )}
+              </TechnicalDetails>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -1778,7 +2049,8 @@ export function AdminDiscovery({
                 </button>
               </div>
             </article>
-          ))
+            );
+          })
         )}
       </div>
     );
@@ -1819,8 +2091,9 @@ export function AdminDiscovery({
                     {formatDateTime(run.started_at)}
                   </h3>
                   <p className="mt-0.5 text-sm font-bold text-slate-500">
-                    {run.trigger_type || tr("تشغيل", "Run")}
-                    {run.initiated_by ? ` • ${run.initiated_by}` : ""}
+                    {run.trigger_type
+                      ? bilingualLabel(triggerTypeLabels, run.trigger_type, language)
+                      : tr("تشغيل", "Run")}
                     {run.finished_at
                       ? ` • ${tr("خلص", "finished")} ${formatDateTime(run.finished_at)}`
                       : ""}
@@ -1832,8 +2105,18 @@ export function AdminDiscovery({
                       {tr("تجربة جافة", "Dry run")}
                     </span>
                   )}
-                  <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-900">
-                    {run.status || tr("بدون حالة", "No status")}
+                  <span
+                    className={`rounded-full px-3 py-1 text-sm font-bold ${
+                      run.status === "failed"
+                        ? "bg-red-600 text-white"
+                        : run.status === "partial"
+                          ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+                          : "bg-violet-50 text-violet-900"
+                    }`}
+                  >
+                    {run.status
+                      ? bilingualLabel(runStatusLabels, run.status, language)
+                      : tr("بدون حالة", "No status")}
                   </span>
                 </div>
               </div>
@@ -1846,14 +2129,57 @@ export function AdminDiscovery({
                 ))}
               </div>
               {(run.error_summary || errorsText) && (
-                <p className="mt-3 break-words rounded-2xl bg-red-50 p-3 text-sm leading-6 text-red-900">
+                <div className="mt-3 break-words rounded-2xl bg-red-50 p-3 text-sm leading-6 text-red-900">
                   <span className="font-extrabold">{tr("الأخطاء: ", "Errors: ")}</span>
-                  {[run.error_summary, errorsText].filter(Boolean).join(" • ")}
-                </p>
+                  <ul className="mt-1 grid gap-1">
+                    {(run.error_summary
+                      ? run.error_summary.split(";").map((part) => part.trim()).filter(Boolean)
+                      : [errorsText]
+                    ).map((part, index) => {
+                      const slugMatch = part.match(/^([a-z0-9-]+):\s*(.*)$/);
+                      const sourceName = slugMatch
+                        ? sourceDisplayName(
+                            sources.find((item) => item.slug === slugMatch[1]),
+                            language,
+                          ) || slugMatch[1]
+                        : "";
+                      return (
+                        <li key={`${part}-${index}`}>
+                          {sourceName ? `${sourceName}: ` : ""}
+                          {discoveryErrorExplanation(
+                            slugMatch ? slugMatch[2] : part,
+                            language,
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               )}
-              {metadataText && (
-                <p className="mt-2 break-all text-xs leading-5 text-slate-400">{metadataText}</p>
-              )}
+              <TechnicalDetails label={tr("تفاصيل تقنية", "Technical details")}>
+                <p>{tr("رقم التشغيل", "Run ID")}: {run.id}</p>
+                {run.trigger_type && (
+                  <p>{tr("نوع التشغيل الخام", "Raw trigger type")}: {run.trigger_type}</p>
+                )}
+                {run.status && (
+                  <p>{tr("الحالة الخام", "Raw status")}: {run.status}</p>
+                )}
+                {run.initiated_by && (
+                  <p>
+                    {tr("بدأه (رقم الحساب)", "Initiated by (account ID)")}:{" "}
+                    {run.initiated_by}
+                  </p>
+                )}
+                {run.error_summary && (
+                  <p>{tr("ملخص الأخطاء الخام", "Raw error summary")}: {run.error_summary}</p>
+                )}
+                {errorsText && (
+                  <p>{tr("الأخطاء الخام", "Raw errors")}: {errorsText}</p>
+                )}
+                {metadataText && (
+                  <p>{tr("بيانات التشغيل الخام (JSON)", "Raw run metadata (JSON)")}: {metadataText}</p>
+                )}
+              </TechnicalDetails>
             </article>
           );
         })}
@@ -1954,7 +2280,19 @@ export function AdminDiscovery({
               >
                 <p className="font-bold text-slate-900">{candidate.title}</p>
                 <p className="text-slate-600">
-                  {[candidate.provider, candidate.action, candidate.status, candidate.deadline]
+                  {[
+                    candidate.provider,
+                    candidate.action
+                      ? bilingualLabel(candidateActionLabels, candidate.action, language)
+                      : "",
+                    candidate.status
+                      ? (candidateStatusLabels[candidate.status as CandidateStatus]?.[language] ??
+                        bilingualLabel(runStatusLabels, candidate.status, language))
+                      : "",
+                    candidate.deadline
+                      ? `${tr("الموعد النهائي", "Deadline")}: ${candidate.deadline}`
+                      : "",
+                  ]
                     .filter(Boolean)
                     .join(" • ")}
                 </p>

@@ -131,8 +131,17 @@ export function AuthNav() {
   );
 
   // Drawer: full catalog in catalog order, filtered for this user. For a
-  // guest this yields only the guest-visible entry points.
-  const drawerItems = useMemo(() => filterNavigationItems(context), [context]);
+  // guest this yields only the guest-visible entry points. For an admin,
+  // the Admin link is promoted to the top of the drawer (it is last in
+  // the catalog, which buried it below every student section).
+  const drawerItems = useMemo(() => {
+    const items = filterNavigationItems(context);
+    if (!context.isAdmin) return items;
+    return [
+      ...items.filter((item) => item.id === "admin"),
+      ...items.filter((item) => item.id !== "admin"),
+    ];
+  }, [context]);
   // Desktop header: the saved order (max 5), still filtered for this user.
   const headerItems = useMemo(
     () => filterNavigationItems(context, headerItemIds).slice(0, maxHeaderItems),

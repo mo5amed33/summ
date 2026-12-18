@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminDiscovery } from "@/components/admin-discovery";
 import { AdminFooterEditor } from "@/components/admin-footer-editor";
 import { AdminHeaderEditor } from "@/components/admin-header-editor";
@@ -12,6 +12,7 @@ import { AdminUniversityApps } from "@/components/admin-university-apps";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  deadlineRisk,
   opportunityColumns,
   opportunityStatusLabel,
   opportunityStatusOptions,
@@ -103,6 +104,25 @@ export default function AdminPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const tabsRef = useRef<HTMLElement | null>(null);
+  const [tabsCanScroll, setTabsCanScroll] = useState(false);
+  const [tabsAtEnd, setTabsAtEnd] = useState(false);
+
+  function syncTabsScroll() {
+    const el = tabsRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setTabsCanScroll(max > 8);
+    // RTL scrollLeft is negative in most browsers; compare magnitudes.
+    setTabsAtEnd(max <= 8 || Math.abs(el.scrollLeft) >= max - 8);
+  }
+
+  useEffect(() => {
+    syncTabsScroll();
+    window.addEventListener("resize", syncTabsScroll);
+    return () => window.removeEventListener("resize", syncTabsScroll);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [access]);
 
   useEffect(() => {
     let active = true;
@@ -378,9 +398,12 @@ export default function AdminPage() {
         </div>
       </div>
 
+      <div className="relative mt-4 min-w-0">
       <nav
+        ref={tabsRef}
+        onScroll={syncTabsScroll}
         aria-label="أقسام الإدارة"
-        className="mt-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 pe-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {[
           ["#opportunities-admin", "الفرص"],
@@ -400,6 +423,26 @@ export default function AdminPage() {
           </a>
         ))}
       </nav>
+      {tabsCanScroll && !tabsAtEnd && (
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 end-0 w-10 bg-gradient-to-l from-[var(--background)] via-[var(--background)]/70 to-transparent rtl:bg-gradient-to-r"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute end-0.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-violet-200 bg-white text-sm font-extrabold text-violet-800 shadow-sm rtl:rotate-180"
+          >
+            ›
+          </span>
+        </>
+      )}
+      </div>
+      {tabsCanScroll && !tabsAtEnd && (
+        <p className="mt-1 text-[13px] font-bold text-slate-500">
+          اسحب تبويبات الأقسام لعرض باقي أقسام الإدارة.
+        </p>
+      )}
 
       {message && (
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -475,7 +518,9 @@ export default function AdminPage() {
               </p>
             ) : (
               <div className="mt-6 grid gap-4">
-                {visibleOpportunities.map((opportunity) => (
+                {visibleOpportunities.map((opportunity) => {
+                  const risk = deadlineRisk(opportunity);
+                  return (
                   <article
                     key={opportunity.id}
                     className="rounded-3xl border border-slate-200 p-5"
@@ -517,6 +562,20 @@ export default function AdminPage() {
                         </dd>
                       </div>
                     </dl>
+                    {(risk.far || risk.unconfirmed || risk.expired) && (
+                      <p
+                        role="alert"
+                        className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900"
+                      >
+                        {risk.expired
+                          ? "تحذير: الموعد النهائي عدى؛ الفرصة دي مش لازم تفضل منشورة من غير تحديث الموعد من المصدر."
+                          : risk.far && risk.unconfirmed
+                            ? "تحذير: الموعد النهائي بعيد (أكتر من سنة) وغير مؤكد بدليل توثيق كامل؛ راجع المصدر واتأكد إن التاريخ مذكور صراحة قبل ما تعتمد عليه."
+                            : risk.far
+                              ? "تنبيه: الموعد النهائي بعيد (أكتر من سنة)؛ اتأكد دوريًا من المصدر إنه لسه صح."
+                              : "تنبيه: الموعد النهائي غير مؤكد بدليل توثيق كامل (توثيق/آخر تحقق/درجة ثقة ناقص)؛ راجع المصدر قبل الاعتماد عليه."}
+                      </p>
+                    )}
                     <div className="mt-4 flex flex-wrap gap-4 font-bold">
                       <a
                         href={opportunity.application_url}
@@ -547,7 +606,7 @@ export default function AdminPage() {
                             type="button"
                             disabled={busyId === opportunity.id}
                             onClick={() => deleteOpportunity(opportunity)}
-                            className="rounded-xl bg-red-700 px-5 py-3 font-bold text-white disabled:opacity-50"
+                            className="rounded-xl bg-red-700 px-5 py-3 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                           >
                             {busyId === opportunity.id
                               ? "جاري الحذف..."
@@ -557,7 +616,7 @@ export default function AdminPage() {
                             type="button"
                             disabled={busyId === opportunity.id}
                             onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-700 disabled:opacity-50"
+                            className="rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                           >
                             إلغاء
                           </button>
@@ -584,7 +643,8 @@ export default function AdminPage() {
                       </div>
                     )}
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
           </>
@@ -687,7 +747,7 @@ export default function AdminPage() {
                       type="button"
                       disabled={busy}
                       onClick={() => reviewRequest(request, "rejected")}
-                      className="rounded-xl border border-red-300 px-5 py-3 font-bold text-red-700 disabled:opacity-50"
+                      className="rounded-xl border border-red-300 px-5 py-3 font-bold text-red-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                     >
                       رفض الطلب
                     </button>

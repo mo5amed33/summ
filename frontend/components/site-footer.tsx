@@ -140,7 +140,7 @@ export function SiteFooter() {
 
   return (
     <footer className="mt-10 overflow-hidden bg-[#0B1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,61,245,0.38),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(0,169,157,0.20),transparent_30%)]">
-      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
+      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(7.75rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
         <div className="flex min-w-0 flex-col gap-7 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
           <div className="min-w-0 lg:max-w-sm lg:shrink-0">
             <Link

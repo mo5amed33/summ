@@ -766,3 +766,366 @@ export function discoveryJsonSummary(value: unknown, maxLength = 400) {
     return "";
   }
 }
+
+/** Run lifecycle states written by the backend discovery job. */
+export const runStatusLabels: Record<string, BilingualLabel> = {
+  running: { ar: "شغالة دلوقتي", en: "Running" },
+  completed: { ar: "اكتملت", en: "Completed" },
+  partial: { ar: "جزئية — مصادر اتجاوزت أو فشلت", en: "Partial" },
+  failed: { ar: "فشلت", en: "Failed" },
+  scheduled: { ar: "مجدولة", en: "Scheduled" },
+  needs_review: { ar: "محتاجة مراجعة", en: "Needs review" },
+};
+
+/** How a discovery run was started (backend trigger_type). */
+export const triggerTypeLabels: Record<string, BilingualLabel> = {
+  manual: { ar: "تشغيل يدوي من الإدارة", en: "Manual (admin)" },
+  scheduled: { ar: "تشغيل مجدول تلقائيًا", en: "Scheduled" },
+  cli: { ar: "تشغيل من سطر الأوامر", en: "Command line (CLI)" },
+};
+
+/** Per-candidate outcome inside a run preview (backend preview action). */
+export const candidateActionLabels: Record<string, BilingualLabel> = {
+  created: { ar: "جديدة اتحفظت", en: "Created" },
+  updated: { ar: "اتحدّثت", en: "Updated" },
+  duplicate: { ar: "مكررة", en: "Duplicate" },
+  preserved: { ar: "محفوظة كما هي", en: "Preserved" },
+  save_failed: { ar: "تعذر حفظها", en: "Save failed" },
+  would_create: { ar: "كانت هتتحفظ جديدة (تجربة جافة)", en: "Would create (dry run)" },
+  would_update: { ar: "كانت هتتحدّث (تجربة جافة)", en: "Would update (dry run)" },
+};
+
+export const extractionMethodLabels: Record<string, BilingualLabel> = {
+  deterministic: { ar: "استخراج آلي بقواعد", en: "Rule-based extraction" },
+  gemini: { ar: "استخراج بمساعدة Gemini", en: "Gemini-assisted extraction" },
+  manual: { ar: "إدخال يدوي", en: "Manual entry" },
+};
+
+/** Warning codes the extractor stamps on candidates. */
+export const candidateWarningLabels: Record<string, BilingualLabel> = {
+  category_not_explicit: {
+    ar: "التصنيف مش مذكور صراحة في المصدر؛ اختاره بنفسك.",
+    en: "Category is not explicit in the source; choose it yourself.",
+  },
+  ambiguous_stage: {
+    ar: "المرحلة ملتبسة في نص المصدر؛ اتأكد منها قبل الاعتماد.",
+    en: "Stage is ambiguous in the source text; verify before approving.",
+  },
+  stage_not_explicit: {
+    ar: "المرحلة مش مذكورة صراحة في المصدر؛ حدّدها بنفسك.",
+    en: "Stage is not explicit in the source; set it yourself.",
+  },
+  grade_stage_mismatch: {
+    ar: "في صف مستخرج مش تابع للمرحلة المختارة.",
+    en: "An extracted grade does not belong to the chosen stage.",
+  },
+  grades_not_explicit: {
+    ar: "الصفوف المستهدفة مش مذكورة صراحة في المصدر.",
+    en: "Target grades are not explicit in the source.",
+  },
+  deadline_not_explicit: {
+    ar: "الموعد النهائي مش مذكور صراحة في المصدر؛ ما تعتمدش موعدًا متخمنًا.",
+    en: "Deadline is not explicit in the source; do not approve a guessed date.",
+  },
+  description_missing: {
+    ar: "الوصف ناقص أو مش مستخرج من المصدر.",
+    en: "Description is missing or was not extracted.",
+  },
+  low_relevance: {
+    ar: "صلة المحتوى بفرص الطلاب ضعيفة؛ راجعه كويس قبل الاعتماد.",
+    en: "Relevance to student opportunities is low; review carefully.",
+  },
+  generic_title_unresolved: {
+    ar: "العنوان عام ومش محسوم؛ اكتب عنوانًا واضحًا من المصدر.",
+    en: "Title is generic/unresolved; write a clear title from the source.",
+  },
+  closed_event_announcement: {
+    ar: "ده إعلان عن فعالية خلصت، مش فرصة مفتوحة غالبًا.",
+    en: "This looks like a closed-event announcement, not an open opportunity.",
+  },
+  deadline_passed: {
+    ar: "الموعد النهائي المستخرج عدى خلاص.",
+    en: "The extracted deadline has already passed.",
+  },
+  invalid_stage_stripped: {
+    ar: "اتشالت مرحلة غير صالحة أثناء التنظيف؛ حدّد المرحلة بنفسك.",
+    en: "An invalid stage was stripped during cleanup; set the stage yourself.",
+  },
+  invalid_category_stripped: {
+    ar: "اتشال تصنيف غير صالح أثناء التنظيف؛ اختار التصنيف بنفسك.",
+    en: "An invalid category was stripped during cleanup; choose it yourself.",
+  },
+  segment_values_without_stage_stripped: {
+    ar: "اتشالت قيم استهداف عشان المرحلة مكانتش محددة.",
+    en: "Targeting values were stripped because no stage was set.",
+  },
+  possible_duplicate: {
+    ar: "ممكن تكون مكررة لفرصة أو مرشحة موجودة؛ قارن قبل الاعتماد.",
+    en: "Possible duplicate of an existing opportunity/candidate; compare first.",
+  },
+};
+
+export function candidateWarningLabel(
+  warning: string,
+  language: "ar" | "en",
+): string {
+  const known = candidateWarningLabels[warning];
+  if (known) return known[language];
+  const stripped = warning.match(/^invalid_(.+)_stripped$/);
+  if (stripped) {
+    return language === "ar"
+      ? `اتشالت قيمة غير صالحة (${stripped[1]}) أثناء التنظيف؛ راجع الاستهداف.`
+      : `An invalid ${stripped[1]} value was stripped during cleanup; check targeting.`;
+  }
+  // Unknown code: never show the raw code as if it were an explanation.
+  return language === "ar"
+    ? "تحذير استخراج إضافي؛ راجع المرشحة مقابل المصدر قبل الاعتماد (الكود الخام في التفاصيل التقنية)."
+    : "Additional extraction warning; check the candidate against the source before approving (raw code in technical details).";
+}
+
+const DISCOVERY_ERROR_PATTERNS: Array<{
+  pattern: RegExp;
+  ar: string;
+  en: string;
+}> = [
+  {
+    pattern: /blocked by robots\.txt|robots\.txt unavailable|robots/i,
+    ar: "المصدر مانع الفحص الآلي بقواعد robots.txt؛ ومش هنتجاوز الحظر — راجع رابط المصدر أو سيبه موقوف.",
+    en: "Blocked by the source's robots.txt; the block is not bypassed — check the source URL or leave it disabled.",
+  },
+  {
+    pattern: /HTTP 403/i,
+    ar: "المصدر رفض الوصول (403)؛ غالبًا حماية ضد الفحص الآلي. جرّب رابط قائمة رسمي تاني أو سيبه موقوف.",
+    en: "The source refused access (403), likely bot protection. Try another official listing URL or leave it disabled.",
+  },
+  {
+    pattern: /HTTP 404|HTTP 410/i,
+    ar: "صفحة المصدر مش موجودة (404)؛ الرابط غالبًا اتغيّر ومحتاج تحديث.",
+    en: "Source page not found (404); the URL probably changed and needs updating.",
+  },
+  {
+    pattern: /HTTP 429/i,
+    ar: "المصدر قيّد عدد الطلبات (429)؛ استنى وقلّل تكرار الفحص.",
+    en: "The source rate-limited requests (429); wait and lower check frequency.",
+  },
+  {
+    pattern: /HTTP 5\d\d/i,
+    ar: "خطأ مؤقت في خادم المصدر (5xx)؛ جرّب تاني في التشغيل الجاي.",
+    en: "Temporary source server error (5xx); retry on the next run.",
+  },
+  {
+    pattern: /timed out|timeout/i,
+    ar: "المصدر بطيء والفحص عدّى المهلة؛ اتجاوز في النتيجة الجزئية.",
+    en: "The source is slow and the fetch timed out; it was skipped in the partial result.",
+  },
+  {
+    pattern: /not https on an allowed domain/i,
+    ar: "الرابط مش https أو خارج النطاقات المسموحة للمصدر؛ راجع الرابط والنطاقات.",
+    en: "URL is not https on an allowed domain; check the URL and allowed domains.",
+  },
+  {
+    pattern: /could not be parsed/i,
+    ar: "محتوى المصدر ما اتقرأش بالصيغة المتوقعة؛ راجع نوع المصدر (RSS/خريطة/HTML).",
+    en: "Source content could not be parsed as expected; check the parser type.",
+  },
+  {
+    pattern: /exceeded .* byte cap/i,
+    ar: "صفحة المصدر أكبر من حد الحجم المسموح للفحص.",
+    en: "Source page exceeds the fetch size cap.",
+  },
+  {
+    pattern: /too many redirects|redirect without location/i,
+    ar: "رابط المصدر بيحوّل كتير أو تحويله ناقص؛ حدّث الرابط للوجهة النهائية.",
+    en: "Source URL redirects too much or incompletely; update it to the final destination.",
+  },
+  {
+    pattern: /fetch failed/i,
+    ar: "تعذر الوصول للمصدر (مشكلة اتصال)؛ جرّب تاني وراجع الرابط.",
+    en: "Could not reach the source (connection problem); retry and check the URL.",
+  },
+  {
+    pattern: /unexpected/i,
+    ar: "خطأ غير متوقع أثناء فحص المصدر؛ التفاصيل الخام في «تفاصيل تقنية».",
+    en: "Unexpected error while checking the source; raw detail is in technical details.",
+  },
+];
+
+/**
+ * Human explanation for a raw backend discovery error. The raw text stays
+ * available behind «تفاصيل تقنية»; this is what the admin reads first.
+ */
+export function discoveryErrorExplanation(
+  raw: string | null | undefined,
+  language: "ar" | "en",
+): string {
+  const text = (raw ?? "").trim();
+  if (!text) return "";
+  for (const entry of DISCOVERY_ERROR_PATTERNS) {
+    if (entry.pattern.test(text)) return entry[language];
+  }
+  if (/[\u0600-\u06FF]/.test(text)) return text;
+  return language === "ar"
+    ? "حصل خطأ أثناء فحص المصدر؛ النص الخام موجود في «تفاصيل تقنية»."
+    : "An error occurred while checking the source; the raw text is in technical details.";
+}
+
+/**
+ * Arabic rendering of a source's disabled reason. Known seeded/patterned
+ * English reasons are translated; an Arabic reason passes through; any
+ * other free text is summarized honestly (original in technical details).
+ */
+export function disabledReasonExplanation(
+  raw: string | null | undefined,
+  language: "ar" | "en",
+): string {
+  const text = (raw ?? "").trim();
+  if (!text) {
+    return language === "ar"
+      ? "موقوف من غير سبب مسجل."
+      : "Disabled with no recorded reason.";
+  }
+  if (/[\u0600-\u06FF]/.test(text)) return text;
+  if (language === "en") return text;
+  if (/domain transition/i.test(text)) {
+    return "النطاق اتغيّر (isf.org.eg ← isf.gov.eg)؛ لازم التحقق يدويًا من صفحة القائمة الحية وrobots.txt قبل التفعيل.";
+  }
+  if (/robots/i.test(text)) {
+    return "موقوف عشان قواعد robots.txt في المصدر بتمنع الفحص الآلي.";
+  }
+  if (/403|forbidden|blocked/i.test(text)) {
+    return "موقوف عشان المصدر بيمنع الوصول الآلي (403/حظر).";
+  }
+  if (/verify|check|review/i.test(text)) {
+    return "موقوف لحد ما يتحقق يدويًا من المصدر قبل التفعيل (النص الأصلي في التفاصيل التقنية).";
+  }
+  return "سبب الإيقاف مسجل بالإنجليزية؛ النص الأصلي في «تفاصيل تقنية».";
+}
+
+export type ApprovalChecklistItem = {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+  ok: boolean;
+  /** Why it blocks approval / what to fix, shown when not ok. */
+  fixAr: string;
+  fixEn: string;
+};
+
+/**
+ * Pre-approval checklist mirroring validateCandidateDraft(forApproval):
+ * every essential field with a clear done/missing state, so the admin sees
+ * exactly what blocks approval instead of a paragraph of errors.
+ */
+export function candidateApprovalChecklist(
+  draft: CandidateDraft,
+  options: { confirmExpired?: boolean } = {},
+): ApprovalChecklistItem[] {
+  const errors = new Set(
+    validateCandidateDraft(draft, {
+      forApproval: true,
+      confirmExpired: options.confirmExpired,
+    }),
+  );
+  const item = (
+    key: string,
+    labelAr: string,
+    labelEn: string,
+    blocking: CandidateValidationError[],
+    fixAr: string,
+    fixEn: string,
+  ): ApprovalChecklistItem => ({
+    key,
+    labelAr,
+    labelEn,
+    ok: !blocking.some((error) => errors.has(error)),
+    fixAr,
+    fixEn,
+  });
+  return [
+    item("title", "عنوان الفرصة", "Title", ["title_required"],
+      "اكتب عنوانًا واضحًا من المصدر.", "Write a clear title from the source."),
+    item("provider", "الجهة المقدمة", "Provider", ["provider_required"],
+      "اكتب الجهة الرسمية المقدمة.", "Add the official provider."),
+    item("description", "الوصف", "Description", ["description_required"],
+      "اكتب وصفًا مختصرًا من المصدر.", "Add a short description from the source."),
+    item("stage", "المرحلة", "Stage", ["stage_required"],
+      "اختار مرحلة واحدة؛ الاستهداف كله بيتبني عليها.", "Choose one stage; all targeting builds on it."),
+    item("category", "التصنيف داخل المرحلة", "Category within the stage",
+      ["category_required", "category_stage_mismatch"],
+      draft.stage
+        ? "اختار تصنيفًا من مرحلة الفرصة نفسها."
+        : "اختار المرحلة الأول عشان تظهر تصنيفاتها.",
+      draft.stage
+        ? "Pick a category from the opportunity's own stage."
+        : "Choose the stage first to see its categories."),
+    item("grades", "صف/سنة مستهدفة على الأقل", "At least one target grade/year",
+      ["grade_required", "grade_stage_mismatch"],
+      "الفرصة لازم تستهدف صفوفًا محددة من مرحلتها بس.",
+      "An opportunity must target specific grades from its own stage only."),
+    item("targeting", "أنظمة/مسارات من نفس المرحلة", "Systems/tracks from the same stage",
+      ["system_stage_mismatch", "track_stage_mismatch"],
+      "في اختيار من مرحلة تانية؛ شيله أو صحّحه (الفاضي = الكل داخل المرحلة).",
+      "A selection belongs to another stage; remove or fix it (empty = all within the stage)."),
+    item("deadline", "موعد نهائي صالح", "Valid deadline",
+      ["deadline_required", "deadline_invalid", "deadline_expired_unconfirmed"],
+      errors.has("deadline_expired_unconfirmed")
+        ? "الموعد عدى؛ حدّثه من المصدر أو علّم خانة التأكيد تحت."
+        : "الموعد مطلوب للاعتماد ولازم يكون من المصدر مش متخمنًا.",
+      errors.has("deadline_expired_unconfirmed")
+        ? "Deadline passed; update it from the source or tick the confirmation below."
+        : "A deadline is required and must come from the source, not a guess."),
+    item("source_url", "رابط مصدر صحيح", "Valid source URL",
+      ["source_url_required", "source_url_invalid"],
+      "رابط المصدر الرسمي مطلوب ويبدأ بـ https://.",
+      "The official source URL is required (https://)."),
+    item("application_url", "رابط تقديم صحيح", "Valid application URL",
+      ["application_url_required", "application_url_invalid"],
+      "رابط التقديم المباشر مطلوب ويبدأ بـ https://.",
+      "The direct application URL is required (https://)."),
+  ];
+}
+
+/** Count of essential fields still blocking approval for a saved candidate. */
+export function candidateMissingEssentials(
+  candidate: OpportunityCandidate,
+): number {
+  return candidateApprovalChecklist(draftFromCandidate(candidate)).filter(
+    (entry) => !entry.ok,
+  ).length;
+}
+
+/**
+ * How often each source slug appears in recent runs' per-source errors
+ * (metadata.source_errors, falling back to the error_summary text), so a
+ * repeatedly failing source can be flagged instead of looking like a
+ * one-off. Counts only the runs handed in (the UI loads the latest 20).
+ */
+export function sourceFailureCounts(
+  runs: DiscoveryRun[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const run of runs) {
+    const slugs = new Set<string>();
+    const metadata = run.metadata as
+      | { source_errors?: Array<{ source?: unknown }> }
+      | null
+      | undefined;
+    if (Array.isArray(metadata?.source_errors)) {
+      for (const entry of metadata.source_errors) {
+        if (typeof entry?.source === "string" && entry.source) {
+          slugs.add(entry.source);
+        }
+      }
+    }
+    if (slugs.size === 0 && run.error_summary) {
+      for (const part of run.error_summary.split(";")) {
+        const slug = part.split(":")[0]?.trim();
+        if (slug && /^[a-z0-9-]+$/.test(slug)) slugs.add(slug);
+      }
+    }
+    for (const slug of slugs) {
+      counts.set(slug, (counts.get(slug) ?? 0) + 1);
+    }
+  }
+  return counts;
+}

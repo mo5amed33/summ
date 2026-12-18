@@ -50,6 +50,7 @@ function dateOnly(offsetDays: number) {
 export default function HomePage() {
   const { locale, tr } = useLanguage();
   const [authState, setAuthState] = useState<AuthState>("loading");
+  const [accountName, setAccountName] = useState("");
   const [stats, setStats] = useState<Stats | null>(null);
 
   useEffect(() => {
@@ -71,6 +72,16 @@ export default function HomePage() {
         if (user) {
           profile = await fetchProfile(user.id);
           state = isCompleteStudentProfile(profile) ? "member" : "incomplete";
+          const metadata = user.user_metadata ?? {};
+          const name = [
+            profile?.first_name ||
+              (typeof metadata.first_name === "string" ? metadata.first_name : ""),
+            profile?.last_name ||
+              (typeof metadata.last_name === "string" ? metadata.last_name : ""),
+          ]
+            .join(" ")
+            .trim();
+          if (active) setAccountName(name);
         }
       } catch {
         state = "error";
@@ -223,12 +234,41 @@ export default function HomePage() {
               )}
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5">
-              <Link
-                href="/signup"
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-              >
-                {tr("سجّل الآن", "Register now")}
-              </Link>
+              {authState === "loading" ? (
+                // Neutral placeholder so a signed-in student never sees a
+                // flash of guest CTAs (and vice versa) while the session
+                // is still being checked.
+                <span
+                  aria-hidden="true"
+                  className="inline-flex min-h-11 min-w-36 items-center justify-center rounded-full bg-slate-100 px-6 py-2.5 font-bold text-slate-500"
+                >
+                  …
+                </span>
+              ) : signedIn ? (
+                <>
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+                  >
+                    {tr("فرصي", "My opportunities")}
+                  </Link>
+                  <Link
+                    href="/settings"
+                    className="inline-flex min-h-11 max-w-full items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+                  >
+                    <span className="break-words">
+                      {accountName || tr("حسابي", "My account")}
+                    </span>
+                  </Link>
+                </>
+              ) : (
+                <Link
+                  href="/signup"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+                >
+                  {tr("سجّل الآن", "Register now")}
+                </Link>
+              )}
               <Link
                 href="/assistant"
                 className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
@@ -285,10 +325,15 @@ export default function HomePage() {
           ))}
         </div>
         <p className="mt-2.5 text-[13px] leading-6 text-slate-600">
-          {tr(
-            "الأرقام دي حقيقية من قاعدة البيانات وبتتحسب على اللي ظاهر لحسابك بس، لأن الفرص معزولة حسب بيانات كل طالب. لو ظهرت «—» فالرقم مش متاح لعرضه ليك دلوقتي — سجّل دخولك وكمّل بياناتك عشان تشوف أرقامك.",
-            "These are real database counts of what is visible to your account only, because opportunities are isolated per student profile. A “—” means the number isn't available to show you right now — log in and complete your profile to see yours.",
-          )}
+          {signedIn
+            ? tr(
+                "الأرقام دي حقيقية من قاعدة البيانات وبتتحسب على اللي ظاهر لحسابك بس، لأن الفرص معزولة حسب بيانات كل طالب. لو ظهرت «—» فالرقم مش متاح لعرضه ليك دلوقتي.",
+                "These are real database counts of what is visible to your account only, because opportunities are isolated per student profile. A “—” means the number isn't available to show you right now.",
+              )
+            : tr(
+                "الأرقام دي حقيقية من قاعدة البيانات وبتتحسب على اللي ظاهر لحسابك بس، لأن الفرص معزولة حسب بيانات كل طالب. لو ظهرت «—» فالرقم مش متاح لعرضه ليك دلوقتي — سجّل دخولك وكمّل بياناتك عشان تشوف أرقامك.",
+                "These are real database counts of what is visible to your account only, because opportunities are isolated per student profile. A “—” means the number isn't available to show you right now — log in and complete your profile to see yours.",
+              )}
         </p>
       </section>
 
@@ -297,7 +342,11 @@ export default function HomePage() {
       <PlatformSections />
 
       <Faq />
-      <FinalCta signedIn={signedIn} />
+      <FinalCta
+        signedIn={signedIn}
+        accountName={accountName}
+        loading={authState === "loading"}
+      />
     </div>
   );
 }

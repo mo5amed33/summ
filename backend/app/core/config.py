@@ -68,7 +68,12 @@ class Settings:
         # Opportunity discovery (admin review only; never auto-publishes).
         # All limits are hard caps enforced again in the discovery service.
         self.discovery_enabled = _bool("DISCOVERY_ENABLED", True)
-        self.discovery_max_sources = _int("DISCOVERY_MAX_SOURCES", 10)
+        # Scheduled runs must be able to check every enabled, due source
+        # (13 today) in one hourly pass; the old default of 10 silently
+        # cut the list before frequency was even considered. Page budget
+        # is allocated listing-first in the service, so 60 pages still
+        # covers every listing plus a fair share of detail pages.
+        self.discovery_max_sources = _int("DISCOVERY_MAX_SOURCES", 25)
         self.discovery_max_pages = _int("DISCOVERY_MAX_PAGES", 60)
         self.discovery_max_candidates_per_source = _int(
             "DISCOVERY_MAX_CANDIDATES_PER_SOURCE", 25

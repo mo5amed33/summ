@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
+import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
 import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
@@ -268,6 +269,19 @@ export default function DashboardPage() {
           </Link>
         </nav>
       </div>
+
+      <section
+        aria-label={tr("بياناتك الأكاديمية", "Your academic details")}
+        className="mt-4 rounded-[20px] border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4"
+      >
+        <h2 className="mb-2.5 text-[15px] font-extrabold">
+          {tr(
+            "فرصك معزولة حسب بياناتك دي بالضبط",
+            "Your opportunities are isolated to exactly these details",
+          )}
+        </h2>
+        <ProfileSegmentSummary profile={profile} compact />
+      </section>
 
       {message && (
         <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">

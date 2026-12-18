@@ -146,6 +146,97 @@ def utcnow() -> datetime:
 
 
 # --------------------------------------------------------------------------
+# Displayable Arabic source errors + repeated-failure alerting
+# --------------------------------------------------------------------------
+
+_FAILURE_STREAK_RE = re.compile(r"فشل متكرر \((\d+) مرات\)")
+# A source failing this many scheduled checks in a row is surfaced as an
+# alert in the run result (and run metadata) for admin follow-up.
+FAILURE_ALERT_THRESHOLD = 3
+
+
+def parse_failure_streak(last_error: str | None) -> int:
+    """Failure streak encoded in last_error text (no schema column yet)."""
+    if not last_error:
+        return 0
+    match = _FAILURE_STREAK_RE.search(str(last_error))
+    if match:
+        return int(match.group(1))
+    # Any stored error means at least one consecutive failure.
+    return 1
+
+
+def classify_source_error(message: str | None) -> tuple[str, str]:
+    """Map an internal error to (code, short Arabic display message).
+
+    The Arabic text is what an admin sees in the run result and in
+    ``discovery_sources.last_error``; the English original stays in the
+    run's ``error`` field for debugging. Robots/403 are reported, never
+    bypassed or retried with a spoofed browser identity.
+    """
+    text = str(message or "")
+    lowered = text.casefold()
+    http_match = re.search(r"http (\d{3})", lowered)
+    if "robots.txt unavailable" in lowered:
+        return (
+            "robots_unavailable",
+            "تعذر جلب robots.txt، فلم يتم جلب المصدر احترامًا لقواعد الموقع.",
+        )
+    if "robots" in lowered:
+        return (
+            "robots_blocked",
+            "محجوب بقواعد robots.txt؛ لم يتم الجلب احترامًا لقواعد الموقع.",
+        )
+    if http_match:
+        status = int(http_match.group(1))
+        if status == 403:
+            return (
+                "http_403",
+                "رفض الموقع الطلب (403)؛ لم تتم محاولة تجاوز الحظر.",
+            )
+        if status == 404:
+            return ("http_404", "صفحة المصدر غير موجودة (404)؛ راجع رابط المصدر.")
+        if status == 429:
+            return ("http_429", "الموقع طلب إبطاء الطلبات (429)؛ سيُعاد الفحص لاحقًا.")
+        if status >= 500:
+            return (f"http_{status}", f"خطأ من خادم المصدر ({status})؛ سيُعاد الفحص لاحقًا.")
+        return (f"http_{status}", f"رد الموقع بخطأ HTTP {status}.")
+    if "page limit" in lowered:
+        return ("page_limit", "تُخطي المصدر لبلوغ حد الصفحات في هذا التشغيل.")
+    if "source limit" in lowered or "max_sources" in lowered:
+        return ("source_limit", "تُخطي المصدر لبلوغ حد المصادر في هذا التشغيل؛ سيُفحص في التشغيل التالي.")
+    if "not due" in lowered:
+        return ("not_due", "المصدر غير مستحق للفحص بعد حسب تكراره.")
+    if "disabled" in lowered:
+        return ("disabled", "المصدر معطّل.")
+    if "timed out" in lowered or "deadline" in lowered or "timeout" in lowered:
+        return ("timeout", "انتهت مهلة جلب المصدر؛ سيُعاد الفحص في التشغيل التالي.")
+    if "not https" in lowered or "allowed domain" in lowered:
+        return ("invalid_url", "رابط المصدر ليس https على نطاق مسموح؛ راجع إعداد المصدر.")
+    if "could not be parsed" in lowered or "parse" in lowered:
+        return ("parse_error", "تعذر تحليل محتوى المصدر.")
+    if "candidate save failed" in lowered:
+        return ("candidate_save_failed", "تعذر حفظ مرشح من هذا المصدر.")
+    if "supabase" in lowered or "store" in lowered:
+        return ("store_error", "تعذر الوصول إلى مخزن بيانات الاكتشاف.")
+    if "exceeded" in lowered and "byte" in lowered:
+        return ("response_too_large", "حجم رد المصدر أكبر من الحد الآمن.")
+    if "redirect" in lowered:
+        return ("redirect_error", "مشكلة في إعادة توجيه رابط المصدر.")
+    if "fetch failed" in lowered:
+        return ("fetch_failed", "تعذر الاتصال بالمصدر؛ سيُعاد الفحص لاحقًا.")
+    return ("source_error", "فشل فحص المصدر؛ راجع التفاصيل التقنية.")
+
+
+def format_source_error(message: str | None, consecutive_failures: int) -> str:
+    """Arabic last_error text carrying the failure streak for alerting."""
+    _, arabic = classify_source_error(message)
+    if consecutive_failures >= 2:
+        return f"فشل متكرر ({consecutive_failures} مرات): {arabic}"
+    return arabic
+
+
+# --------------------------------------------------------------------------
 # Data shapes
 # --------------------------------------------------------------------------
 
@@ -166,9 +257,21 @@ class DiscoverySource:
     last_checked_at: datetime | None = None
     last_success_at: datetime | None = None
     last_error: str | None = None
+    # Repeated-failure streak. No live schema column yet: the count is
+    # carried in the existing last_error text (see format_source_error)
+    # and parsed back here, so alerting works without a migration.
+    consecutive_failures: int = 0
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "DiscoverySource":
+        last_error = row.get("last_error")
+        streak = row.get("consecutive_failures")
+        if streak is None:
+            streak = parse_failure_streak(last_error)
+        try:
+            frequency = int(row.get("frequency_hours") or 24)
+        except (TypeError, ValueError):
+            frequency = 24
         return cls(
             id=str(row["id"]) if row.get("id") else None,
             slug=str(row.get("slug") or ""),
@@ -179,11 +282,12 @@ class DiscoverySource:
             parser_type=str(row.get("parser_type") or "html"),
             allowed_domains=[str(d) for d in (row.get("allowed_domains") or [])],
             enabled=bool(row.get("enabled")),
-            frequency_hours=int(row.get("frequency_hours") or 24),
+            frequency_hours=max(1, min(720, frequency)),
             disabled_reason=row.get("disabled_reason"),
             last_checked_at=_parse_dt(row.get("last_checked_at")),
             last_success_at=_parse_dt(row.get("last_success_at")),
-            last_error=row.get("last_error"),
+            last_error=last_error,
+            consecutive_failures=max(0, int(streak or 0)),
         )
 
     def effective_allowed_domains(self) -> list[str]:
@@ -192,6 +296,28 @@ class DiscoverySource:
             return domains
         host = urlsplit(self.url).hostname
         return [host.lower()] if host else []
+
+
+MISSING_FIELD_LABELS_AR: dict[str, str] = {
+    "title": "العنوان",
+    "provider": "الجهة المقدمة",
+    "description": "الوصف",
+    "category": "التصنيف",
+    "stage": "المرحلة",
+    "grades": "الصف/السنة",
+    "deadline": "الموعد النهائي",
+    "application_url": "رابط التقديم",
+    "source_url": "رابط المصدر",
+    "requirements": "شروط التقديم",
+}
+# Missing any of these keeps a candidate in needs_review: an admin must
+# supply/verify them before approval. application_url/requirements are
+# highlighted as missing but do not alone block "pending" (the source
+# link can serve for applying, and requirements may live on the source).
+CORE_MISSING_FIELDS = {
+    "title", "provider", "description", "category", "stage", "grades",
+    "deadline", "source_url",
+}
 
 
 @dataclass
@@ -219,6 +345,10 @@ class CandidateDraft:
     requirements: str | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    # Core fields an admin still has to fill/verify before approval.
+    # Mirrored into evidence (jsonb, no schema change) and warnings as
+    # missing_<field> codes so the review queue can highlight them.
+    missing_fields: list[str] = field(default_factory=list)
     confidence: int = 0
     fingerprint: str = ""
     content_hash: str = ""
@@ -230,6 +360,12 @@ class CandidateDraft:
 
     def to_row(self, *, run_id: str | None, now: datetime) -> dict[str, Any]:
         """Row for opportunity_candidates (never opportunities)."""
+        evidence = dict(self.evidence)
+        evidence.setdefault("missing_fields", list(self.missing_fields))
+        evidence.setdefault(
+            "missing_fields_ar",
+            [MISSING_FIELD_LABELS_AR.get(f, f) for f in self.missing_fields],
+        )
         return {
             "source_id": self.source_id,
             "run_id": run_id,
@@ -248,7 +384,7 @@ class CandidateDraft:
             "application_url": self.application_url,
             "source_url": self.source_url,
             "requirements": self.requirements,
-            "evidence": self.evidence,
+            "evidence": evidence,
             "warnings": self.warnings,
             "confidence": max(0, min(100, self.confidence)),
             "fingerprint": self.fingerprint,
@@ -262,6 +398,9 @@ class CandidateDraft:
     def preview(self) -> dict[str, Any]:
         data = asdict(self)
         data["deadline"] = self.deadline.isoformat() if self.deadline else None
+        data["missing_fields_ar"] = [
+            MISSING_FIELD_LABELS_AR.get(f, f) for f in self.missing_fields
+        ]
         return data
 
 
@@ -286,7 +425,16 @@ class RunSummary:
     filtered_generic_title: int = 0
     errors: int = 0
     error_summary: str | None = None
-    source_errors: list[dict[str, str]] = field(default_factory=list)
+    source_errors: list[dict[str, Any]] = field(default_factory=list)
+    # Per-source outcome (checked/skipped/error + Arabic reason), the
+    # selection accounting behind sources_checked/sources_skipped, and
+    # repeated-failure alerts. Persisted in discovery_runs.metadata
+    # (existing jsonb) — no schema change.
+    source_results: list[dict[str, Any]] = field(default_factory=list)
+    source_alerts: list[dict[str, Any]] = field(default_factory=list)
+    sources_enabled: int = 0
+    sources_due: int = 0
+    sources_selected: int = 0
     candidates: list[dict[str, Any]] = field(default_factory=list)
     timed_out: bool = False
     sources_timed_out: int = 0
@@ -337,6 +485,74 @@ def normalize_text(value: str | None) -> str:
     text = text.casefold()
     text = re.sub(r"[^\w\s\u0600-\u06ff]+", " ", text, flags=re.UNICODE)
     return re.sub(r"\s+", " ", text).strip()
+
+
+# Site chrome that leaks into descriptions/requirements/classification
+# when a page's nav/header/footer text is flattened into the body:
+# menus, language switches, login/search, breadcrumb and footer links.
+# Matching is on whole segments (line or | > » • separated) or on exact
+# known phrases, so real announcement text mentioning e.g. شروط التقديم
+# is preserved while a bare الشروط والأحكام footer link is dropped.
+_NAV_SEGMENTS = {
+    "الرئيسية", "الصفحة الرئيسية", "من نحن", "عن الوزارة", "عن المعهد",
+    "اتصل بنا", "تواصل معنا", "تسجيل الدخول", "دخول", "إنشاء حساب",
+    "حساب جديد", "بحث", "ابحث", "القائمة", "القائمة الرئيسية",
+    "تخطي إلى المحتوى", "تخطى إلى المحتوى الرئيسي", "خريطة الموقع",
+    "سياسة الخصوصية", "الشروط والأحكام", "حقوق النشر", "جميع الحقوق محفوظة",
+    "تابعنا", "روابط سريعة", "روابط مهمة", "الأسئلة الشائعة",
+    "home", "about us", "about", "contact us", "contact", "login",
+    "log in", "sign in", "sign up", "register", "search", "menu",
+    "main menu", "skip to content", "skip to main content", "sitemap",
+    "privacy policy", "terms and conditions", "terms of use",
+    "all rights reserved", "copyright", "follow us", "quick links",
+    "faq", "english", "العربية", "ar", "en",
+}
+_NAV_PHRASES = (
+    "تخطي إلى المحتوى الرئيسي", "تخطى إلى المحتوى الرئيسي",
+    "skip to main content", "skip to content",
+    "جميع الحقوق محفوظة", "all rights reserved",
+)
+_NAV_SEGMENTS_NORMALIZED = {normalize_text(s) for s in _NAV_SEGMENTS}
+_NAV_WORDS = {
+    word
+    for phrase in _NAV_SEGMENTS
+    for word in normalize_text(phrase).split()
+}
+
+
+def _is_nav_segment(segment: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", segment).strip(" \t-|–—>»•·:：")
+    if not cleaned:
+        return True
+    if normalize_text(cleaned) in _NAV_SEGMENTS_NORMALIZED:
+        return True
+    # A short segment that is only menu words (e.g. "الرئيسية الأخبار
+    # اتصل بنا" flattened without separators) is chrome, not content.
+    words = normalize_text(cleaned).split()
+    return 0 < len(words) <= 8 and all(word in _NAV_WORDS for word in words)
+
+
+def clean_navigation_text(value: str | None) -> str:
+    """Strip navigation/header/footer chrome from extracted text.
+
+    Lines and separator-delimited segments that are pure site chrome
+    are removed; remaining text keeps its wording (and line breaks, so
+    sentence extraction still works).
+    """
+    if not value:
+        return ""
+    text = str(value)
+    for phrase in _NAV_PHRASES:
+        text = re.sub(re.escape(phrase), " ", text, flags=re.IGNORECASE)
+    kept_lines: list[str] = []
+    for line in text.splitlines():
+        segments = re.split(r"\s*(?:\||>|»|•|·)\s*", line)
+        kept = [s.strip() for s in segments if not _is_nav_segment(s)]
+        joined = " ".join(kept)
+        joined = re.sub(r"\s+", " ", joined).strip()
+        if joined:
+            kept_lines.append(joined)
+    return "\n".join(kept_lines).strip()
 
 
 _TRACKING_PARAMS = {
@@ -663,11 +879,10 @@ def relevance_score(title: str, text: str = "") -> tuple[int, list[str]]:
     score = 0
     hits: list[str] = []
     for keyword, weight in RELEVANCE_KEYWORDS.items():
-        needle = normalize_text(keyword)
-        if needle and needle in title_norm:
+        if _keyword_in(title_norm, keyword):
             score += weight * 2
             hits.append(keyword)
-        elif needle and needle in text_norm:
+        elif _keyword_in(text_norm, keyword):
             score += weight
             hits.append(keyword)
     # Open calls outrank generic announcements; closed-event and general
@@ -696,8 +911,15 @@ def is_relevant(title: str, text: str = "", *, minimum: int = 3) -> bool:
     return relevance_score(title, text)[0] >= minimum
 
 
+# Category keywords are matched title-first (see classify): a page
+# whose menu/related-links mention sports or culture must not turn a
+# "Grant announcements" listing into sports/arts_culture. Bare
+# لغات/language (language switch, مدارس لغات) is not a languages
+# category; quantum computing is science, not languages/AI.
 _CATEGORY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("scholarship", ("منحة", "منح دراسية", "scholarship", "grant program")),
+    ("scholarship", ("منحة", "منح دراسية", "scholarship", "scholarships",
+                     "grant", "grants", "grant program", "grant announcement",
+                     "grant announcements")),
     ("competition", ("مسابقة", "competition", "contest", "هاكاثون", "hackathon", "تحدي", "challenge")),
     ("internship", ("تدريب عملي", "internship", "تدريب صيفي", "summer internship")),
     ("exchange", ("تبادل ثقافي", "تبادل طلابي", "exchange program", "student exchange")),
@@ -708,10 +930,12 @@ _CATEGORY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("career_preparation", ("تأهيل لسوق العمل", "career preparation", "employability", "hire ready", "hireready")),
     ("training", ("تدريب", "training", "دورة", "course", "برنامج تدريبي", "كورس")),
     ("volunteering", ("تطوع", "volunteering", "volunteer")),
-    ("sports", ("رياضة", "بطولة", "sports", "championship")),
-    ("arts_culture", ("فنون", "ثقافة", "arts", "culture")),
-    ("languages", ("لغات", "language course", "languages")),
-    ("science_technology", ("علوم وتكنولوجيا", "science and technology")),
+    ("sports", ("رياضة", "بطولة رياضية", "sports", "championship")),
+    ("arts_culture", ("فنون", "ثقافية", "ثقافي", "arts and culture", "arts", "culture")),
+    ("languages", ("دورة لغة", "تعلم اللغة", "لغة إنجليزية", "اللغة الإنجليزية",
+                   "language course", "english language", "foreign languages")),
+    ("science_technology", ("علوم وتكنولوجيا", "science and technology",
+                            "الحوسبة الكمية", "quantum computing", "quantum")),
 ]
 
 _STAGE_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -739,16 +963,24 @@ _ORDINALS_AR = {
 }
 _ORDINAL_ALT = "|".join(sorted(_ORDINALS_AR, key=len, reverse=True))
 
+# Interest keywords must be topical, not chrome: bare لغات/language
+# (language switcher, مدارس لغات) and bare stem (inside "system") used
+# to tag a quantum-computing course as languages/AI/science at once.
+# Quantum computing is science; it is not automatically AI either.
 _INTEREST_KEYWORDS: dict[str, tuple[str, ...]] = {
     "programming": ("برمجة", "programming", "coding", "software development"),
     "ai": ("ذكاء اصطناعي", "الذكاء الاصطناعي", "artificial intelligence", "machine learning"),
     "robotics": ("روبوت", "robotics", "robot"),
-    "science": ("علوم", "science", "stem"),
-    "languages": ("لغات", "english language", "language"),
+    "science": ("الحوسبة الكمية", "حوسبة كمية", "quantum computing", "quantum",
+                "فيزياء", "physics", "كيمياء", "chemistry", "علوم", "science",
+                "stem education", "stem program", "stem schools"),
+    "languages": ("دورة لغة", "تعلم اللغة", "لغة إنجليزية", "اللغة الإنجليزية",
+                  "لغات أجنبية", "english language", "language course",
+                  "foreign languages"),
     "entrepreneurship": ("ريادة الأعمال", "ريادة اعمال", "entrepreneurship", "startup"),
     "design": ("تصميم", "design", "ui ux"),
     "business": ("إدارة أعمال", "ادارة اعمال", "business", "تسويق", "marketing"),
-    "sports": ("رياضة", "sports"),
+    "sports": ("رياضة", "رياضية", "sports"),
     "arts": ("فنون", "arts", "رسم"),
     "reading": ("قراءة", "reading"),
     "volunteering": ("تطوع", "volunteering"),
@@ -785,8 +1017,22 @@ _TRACK_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _keyword_in(normalized: str, keyword: str) -> bool:
+    needle = normalize_text(keyword)
+    if not needle:
+        return False
+    if needle.isascii():
+        # Word-boundary match for Latin keywords: "arts" must not hit
+        # "parts", "stem" must not hit "system", "grant" not "granted"
+        # is fine either way but boundaries keep signals honest.
+        return re.search(
+            rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", normalized
+        ) is not None
+    return needle in normalized
+
+
 def _contains_any(normalized: str, keywords: tuple[str, ...]) -> list[str]:
-    return [k for k in keywords if normalize_text(k) in normalized]
+    return [k for k in keywords if _keyword_in(normalized, k)]
 
 
 def explicit_grades(text: str) -> tuple[list[str], list[str]]:
@@ -854,15 +1100,33 @@ class Classification:
 
 
 def classify(title: str, text: str) -> Classification:
-    combined = f"{title}\n{text}"
+    # Navigation chrome is stripped before any signal is read, and
+    # category/interests are title-first: menu or related-course text
+    # ("لغات", "الذكاء الاصطناعي", sports/culture sections) must not
+    # reclassify a quantum-computing course or a grant announcement.
+    # Only when the title carries no topical signal do we look at the
+    # lead of the cleaned body (description/first paragraphs), never
+    # the whole page tail where related links live. Stage/grade/system
+    # eligibility may sit lower in the page, so those use full text.
+    cleaned_text = clean_navigation_text(text)
+    combined = f"{title}\n{cleaned_text}"
     normalized = normalize_text(combined)
+    title_normalized = normalize_text(title)
+    lead_normalized = normalize_text(cleaned_text[:1200])
     result = Classification()
 
-    for category, keywords in _CATEGORY_KEYWORDS:
-        hits = _contains_any(normalized, keywords)
-        if hits:
-            result.category = category
-            result.signals["category_keywords"] = hits
+    for scope_name, scope in (
+        ("title", title_normalized),
+        ("lead", lead_normalized),
+    ):
+        for category, keywords in _CATEGORY_KEYWORDS:
+            hits = _contains_any(scope, keywords)
+            if hits:
+                result.category = category
+                result.signals["category_keywords"] = hits
+                result.signals["category_scope"] = scope_name
+                break
+        if result.category:
             break
     if not result.category:
         result.warnings.append("category_not_explicit")
@@ -910,9 +1174,23 @@ def classify(title: str, text: str) -> Classification:
         if _contains_any(normalized, keywords):
             if not result.stage or track in TRACKS_BY_STAGE[result.stage]:
                 result.tracks.append(track)
-    for interest, keywords in _INTEREST_KEYWORDS.items():
-        if _contains_any(normalized, keywords):
-            result.interests.append(interest)
+    title_interests = [
+        interest
+        for interest, keywords in _INTEREST_KEYWORDS.items()
+        if _contains_any(title_normalized, keywords)
+    ]
+    if title_interests:
+        # A topical title decides interests; body/related-course words
+        # do not add languages/AI/sports tags on top of it.
+        result.interests = title_interests
+        result.signals["interest_scope"] = "title"
+    else:
+        result.interests = [
+            interest
+            for interest, keywords in _INTEREST_KEYWORDS.items()
+            if _contains_any(lead_normalized, keywords)
+        ]
+        result.signals["interest_scope"] = "lead" if result.interests else "none"
     for governorate in sorted(GOVERNORATES):
         if normalize_text(governorate) in normalized:
             result.governorates.append(governorate)
@@ -920,11 +1198,27 @@ def classify(title: str, text: str) -> Classification:
 
 
 def extract_requirements(text: str) -> str | None:
-    for sentence in re.split(r"(?<=[.!؟\n])\s+", text or ""):
-        cleaned = re.sub(r"\s+", " ", sentence).strip()
-        if 20 <= len(cleaned) <= 600 and _contains_any(
-            normalize_text(cleaned),
-            ("شروط", "متطلبات", "يشترط", "requirements", "eligibility", "eligible"),
+    """First explicit eligibility sentence, navigation chrome removed.
+
+    A footer "الشروط والأحكام" link is not requirements; the sentence
+    must carry an eligibility cue (شروط التقديم/يشترط/eligibility...)
+    and survive navigation cleaning with real content left.
+    """
+    cleaned_text = clean_navigation_text(text)
+    for sentence in re.split(r"(?<=[.!؟\n])\s+", cleaned_text):
+        cleaned = clean_navigation_text(sentence)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if not 20 <= len(cleaned) <= 600:
+            continue
+        normalized = normalize_text(cleaned)
+        if normalize_text("الشروط والأحكام") in normalized and not _contains_any(
+            normalized, ("شروط التقديم", "شروط القبول", "يشترط")
+        ):
+            continue
+        if _contains_any(
+            normalized,
+            ("شروط التقديم", "شروط القبول", "شروط", "متطلبات", "يشترط",
+             "requirements", "eligibility", "eligible"),
         ):
             return cleaned
     return None
@@ -991,7 +1285,9 @@ def parse_rss_atom(content: bytes | str, base_url: str) -> list[RawItem]:
             element, {"description", "summary", "content", "encoded"}
         )
         description = re.sub(r"<[^>]+>", " ", description)
-        description = re.sub(r"\s+", " ", description).strip()
+        description = clean_navigation_text(
+            re.sub(r"\s+", " ", description).strip()
+        )
         absolute = urljoin(base_url, link) if link else ""
         if title and normalize_url(absolute):
             items.append(RawItem(title=title, url=absolute, description=description))
@@ -1018,13 +1314,19 @@ def parse_sitemap(content: bytes | str, base_url: str) -> list[RawItem]:
 
 
 class _HTMLCollector(HTMLParser):
-    """Collect page title signals and anchors, including Moodle chrome.
+    """Collect page title signals and anchors, excluding site chrome.
 
     Mahara-Tech/Moodle listing cards link to the same course several
     times: an image (alt = course name), a heading (course name), and a
     generic button ("استعراض الدورة التدريبية"). Keeping every anchor
     variant lets the listing parser choose the real course name instead
     of whichever generic button happened to appear first.
+
+    Navigation/header/footer/sidebar/form chrome (and menu-like
+    class/id/role markers) is excluded from body text and anchors, so
+    menu words cannot pollute descriptions, requirements, or
+    classification. Breadcrumb and course-name/h1 signals inside chrome
+    are still captured for title selection.
     """
 
     _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -1033,6 +1335,20 @@ class _HTMLCollector(HTMLParser):
         "coursename", "course-name", "course_name", "course-title",
         "card-title", "fullname", "coursefullname",
     )
+    _CHROME_TAGS = {"nav", "header", "footer", "aside", "form"}
+    # Note: bare "header"/"search" class tokens are NOT chrome — course
+    # cards use card-header and listings use search-results containers.
+    _CHROME_TOKENS = {
+        "nav", "navbar", "navigation", "menu", "sidebar", "footer",
+        "breadcrumb", "breadcrumbs", "cookie", "popup",
+        "modal", "toolbar", "topbar", "social", "share", "login",
+        "related", "widget", "widgets",
+    }
+    _CHROME_ROLES = {"navigation", "banner", "contentinfo", "search"}
+    _BLOCK_TAGS = {
+        "p", "li", "div", "section", "article", "main", "tr",
+        "h1", "h2", "h3", "h4", "h5", "h6", "blockquote",
+    }
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -1045,13 +1361,24 @@ class _HTMLCollector(HTMLParser):
         self.breadcrumb_parts: list[str] = []
         self.course_title_parts: list[str] = []
         self._skip_depth = 0
+        self._chrome_depth = 0
         self._in_title = False
         self._anchor_href: str | None = None
         self._anchor_parts: list[str] = []
         self._anchor_label = ""
-        # Stack of (tag, classes/id, text parts) for headings/breadcrumb/
-        # course-name elements currently open.
+        self._anchor_chrome = False
+        # Stack of (tag, classes/id, text parts, chrome) for headings/
+        # breadcrumb/course-name elements currently open.
         self._stack: list[dict[str, Any]] = []
+
+    def _is_chrome(self, tag: str, attr: dict[str, str]) -> bool:
+        if tag in self._CHROME_TAGS:
+            return True
+        if (attr.get("role") or "").strip().lower() in self._CHROME_ROLES:
+            return True
+        marker = f"{attr.get('class', '')} {attr.get('id', '')}".lower()
+        tokens = set(re.split(r"[^a-z0-9]+", marker))
+        return bool(tokens & self._CHROME_TOKENS)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {k.lower(): (v or "") for k, v in attrs}
@@ -1071,16 +1398,22 @@ class _HTMLCollector(HTMLParser):
         elif tag == "a" and attr.get("href"):
             self._anchor_href = attr["href"].strip()
             self._anchor_parts = []
+            self._anchor_chrome = self._chrome_depth > 0
             self._anchor_label = (
                 attr.get("title") or attr.get("aria-label") or ""
             ).strip()
         elif tag == "img" and self._anchor_href is not None:
             alt = (attr.get("alt") or "").strip()
-            if alt:
+            if alt and not self._anchor_chrome:
                 self._anchor_parts.append(alt)
         if tag not in self._VOID:
             marker = f"{attr.get('class', '')} {attr.get('id', '')}".lower()
-            self._stack.append({"tag": tag, "marker": marker, "parts": []})
+            chrome = self._is_chrome(tag, attr)
+            if chrome:
+                self._chrome_depth += 1
+            self._stack.append(
+                {"tag": tag, "marker": marker, "parts": [], "chrome": chrome}
+            )
 
     def handle_endtag(self, tag: str) -> None:
         if tag in {"script", "style", "noscript", "svg"} and self._skip_depth:
@@ -1092,29 +1425,46 @@ class _HTMLCollector(HTMLParser):
             self._in_title = False
         elif tag == "a" and self._anchor_href is not None:
             text = re.sub(r"\s+", " ", " ".join(self._anchor_parts)).strip()
-            # Prefer visible text; fall back to title/aria-label, and keep
-            # a meaningful label as an extra variant for title selection.
-            if text:
-                self.anchors.append((self._anchor_href, text))
-            if self._anchor_label and self._anchor_label != text:
-                self.anchors.append((self._anchor_href, self._anchor_label))
+            # Navigation anchors are not announcements. Otherwise prefer
+            # visible text; fall back to title/aria-label, and keep a
+            # meaningful label as an extra variant for title selection.
+            if not self._anchor_chrome:
+                if text:
+                    self.anchors.append((self._anchor_href, text))
+                if self._anchor_label and self._anchor_label != text:
+                    self.anchors.append((self._anchor_href, self._anchor_label))
             self._anchor_href = None
             self._anchor_parts = []
             self._anchor_label = ""
+            self._anchor_chrome = False
         # Pop the matching open element (tolerating malformed nesting).
         for index in range(len(self._stack) - 1, -1, -1):
             if self._stack[index]["tag"] != tag:
                 continue
-            entry = self._stack.pop(index)
+            removed = self._stack[index:]
+            del self._stack[index:]
+            entry = removed[0]
+            self._chrome_depth = max(
+                0,
+                self._chrome_depth
+                - sum(1 for item in removed if item.get("chrome")),
+            )
             text = re.sub(r"\s+", " ", " ".join(entry["parts"])).strip()
             if text:
-                if tag in {"h1", "h2", "h3", "h4", "h5"}:
+                # h1/course-name/breadcrumb signals count even inside
+                # chrome (Moodle page-header); other headings do not.
+                if tag == "h1" or (
+                    tag in {"h2", "h3", "h4", "h5"} and not entry.get("chrome")
+                    and self._chrome_depth == 0
+                ):
                     self.headings.append((tag, text))
                 if "breadcrumb" in entry["marker"]:
                     self.breadcrumb_parts.append(text)
                 if any(hint in entry["marker"]
                        for hint in self._COURSE_CLASS_HINTS):
                     self.course_title_parts.append(text)
+            if tag in self._BLOCK_TAGS and self._chrome_depth == 0:
+                self.text_parts.append("\n")
             break
 
     def handle_data(self, data: str) -> None:
@@ -1125,8 +1475,11 @@ class _HTMLCollector(HTMLParser):
             return
         if self._in_title:
             self.title_parts.append(text)
-        self.text_parts.append(text)
-        if self._anchor_href is not None:
+        elif self._chrome_depth == 0:
+            # Body text only: nav/header/footer/menu words never reach
+            # description, requirements, or classification.
+            self.text_parts.append(text)
+        if self._anchor_href is not None and not self._anchor_chrome:
             self._anchor_parts.append(text)
         for entry in self._stack:
             entry["parts"].append(text)
@@ -1171,10 +1524,17 @@ def parse_html_page(content: bytes | str, base_url: str) -> HTMLPage:
         if cleaned and not is_generic_title(cleaned):
             course_title = cleaned
             break
+    raw_text = " ".join(collector.text_parts)
+    lines = [
+        re.sub(r"\s+", " ", line).strip() for line in raw_text.split("\n")
+    ]
+    body_text = clean_navigation_text(
+        "\n".join(line for line in lines if line)
+    )
     return HTMLPage(
         title=re.sub(r"\s+", " ", " ".join(collector.title_parts)).strip(),
-        description=collector.meta_description,
-        text=re.sub(r"\s+", " ", " ".join(collector.text_parts)).strip(),
+        description=clean_navigation_text(collector.meta_description),
+        text=body_text,
         anchors=anchors,
         headings=collector.headings,
         og_title=collector.og_title,
@@ -1325,6 +1685,46 @@ def dedupe_raw_items(items: list[RawItem]) -> list[RawItem]:
     return unique
 
 
+def compute_missing_fields(draft: CandidateDraft) -> list[str]:
+    """Core fields still missing, in stable review order."""
+    checks = (
+        ("title", bool(draft.title and not is_generic_title(draft.title))),
+        ("provider", bool(draft.provider and draft.provider.strip())),
+        ("description", bool(draft.description and draft.description.strip())),
+        ("category", bool(draft.category)),
+        ("stage", bool(draft.stage)),
+        ("grades", bool(draft.grades)),
+        ("deadline", draft.deadline is not None),
+        ("application_url", bool(draft.application_url)),
+        ("source_url", bool(normalize_url(draft.source_url))),
+        ("requirements", bool(draft.requirements and draft.requirements.strip())),
+    )
+    return [name for name, present in checks if not present]
+
+
+def refresh_missing_fields(draft: CandidateDraft) -> CandidateDraft:
+    """Sync missing_fields, evidence labels, and missing_* warnings.
+
+    Called after building, taxonomy validation, and Gemini merging so
+    the review queue always highlights exactly what is still absent —
+    and stops highlighting fields that were filled.
+    """
+    missing = compute_missing_fields(draft)
+    draft.missing_fields = missing
+    draft.evidence["missing_fields"] = list(missing)
+    draft.evidence["missing_fields_ar"] = [
+        MISSING_FIELD_LABELS_AR.get(name, name) for name in missing
+    ]
+    warnings = [
+        w for w in draft.warnings if not w.startswith("missing_")
+    ]
+    warnings.extend(f"missing_{name}" for name in missing)
+    draft.warnings = sorted(set(warnings))
+    if draft.status == "pending" and CORE_MISSING_FIELDS & set(missing):
+        draft.status = "needs_review"
+    return draft
+
+
 def build_candidate(
     *,
     source: DiscoverySource,
@@ -1336,8 +1736,13 @@ def build_candidate(
     title, title_source = choose_candidate_title(
         source=source, item=item, page=page
     )
-    description = (page.description if page else "") or item.description or None
-    body = page.text if page else item.description
+    raw_description = (page.description if page else "") or item.description or ""
+    description = clean_navigation_text(raw_description) or None
+    if description is not None and len(description) < 20:
+        # A meta description that is only chrome/a slogan is not a
+        # description; report it missing instead of showing nav text.
+        description = None
+    body = clean_navigation_text(page.text if page else item.description)
     excerpt_source = f"{title}\n{description or ''}\n{body}"
     relevance, hits = relevance_score(title, body)
     classification = classify(title, f"{description or ''}\n{body}")
@@ -1438,6 +1843,7 @@ def build_candidate(
         source_id=source.id,
         source_slug=source.slug,
     )
+    refresh_missing_fields(draft)
     draft.fingerprint = make_fingerprint(
         source_url=draft.source_url,
         application_url=draft.application_url,
@@ -1508,6 +1914,7 @@ def validate_taxonomy(
         cleaned.warnings = sorted(set(cleaned.warnings + warnings))
         if cleaned.status == "pending":
             cleaned.status = "needs_review"
+    refresh_missing_fields(cleaned)
     return cleaned, warnings
 
 
@@ -1542,9 +1949,19 @@ def merge_gemini_payload(
     rejected: list[str] = []
 
     category = payload.get("category")
+    title_category = (
+        explicit.category
+        if explicit.signals.get("category_scope") == "title"
+        else None
+    )
     if isinstance(category, str) and category in CATEGORIES and not merged.category:
-        merged.category = category
-        accepted.append("category")
+        if title_category and category != title_category:
+            # e.g. Gemini must not turn "Grant announcements" into
+            # sports/arts_culture from menu text in the excerpt.
+            rejected.append("category_conflicts_with_title")
+        else:
+            merged.category = category
+            accepted.append("category")
     elif category:
         rejected.append("category")
 
@@ -1581,6 +1998,11 @@ def merge_gemini_payload(
         if isinstance(values, list):
             current = getattr(merged, field_name)
             safe = [v for v in values if isinstance(v, str) and v in allowed]
+            if field_name == "interests" and explicit.interests:
+                # A topical title/lead already decided interests (e.g.
+                # quantum computing = science); Gemini cannot bolt on
+                # languages/AI/sports tags from page chrome.
+                safe = [v for v in safe if v in explicit.interests]
             for value in safe:
                 if value not in current:
                     current.append(value)
@@ -1627,6 +2049,7 @@ def merge_gemini_payload(
             provider=merged.provider,
             deadline=merged.deadline,
         )
+    refresh_missing_fields(merged)
     return merged
 
 
@@ -2004,8 +2427,10 @@ class MemoryDiscoveryStore:
                 if success:
                     stored.last_success_at = now
                     stored.last_error = None
+                    stored.consecutive_failures = 0
                 else:
                     stored.last_error = error
+                    stored.consecutive_failures = parse_failure_streak(error)
 
     def get_candidate_by_fingerprint(self, fingerprint):
         row = self.candidates.get(fingerprint)
@@ -2135,8 +2560,13 @@ class SupabaseDiscoveryStore:
                 "error_summary": summary.error_summary,
                 "metadata": {
                     "sources_skipped": summary.sources_skipped,
+                    "sources_enabled": summary.sources_enabled,
+                    "sources_due": summary.sources_due,
+                    "sources_selected": summary.sources_selected,
                     "preserved": summary.preserved,
                     "source_errors": summary.source_errors[:20],
+                    "source_results": summary.source_results[:50],
+                    "source_alerts": summary.source_alerts[:20],
                     "timed_out": summary.timed_out,
                     "sources_timed_out": summary.sources_timed_out,
                     "deadline_seconds": summary.deadline_seconds,
@@ -2408,11 +2838,19 @@ def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
 
 
 def source_is_due(source: DiscoverySource, now: datetime) -> bool:
+    """Due when the frequency interval elapsed since the last check.
+
+    A failed source retries on the next hourly scheduled run instead of
+    waiting out its full frequency (12-72h): last_checked_at is stamped
+    on failure too, so without this a 403/robots failure would hide for
+    days and the repeated-failure alert could never accumulate.
+    """
     if source.last_checked_at is None:
         return True
-    return source.last_checked_at + timedelta(
-        hours=max(1, source.frequency_hours)
-    ) <= now
+    frequency = max(1, min(720, source.frequency_hours or 24))
+    if source.last_error or source.consecutive_failures:
+        frequency = min(frequency, 1)
+    return source.last_checked_at + timedelta(hours=frequency) <= now
 
 
 def _parse_listing(
@@ -2456,9 +2894,11 @@ async def run_discovery(
     if not settings.discovery_enabled:
         raise DiscoveryError("Discovery is disabled (DISCOVERY_ENABLED=false)")
 
-    # Admin/manual and any dry-run preview use interactive caps; only a
-    # scheduled/CLI write run keeps the larger production sweep budget.
-    interactive = trigger_type == "manual" or dry_run
+    # Only manual admin runs are interactive. A scheduled (or CLI) dry
+    # run must sweep with the scheduled caps/deadline: treating every
+    # dry run as interactive capped scheduled previews at 7 sources /
+    # 24 pages / 75s, so most enabled sources were never checked.
+    interactive = trigger_type == "manual"
     started = now or utcnow()
     monotonic_start = time.monotonic()
     if deadline_seconds is None:
@@ -2569,6 +3009,72 @@ async def run_discovery(
         except TimeoutError as exc:
             raise DiscoveryError("Discovery store operation timed out") from exc
 
+    def record_source_error(
+        source_slug: str,
+        error: str,
+        *,
+        consecutive_failures: int | None = None,
+    ) -> dict[str, Any]:
+        code, arabic = classify_source_error(error)
+        entry: dict[str, Any] = {
+            "source": source_slug,
+            "error": error,
+            "error_code": code,
+            "error_ar": arabic,
+        }
+        if consecutive_failures is not None:
+            entry["consecutive_failures"] = consecutive_failures
+            entry["alert"] = consecutive_failures >= FAILURE_ALERT_THRESHOLD
+        summary.source_errors.append(entry)
+        return entry
+
+    def record_source_result(
+        source: DiscoverySource,
+        status: str,
+        *,
+        error: str | None = None,
+        consecutive_failures: int | None = None,
+    ) -> None:
+        if any(r["source"] == source.slug for r in summary.source_results):
+            return
+        code = arabic = None
+        if error:
+            code, arabic = classify_source_error(error)
+        streak = (
+            consecutive_failures
+            if consecutive_failures is not None
+            else source.consecutive_failures
+            or parse_failure_streak(source.last_error)
+        )
+        result: dict[str, Any] = {
+            "source": source.slug,
+            "status": status,
+            "enabled": source.enabled,
+            "frequency_hours": source.frequency_hours,
+            "last_checked_at": (
+                source.last_checked_at.isoformat()
+                if source.last_checked_at else None
+            ),
+            "consecutive_failures": streak,
+            "alert": bool(
+                status == "error" and streak >= FAILURE_ALERT_THRESHOLD
+            ),
+            "error": error,
+            "error_code": code,
+            "error_ar": arabic,
+        }
+        summary.source_results.append(result)
+        if result["alert"]:
+            summary.source_alerts.append({
+                "source": source.slug,
+                "consecutive_failures": streak,
+                "error_code": code,
+                "error_ar": (
+                    f"تنبيه: فشل فحص المصدر {streak} مرات متتالية. "
+                    f"{arabic or ''}"
+                ).strip(),
+            })
+
     try:
         sources = await call_store(
             store.list_sources, slugs=source_slugs, ids=source_ids
@@ -2579,18 +3085,41 @@ async def run_discovery(
         raise
 
     explicitly_named = bool(source_slugs or source_ids)
-    selected: list[DiscoverySource] = []
+    summary.sources_enabled = sum(1 for s in sources if s.enabled)
+    due: list[DiscoverySource] = []
     for source in sources:
         if not source.enabled and not explicitly_named:
             summary.sources_skipped += 1
+            record_source_result(source, "skipped", error="Source disabled")
             continue
         if trigger_type == "scheduled" and not source_is_due(source, started):
             summary.sources_skipped += 1
+            record_source_result(
+                source, "skipped", error="Source not due yet"
+            )
             continue
-        selected.append(source)
-    if len(selected) > source_cap:
-        summary.sources_skipped += len(selected) - source_cap
-    selected = selected[:source_cap]
+        due.append(source)
+    summary.sources_due = len(due)
+    # Oldest-checked (never-checked first) wins the cap, so a source
+    # cut by max_sources is first in line next hour instead of the
+    # same slug-ordered prefix being checked every run.
+    due.sort(
+        key=lambda s: (
+            s.last_checked_at is not None,
+            s.last_checked_at or started,
+            s.slug,
+        )
+    )
+    selected = due[:source_cap]
+    source_limit_skipped = 0
+    for source in due[source_cap:]:
+        summary.sources_skipped += 1
+        source_limit_skipped += 1
+        record_source_result(
+            source, "skipped",
+            error="Skipped: source limit reached (max_sources)",
+        )
+    summary.sources_selected = len(selected)
 
     try:
         existing_candidates = await call_store(store.list_candidates_for_dedupe)
@@ -2600,9 +3129,7 @@ async def run_discovery(
     except DiscoveryError:
         existing_candidates, existing_opportunities = [], []
         summary.errors += 1
-        summary.source_errors.append(
-            {"source": "-", "error": "dedupe snapshot unavailable"}
-        )
+        record_source_error("-", "dedupe snapshot unavailable: store error")
 
     run_id: str | None = None
     if not dry_run:
@@ -2611,15 +3138,49 @@ async def run_discovery(
     seen_run_keys: set[str] = set()
     state_lock = asyncio.Lock()
     source_semaphore = asyncio.Semaphore(worker_cap)
-    pages_reserved = 0
     gemini_remaining = gemini_budget
     started_sources: set[str] = set()
     finished_sources: set[str] = set()
 
-    def reserve_page() -> bool:
+    # Listing-first page allocation: every selected source's listing
+    # page is reserved up front, and the remaining page budget is
+    # split as a fair per-source detail allowance. Previously the
+    # first sources to run greedily consumed the shared page cap on
+    # detail pages, so later sources were skipped unchecked
+    # ("page limit reached") even though their listing was never tried.
+    listing_allowance = {
+        source.slug for source in selected[:page_cap]
+    }
+    pages_reserved = len(listing_allowance)
+    detail_budget = max(0, page_cap - pages_reserved)
+    detail_allowance: dict[str, int] = {}
+    if selected:
+        base_allowance, remainder = divmod(detail_budget, len(selected))
+        for index, source in enumerate(selected):
+            detail_allowance[source.slug] = min(
+                candidate_cap,
+                base_allowance + (1 if index < remainder else 0),
+            )
+    detail_pages_used: dict[str, int] = {s.slug: 0 for s in selected}
+    summary.limits.update({
+        "listing_pages_reserved": pages_reserved,
+        "detail_page_budget": detail_budget,
+        "detail_pages_per_source": (
+            max(detail_allowance.values()) if detail_allowance else 0
+        ),
+    })
+
+    def reserve_detail_page(source: DiscoverySource) -> bool:
         nonlocal pages_reserved
+        if detail_pages_used.get(source.slug, 0) >= detail_allowance.get(
+            source.slug, 0
+        ):
+            return False
         if pages_reserved >= page_cap:
             return False
+        detail_pages_used[source.slug] = (
+            detail_pages_used.get(source.slug, 0) + 1
+        )
         pages_reserved += 1
         return True
 
@@ -2648,18 +3209,27 @@ async def run_discovery(
                 summary.timed_out = True
                 summary.sources_timed_out += 1
                 summary.sources_skipped += 1
-                summary.source_errors.append({
-                    "source": source.slug,
-                    "error": "Skipped: discovery deadline exceeded",
-                })
+                summary.errors += 1
+                record_source_error(
+                    source.slug,
+                    "Skipped: discovery deadline exceeded",
+                )
+                record_source_result(
+                    source, "skipped",
+                    error="Skipped: discovery deadline exceeded",
+                )
                 finished_sources.add(source.slug)
                 return
-            if not reserve_page():
+            if source.slug not in listing_allowance:
                 summary.sources_skipped += 1
-                summary.source_errors.append({
-                    "source": source.slug,
-                    "error": "Skipped: page limit reached",
-                })
+                summary.errors += 1
+                record_source_error(
+                    source.slug, "Skipped: page limit reached"
+                )
+                record_source_result(
+                    source, "skipped",
+                    error="Skipped: page limit reached",
+                )
                 finished_sources.add(source.slug)
                 return
 
@@ -2698,40 +3268,52 @@ async def run_discovery(
                     reverse=True,
                 )[:candidate_cap]
 
+                detail_error_recorded = False
                 for item in relevant:
                     if remaining() <= 0:
                         summary.timed_out = True
-                        summary.source_errors.append({
-                            "source": source.slug,
-                            "error": (
-                                "Partial: discovery deadline exceeded; "
-                                "remaining candidates skipped"
-                            ),
-                        })
+                        record_source_error(
+                            source.slug,
+                            "Partial: discovery deadline exceeded; "
+                            "remaining candidates skipped",
+                        )
                         summary.errors += 1
                         break
                     page: HTMLPage | None = None
-                    if source.parser_type == "html" and reserve_page():
-                        try:
-                            detail = await fetch_page(item.url, allowed)
-                            summary.pages_fetched += 1
-                            page = parse_html_page(detail.content, item.url)
-                        except DiscoveryError as exc:
-                            # Preserve the candidate from the listing excerpt
-                            # instead of losing it to one slow detail page.
-                            page = None
-                            if "timed out" in str(exc).lower() \
-                                    or "deadline" in str(exc).lower():
-                                summary.timed_out = True
-                                summary.errors += 1
-                                summary.source_errors.append({
-                                    "source": source.slug,
-                                    "error": (
-                                        "Detail page timed out; candidate kept "
-                                        "from listing excerpt"
-                                    ),
-                                })
+                    detail_skipped_reason: str | None = None
+                    if source.parser_type == "html":
+                        if reserve_detail_page(source):
+                            try:
+                                detail = await fetch_page(item.url, allowed)
+                                summary.pages_fetched += 1
+                                page = parse_html_page(
+                                    detail.content, item.url
+                                )
+                            except DiscoveryError as exc:
+                                # Preserve the candidate from the listing
+                                # excerpt instead of losing it to one
+                                # slow/blocked detail page; surface the
+                                # Arabic reason once per source.
+                                page = None
+                                detail_skipped_reason = "detail_fetch_failed"
+                                if "timed out" in str(exc).lower() \
+                                        or "deadline" in str(exc).lower():
+                                    summary.timed_out = True
+                                if not detail_error_recorded:
+                                    detail_error_recorded = True
+                                    summary.errors += 1
+                                    record_source_error(
+                                        source.slug,
+                                        f"Detail page failed; candidate "
+                                        f"kept from listing excerpt: {exc}",
+                                    )
+                        else:
+                            detail_skipped_reason = "page_budget_fair_share"
                     draft = build_candidate(source=source, item=item, page=page)
+                    if page is None and detail_skipped_reason:
+                        draft.evidence["detail_page_skipped_reason"] = (
+                            detail_skipped_reason
+                        )
 
                     # Quality gates and within-run dedupe happen before
                     # counting: closed-event news, unresolved generic
@@ -2801,10 +3383,10 @@ async def run_discovery(
                     except DiscoveryError as exc:
                         async with state_lock:
                             summary.errors += 1
-                            summary.source_errors.append({
-                                "source": source.slug,
-                                "error": f"Candidate save failed: {exc}"[:500],
-                            })
+                            record_source_error(
+                                source.slug,
+                                f"Candidate save failed: {exc}"[:500],
+                            )
                             if len(summary.candidates) < 100:
                                 preview = draft.preview()
                                 preview["action"] = "save_failed"
@@ -2830,10 +3412,6 @@ async def run_discovery(
                 summary.timed_out = True
                 summary.sources_timed_out += 1
                 summary.errors += 1
-                summary.source_errors.append({
-                    "source": source.slug,
-                    "error": "Timed out: discovery deadline exceeded",
-                })
                 source_error = "Timed out: discovery deadline exceeded"
             except DiscoveryError as exc:
                 source_error = str(exc)[:500]
@@ -2842,23 +3420,41 @@ async def run_discovery(
                     summary.timed_out = True
                     summary.sources_timed_out += 1
                 summary.errors += 1
-                summary.source_errors.append(
-                    {"source": source.slug, "error": source_error}
-                )
             except Exception as exc:  # one bad source must not kill the run
                 source_error = f"Unexpected {type(exc).__name__}"
                 summary.errors += 1
-                summary.source_errors.append(
-                    {"source": source.slug, "error": source_error}
-                )
             finally:
                 finished_sources.add(source.slug)
+                previous_streak = (
+                    source.consecutive_failures
+                    or parse_failure_streak(source.last_error)
+                )
+                streak = previous_streak + 1 if source_error else 0
+                if source_error:
+                    record_source_error(
+                        source.slug, source_error,
+                        consecutive_failures=streak,
+                    )
+                    record_source_result(
+                        source, "error", error=source_error,
+                        consecutive_failures=streak,
+                    )
+                else:
+                    record_source_result(
+                        source, "checked", consecutive_failures=0
+                    )
                 if not dry_run and remaining(reserve=False) > 0:
                     try:
                         await call_store(
                             store.update_source_check,
                             source, success=source_error is None,
-                            error=source_error, now=utcnow(),
+                            # Arabic display text + streak, stored in
+                            # the existing last_error column.
+                            error=(
+                                format_source_error(source_error, streak)
+                                if source_error else None
+                            ),
+                            now=utcnow(),
                         )
                     except DiscoveryError:
                         summary.errors += 1
@@ -2885,10 +3481,14 @@ async def run_discovery(
                     summary.errors += 1
                     if source.slug not in started_sources:
                         summary.sources_skipped += 1
-                    summary.source_errors.append({
-                        "source": source.slug,
-                        "error": "Timed out: discovery deadline exceeded",
-                    })
+                    record_source_error(
+                        source.slug,
+                        "Timed out: discovery deadline exceeded",
+                    )
+                    record_source_result(
+                        source, "skipped",
+                        error="Timed out: discovery deadline exceeded",
+                    )
                     finished_sources.add(source.slug)
         for task in done:
             if task.cancelled():
@@ -2896,10 +3496,13 @@ async def run_discovery(
             exc = task.exception()
             if exc is not None and not isinstance(exc, asyncio.CancelledError):
                 summary.errors += 1
-                summary.source_errors.append({
-                    "source": tasks[task].slug,
-                    "error": f"Unexpected {type(exc).__name__}",
-                })
+                record_source_error(
+                    tasks[task].slug, f"Unexpected {type(exc).__name__}"
+                )
+                record_source_result(
+                    tasks[task], "error",
+                    error=f"Unexpected {type(exc).__name__}",
+                )
 
     summary.finished_at = utcnow()
     summary.elapsed_seconds = round(time.monotonic() - monotonic_start, 3)
@@ -2908,11 +3511,12 @@ async def run_discovery(
             and not summary.timed_out:
         summary.status = "failed"
     elif summary.errors or summary.timed_out or summary.sources_skipped:
-        # Skips from frequency/disabled alone were historically completed;
-        # only deadline/page-limit skips carry source_errors above.
+        # Skips from frequency/disabled alone are a completed hourly
+        # sweep; errors, timeouts, or due sources cut by the source cap
+        # make it partial.
         summary.status = (
             "partial"
-            if summary.errors or summary.timed_out
+            if summary.errors or summary.timed_out or source_limit_skipped
             else "completed"
         )
     else:
@@ -2922,8 +3526,11 @@ async def run_discovery(
             and summary.sources_timed_out >= summary.sources_checked:
         summary.status = "failed"
     if summary.source_errors:
-        summary.error_summary = "; ".join(
-            f"{e['source']}: {e['error']}" for e in summary.source_errors[:10]
+        # Arabic, display-ready summary; English detail stays in
+        # source_errors[].error for debugging.
+        summary.error_summary = "؛ ".join(
+            f"{e['source']}: {e.get('error_ar') or e['error']}"
+            for e in summary.source_errors[:10]
         )[:2000]
     if not dry_run:
         try:

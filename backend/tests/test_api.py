@@ -81,8 +81,78 @@ def test_ai_chat_is_grounded_in_visible_segment(client, student_headers):
         json={"message": "إيه الفرص المناسبة ليا؟"},
     )
     assert response.status_code == 200
-    assert "opp-university-hidden" not in response.json()["visible_opportunity_ids"]
-    assert "جامعية" not in response.json()["answer"]
+    body = response.json()
+    assert "opp-university-hidden" not in body["visible_opportunity_ids"]
+    assert "جامعية" not in body["answer"]
+    # Gemini is not configured in tests (and not yet in production):
+    # the fallback must say so plainly, in text and structured fields,
+    # and still quote the visible opportunity's title/deadline/link.
+    assert body["provider"] == "deterministic-fallback"
+    assert body["ai_configured"] is False
+    assert body["ai_enabled"] is False
+    assert body["ai_status"] == "not_configured"
+    assert body["fallback_used"] is True
+    assert body["unavailable_reason"] == "not_configured"
+    assert "غير مفعّل" in body["notice"]
+    assert "غير مفعّل" in body["answer"]
+    assert "تدريب أساسيات الذكاء الاصطناعي" in body["answer"]
+    assert "آخر موعد" in body["answer"]
+    assert "https://example.test/apply" in body["answer"]
+    assert body["referenced_opportunity_ids"] == ["opp-secondary-ai"]
+    referenced = body["referenced_opportunities"][0]
+    assert referenced["deadline"]
+    assert referenced["application_url"] == "https://example.test/apply"
+
+
+def test_ai_fallback_never_leaks_other_segments_or_invents():
+    from datetime import date, timedelta
+
+    from app.domain.models import Opportunity, Profile, Stage
+    from app.services.assistant import deterministic_fallback_answer
+
+    profile = Profile(
+        id="student-1", stage=Stage.secondary, grade="grade_1",
+        education_system="general", onboarding_completed=True,
+    )
+    deadline = date.today() + timedelta(days=10)
+    visible = Opportunity(
+        id="visible-1", title="مسابقة برمجة للثانوي", provider="جهة رسمية",
+        description="مسابقة برمجة", category="competition",
+        stage=Stage.secondary, grades=["grade_1"],
+        education_systems=["general"], deadline=deadline,
+        application_url="https://example.test/apply-visible",
+        source_url="https://example.test/source-visible",
+    )
+    hidden = Opportunity(
+        id="hidden-1", title="منحة جامعية سرية", provider="جهة أخرى",
+        description="للجامعات فقط", category="scholarship",
+        stage=Stage.university, grades=["year_1"], deadline=deadline,
+        application_url="https://example.test/apply-hidden",
+        source_url="https://example.test/source-hidden",
+    )
+    wrong_grade = Opportunity(
+        **{**visible.model_dump(), "id": "hidden-2",
+           "title": "فرصة صف تاني", "grades": ["grade_2"]}
+    )
+    result = deterministic_fallback_answer(
+        profile=profile, visible=[visible, hidden, wrong_grade],
+        message="إيه فرص البرمجة؟",
+    )
+    assert "مسابقة برمجة للثانوي" in result["answer"]
+    assert deadline.isoformat() in result["answer"]
+    assert "apply-visible" in result["answer"]
+    assert "جامعية سرية" not in result["answer"]
+    assert "apply-hidden" not in result["answer"]
+    assert "فرصة صف تاني" not in result["answer"]
+    assert [item.id for item in result["isolated"]] == ["visible-1"]
+
+    empty = deterministic_fallback_answer(
+        profile=profile, visible=[hidden], message="إيه الفرص؟"
+    )
+    assert empty["referenced"] == []
+    assert "مفيش فرص منشورة مطابقة" in empty["answer"]
+    assert "جامعية سرية" not in empty["answer"]
+    assert empty["ai_status"] == "not_configured"
 
 
 def test_conversation_and_handoff(client, student_headers):

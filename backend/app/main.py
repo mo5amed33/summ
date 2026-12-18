@@ -31,9 +31,16 @@ from app.services.discovery import (
     DiscoveryFetcher,
     DiscoveryStore,
     RunSummary,
+    classify_source_error,
     get_discovery_store,
     is_uuid,
     run_discovery,
+)
+from app.services.assistant import (
+    ai_status_fields,
+    deterministic_fallback_answer,
+    isolated_opportunities,
+    referenced_payload,
 )
 from app.services.gemini import generate_grounded_answer
 from app.services.repository import Repository, RepositoryError, get_repository
@@ -85,8 +92,15 @@ async def discovery_hard_deadline(request: Request, call_next):
                 "source_errors": [{
                     "source": "endpoint",
                     "error": "Hard deadline exceeded before partial results were available",
+                    "error_code": "timeout",
+                    "error_ar": classify_source_error(
+                        "discovery deadline exceeded"
+                    )[1],
                 }],
-                "error_summary": "endpoint: hard deadline exceeded",
+                "error_summary": (
+                    "endpoint: "
+                    + classify_source_error("discovery deadline exceeded")[1]
+                ),
             },
         )
 
@@ -444,9 +458,17 @@ async def ai_chat(
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
 
+    # Defense in depth: re-check exact stage/grade/system/track isolation
+    # before anything (Gemini prompt or deterministic fallback) can quote
+    # a title, deadline, or link. Gemini is not configured yet, so the
+    # fallback below is the live path until a server key is added.
+    isolated = isolated_opportunities(profile, visible)
     context = "\n".join(
-        f"- {item.title} | {item.category} | deadline {item.deadline.isoformat()} | {item.description}"
-        for item in visible[:10]
+        f"- {item.title} | {item.provider} | {item.category} | "
+        f"deadline {item.deadline.isoformat()} | "
+        f"apply {item.application_url} | source {item.source_url} | "
+        f"{item.description}"
+        for item in isolated[:10]
     ) or "No matching opportunities are currently visible."
     prompt = f"""
 You are Bousala, SUMM's Arabic assistant for Egyptian students.
@@ -466,18 +488,32 @@ Student message: {payload.message}
     gemini = await generate_grounded_answer(current_settings, prompt)
     answer = gemini.answer
     provider = "gemini" if answer else "deterministic-fallback"
-    if not answer:
-        if visible:
-            titles = "، ".join(item.title for item in visible[:3])
-            answer = (
-                "خدمة الذكاء الاصطناعي غير متاحة حاليًا، لكن حسب بياناتك واهتماماتك، "
-                f"الفرص الظاهرة لك تشمل: {titles}. افتح الفرصة لمراجعة المصدر والموعد النهائي قبل التقديم."
+    referenced: list[Any] = []
+    if answer:
+        status_fields = ai_status_fields(
+            configured=bool(current_settings.gemini_api_key),
+            unavailable_reason=None,
+            used_fallback=False,
+            language=payload.language,
+        )
+    else:
+        fallback = deterministic_fallback_answer(
+            profile=profile,
+            visible=isolated,
+            message=payload.message,
+            language=payload.language,
+            configured=bool(current_settings.gemini_api_key),
+            unavailable_reason=gemini.unavailable_reason,
+        )
+        answer = fallback["answer"]
+        referenced = fallback["referenced"]
+        status_fields = {
+            key: fallback[key]
+            for key in (
+                "ai_configured", "ai_enabled", "ai_status",
+                "fallback_used", "unavailable_reason", "notice",
             )
-        else:
-            answer = (
-                "خدمة الذكاء الاصطناعي غير متاحة حاليًا، ومش لاقي فرصة مطابقة لبياناتك الحالية. "
-                "أقدر أحوّلك للدعم أو نفعّل تنبيه عند ظهور فرصة مناسبة."
-            )
+        }
 
     try:
         repository.record_ai_session(profile, payload.conversation_id, gemini.model if provider == "gemini" else None)
@@ -502,7 +538,13 @@ Student message: {payload.message}
     return {
         "answer": answer,
         "provider": provider,
-        "visible_opportunity_ids": [item.id for item in visible],
+        # Only exact-segment opportunities are ever listed here; the UI
+        # uses ai_status/notice to state plainly when AI is not enabled
+        # yet instead of presenting the fallback as an AI reply.
+        "visible_opportunity_ids": [item.id for item in isolated],
+        "referenced_opportunity_ids": [item.id for item in referenced],
+        "referenced_opportunities": referenced_payload(referenced),
+        **status_fields,
     }
 
 
@@ -590,10 +632,18 @@ async def run_admin_discovery(
         summary.status = "partial"
         summary.timed_out = True
         summary.errors += 1
+        _code, _arabic = classify_source_error(
+            "discovery deadline exceeded"
+        )
         summary.source_errors.append({
             "source": "endpoint",
             "error": "Hard deadline exceeded; returning partial results",
+            "error_code": _code,
+            "error_ar": _arabic,
         })
+        summary.error_summary = (
+            f"{summary.error_summary}؛ " if summary.error_summary else ""
+        ) + f"endpoint: {_arabic}"
         summary.elapsed_seconds = round(time.monotonic() - started, 3)
     except DiscoveryError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

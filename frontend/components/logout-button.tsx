@@ -23,7 +23,7 @@ export function LogoutButton({ className = "" }: { className?: string }) {
       type="button"
       onClick={logout}
       disabled={loading}
-      className={`font-bold text-violet-800 disabled:opacity-50 ${className}`}
+      className={`font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500 ${className}`}
     >
       {loading ? tr("جاري تسجيل الخروج...", "Logging out...") : tr("تسجيل الخروج", "Log out")}
     </button>

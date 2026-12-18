@@ -12,9 +12,9 @@ export const inputClass =
   "min-h-11 w-full min-w-0 rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-base leading-6 outline-none transition focus:border-violet-600 focus:ring-4 focus:ring-violet-100";
 export const labelClass = "grid min-w-0 gap-1.5 text-[15px] font-bold text-slate-800";
 export const secondaryButtonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2 text-center font-bold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2 text-center font-bold text-violet-800 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100";
 export const dangerButtonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-red-300 px-4 py-2 text-center font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-red-300 px-4 py-2 text-center font-bold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100";
 
 export function useWorkspaceProfile() {
   const router = useRouter();

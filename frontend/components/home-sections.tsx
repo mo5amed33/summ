@@ -392,7 +392,15 @@ export function Faq() {
   );
 }
 
-export function FinalCta({ signedIn }: { signedIn: boolean }) {
+export function FinalCta({
+  signedIn,
+  accountName = "",
+  loading = false,
+}: {
+  signedIn: boolean;
+  accountName?: string;
+  loading?: boolean;
+}) {
   const { tr } = useLanguage();
   return (
     <section className="relative overflow-hidden rounded-[24px] border border-slate-200 bg-white px-4 py-7 text-center shadow-sm sm:px-8 sm:py-9">
@@ -411,39 +419,71 @@ export function FinalCta({ signedIn }: { signedIn: boolean }) {
       </svg>
       <div className="relative">
         <h2 className="mx-auto max-w-xl text-[22px] font-extrabold leading-8 sm:text-3xl sm:leading-10">
-          {tr(
-            "فرصتك الجاية أقرب مما تتخيل",
-            "Your next opportunity is closer than you think",
-          )}
+          {signedIn
+            ? tr(
+                accountName
+                  ? `فرصك مستنياك، ${accountName}`
+                  : "فرصك مستنياك",
+                accountName
+                  ? `Your opportunities are waiting, ${accountName}`
+                  : "Your opportunities are waiting",
+              )
+            : tr(
+                "فرصتك الجاية أقرب مما تتخيل",
+                "Your next opportunity is closer than you think",
+              )}
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-[15px] leading-7 text-slate-600">
-          {tr(
-            "اعمل حسابك مجانًا وكمّل بياناتك مرة واحدة، وسيب الباقي على SUMM.",
-            "Create your free account, complete your profile once, and leave the rest to SUMM.",
-          )}
+          {signedIn
+            ? tr(
+                "ادخل على فرصك المعزولة حسب بياناتك، وتابع اللي قرب يقفل قبل ما يفوتك.",
+                "Open your opportunities, isolated to your profile, and track what is closing soon before it passes you by.",
+              )
+            : tr(
+                "اعمل حسابك مجانًا وكمّل بياناتك مرة واحدة، وسيب الباقي على SUMM.",
+                "Create your free account, complete your profile once, and leave the rest to SUMM.",
+              )}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-          <Link
-            href="/signup"
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-          >
-            {tr("سجّل الآن", "Register now")}
-          </Link>
-          {signedIn ? (
-            <Link
-              href="/assistant"
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+          {loading ? (
+            <span
+              aria-hidden="true"
+              className="inline-flex min-h-11 min-w-36 items-center justify-center rounded-full bg-slate-100 px-6 py-2.5 font-bold text-slate-500"
             >
-              <SummMark className="me-1 inline-block h-5 w-5 align-[-4px]" />
-              {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
-            </Link>
+              …
+            </span>
+          ) : signedIn ? (
+            <>
+              <Link
+                href="/dashboard"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+              >
+                {tr("فرصي", "My opportunities")}
+              </Link>
+              <Link
+                href="/settings"
+                className="inline-flex min-h-11 max-w-full items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+              >
+                <span className="break-words">
+                  {accountName || tr("حسابي", "My account")}
+                </span>
+              </Link>
+            </>
           ) : (
-            <Link
-              href="/login"
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-            >
-              {tr("عندي حساب", "I have an account")}
-            </Link>
+            <>
+              <Link
+                href="/signup"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+              >
+                {tr("سجّل الآن", "Register now")}
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+              >
+                {tr("عندي حساب", "I have an account")}
+              </Link>
+            </>
           )}
         </div>
       </div>

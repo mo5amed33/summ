@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,7 +10,6 @@ import {
   WorkspaceHeader,
   inputClass,
   labelClass,
-  secondaryButtonClass,
   useWorkspaceProfile,
 } from "@/components/workspace-ui";
 import {
@@ -19,6 +17,7 @@ import {
   preferenceColumns,
   type StudyReminderPreferences,
 } from "@/lib/student-workspace";
+import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
@@ -56,7 +55,7 @@ function timeValue(value: string | null, fallback: string) {
 
 export default function SettingsPage() {
   const { profile, setProfile, loadingProfile, profileError } = useWorkspaceProfile();
-  const { language, locale, tr } = useLanguage();
+  const { tr } = useLanguage();
   const [form, setForm] = useState<SettingsForm>(defaultForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -201,6 +200,25 @@ export default function SettingsPage() {
       <MessageBanner message={message} tone={messageTone} />
 
       <Card className="mt-4 p-4 sm:p-5">
+        <h2 className="text-xl font-extrabold">
+          {tr("بياناتك الأكاديمية", "Your academic details")}
+        </h2>
+        <p className="mb-3 mt-1 text-[15px] leading-6 text-slate-600">
+          {tr(
+            "دي البيانات اللي فرصك معزولة على أساسها بالضبط.",
+            "These are the exact details your opportunities are isolated by.",
+          )}
+        </p>
+        <ProfileSegmentSummary profile={profile} />
+        <p className="mt-2 text-[14px] leading-6 text-slate-600">
+          {tr(
+            "اهتماماتك تقدر تغيّرها بحرية من «فرصي»؛ البيانات الأكاديمية بس هي المقفولة.",
+            "Your interests can be changed freely from My opportunities; only the academic details are locked.",
+          )}
+        </p>
+      </Card>
+
+      <Card className="mt-3 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold">تذكيرات الكورسات والمهام</h2>
         <form className="mt-4 grid min-w-0 gap-4" onSubmit={submit}>
           <label className={labelClass}>
@@ -299,20 +317,18 @@ export default function SettingsPage() {
             </label>
           </div>
 
-          <label className={labelClass}>
-            {tr("المنطقة الزمنية", "Time zone")}
-            <select
-              className={inputClass}
-              value={form.timezone}
-              onChange={(event) => setForm({ ...form, timezone: event.target.value })}
-            >
-              <option value="Africa/Cairo">القاهرة (Africa/Cairo)</option>
-              <option value="Asia/Riyadh">الرياض (Asia/Riyadh)</option>
-              <option value="Asia/Dubai">دبي (Asia/Dubai)</option>
-              <option value="Europe/London">لندن (Europe/London)</option>
-              <option value="UTC">UTC</option>
-            </select>
-          </label>
+          <ChoiceCards
+            label={tr("المنطقة الزمنية", "Time zone")}
+            value={form.timezone}
+            onChange={(timezone) => setForm({ ...form, timezone })}
+            options={[
+              { value: "Africa/Cairo", label: tr("القاهرة", "Cairo"), hint: "Africa/Cairo" },
+              { value: "Asia/Riyadh", label: tr("الرياض", "Riyadh"), hint: "Asia/Riyadh" },
+              { value: "Asia/Dubai", label: tr("دبي", "Dubai"), hint: "Asia/Dubai" },
+              { value: "Europe/London", label: tr("لندن", "London"), hint: "Europe/London" },
+              { value: "UTC", label: "UTC" },
+            ]}
+          />
 
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
             <input
@@ -341,17 +357,6 @@ export default function SettingsPage() {
         </form>
       </Card>
 
-      <Card className="mt-3 p-4 sm:p-5">
-        <h2 className="text-xl font-black">الحساب والبيانات الأكاديمية</h2>
-        <p className="mt-2 leading-7 text-slate-600">
-          مرحلتك وصفك ونظام تعليمك مقفولين لحماية العزل. تغييرهم بيتم بطلب مراجعة، لكن اهتماماتك تقدر تغيرها من فرصي.
-        </p>
-        <div className="mt-4">
-          <Link href="/stage-change-request" className={secondaryButtonClass}>
-            {tr("طلب تغيير المرحلة", "Request a stage change")}
-          </Link>
-        </div>
-      </Card>
     </section>
   );
 }

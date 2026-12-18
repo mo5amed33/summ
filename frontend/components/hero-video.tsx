@@ -6,6 +6,8 @@ import { useLanguage } from "@/lib/i18n";
 /**
  * Locally generated SUMM identity loop (no external footage):
  * public/summ-intro.webm + .mp4 (6s, muted) with a poster fallback.
+ * The poster carries the current direction-A «مسار SUMM» identity and is
+ * what reduced-motion / blocked-autoplay visitors see.
  * Autoplays only when the visitor has not asked for reduced motion.
  */
 export function HeroVideo() {
@@ -32,7 +34,7 @@ export function HeroVideo() {
   }, []);
 
   return (
-    <figure className="min-w-0">
+    <figure data-summ-hero-video className="min-w-0">
       <div className="overflow-hidden rounded-[20px] border border-slate-200 bg-slate-950 shadow-sm">
         <video
           ref={videoRef}
