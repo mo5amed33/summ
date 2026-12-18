@@ -18,16 +18,13 @@ import { supabase } from "@/lib/supabase";
 
 /**
  * Homepage data rules:
- * - Stats are real counts from Supabase only. A failed/unavailable query
- *   (e.g. ministry_apps before its SQL migration runs) shows "—", never a
- *   made-up number.
- * - RLS isolates opportunities per student segment, so a guest (or a member
- *   who has not completed onboarding) may legitimately see a count of 0
- *   even when published rows exist. In that case we show "—" instead of a
- *   misleading 0; only a complete profile gets a true 0.
- * - For a complete profile, opportunity counts are additionally filtered
- *   to the student's exact segment (same rules as /dashboard), so an admin
- *   previewing as a student never sees other segments' counts either.
+ * - The three stats are real platform-wide counts from the
+ *   public_stats() RPC (published still-open opportunities, published
+ *   free apps, registered students). They are aggregates only; no user
+ *   rows are exposed, and publishing an approved discovery candidate
+ *   increments the opportunity count immediately.
+ * - If the RPC is unavailable (e.g. before its SQL runs) we show "—",
+ *   never a made-up or per-user-visible number.
  * - Closing-soon opportunities live only in /dashboard (فرصي), never on
  *   the homepage.
  */
@@ -35,17 +32,10 @@ import { supabase } from "@/lib/supabase";
 type AuthState = "loading" | "guest" | "incomplete" | "member" | "error";
 
 type Stats = {
-  published: number | null;
-  ministryApps: number | null;
+  opportunities: number | null;
+  freeApps: number | null;
+  users: number | null;
 };
-
-function dateOnly(offsetDays: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
 
 export default function HomePage() {
   const { locale, tr } = useLanguage();
@@ -61,7 +51,7 @@ export default function HomePage() {
       if (!supabase) {
         if (active) {
           setAuthState("guest");
-          setStats({ published: null, ministryApps: null });
+          setStats({ opportunities: null, freeApps: null, users: null });
         }
         return;
       }
@@ -93,60 +83,24 @@ export default function HomePage() {
       if (!active) return;
       setAuthState(state);
 
-      const complete = state === "member" && profile ? profile : null;
-      const today = dateOnly(0);
-
-      function baseCount() {
-        return supabase!
-          .from("opportunities")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "published")
-          .gte("deadline", today);
-      }
-
-      // Exact-segment filter, mirroring /dashboard: empty
-      // education_systems/tracks arrays mean "all values within this
-      // stage", grades must explicitly contain the student's grade.
-      function segmentFilter(query: ReturnType<typeof baseCount>) {
-        if (!complete) return query;
-        let filtered = query
-          .eq("stage", complete.stage as string)
-          .contains("grades", [complete.grade as string])
-          .or(
-            `education_systems.eq.{},education_systems.cs.{${complete.education_system}}`,
-          );
-        filtered = complete.track
-          ? filtered.or(`tracks.eq.{},tracks.cs.{${complete.track}}`)
-          : filtered.eq("tracks", "{}");
-        return filtered;
-      }
-
-      async function countOf(
-        query: PromiseLike<{ count: number | null; error: unknown }>,
-      ): Promise<number | null> {
-        try {
-          const { count, error } = await query;
-          return error ? null : count;
-        } catch {
-          return null;
+      try {
+        const { data, error } = await supabase.rpc("public_stats");
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!active) return;
+        if (error || !row) {
+          setStats({ opportunities: null, freeApps: null, users: null });
+        } else {
+          const num = (value: unknown) =>
+            typeof value === "number" ? value : value == null ? null : Number(value);
+          setStats({
+            opportunities: num(row.opportunities),
+            freeApps: num(row.free_apps),
+            users: num(row.users),
+          });
         }
+      } catch {
+        if (active) setStats({ opportunities: null, freeApps: null, users: null });
       }
-
-      const [published, ministryApps] = await Promise.all([
-        countOf(segmentFilter(baseCount())),
-        // ministry_apps may not exist yet (pending SQL) or be hidden by
-        // RLS for guests; either way countOf yields null / 0 and the UI
-        // shows "—" rather than inventing a number.
-        countOf(
-          supabase
-            .from("ministry_apps")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "published"),
-        ),
-      ]);
-      if (!active) return;
-      setStats({ published, ministryApps });
-
     }
 
     load();
@@ -159,27 +113,22 @@ export default function HomePage() {
 
   function statValue(value: number | null | undefined) {
     if (stats === null) return "…";
-    if (value === null || value === undefined) return "—";
-    // A 0 seen by a guest / incomplete profile may just be RLS hiding
-    // every row, so it is not presented as a real zero.
-    if (value === 0 && authState !== "member") return "—";
+    if (value === null || value === undefined || Number.isNaN(value)) return "—";
     return value.toLocaleString(locale);
   }
 
   const statItems = [
     {
-      value: statValue(stats?.published),
-      label: tr(
-        "فرصة منشورة ولسه مفتوحة ظاهرة ليك",
-        "Published, still-open opportunities visible to you",
-      ),
+      value: statValue(stats?.opportunities),
+      label: tr("فرصة منشورة ولسه مفتوحة", "Published, still-open opportunities"),
     },
     {
-      value: statValue(stats?.ministryApps),
-      label: tr(
-        "تطبيق وزاري منشور ظاهر ليك",
-        "Published ministry apps visible to you",
-      ),
+      value: statValue(stats?.freeApps),
+      label: tr("تطبيق مجاني تقدر تستخدمه", "Free apps you can use"),
+    },
+    {
+      value: statValue(stats?.users),
+      label: tr("مستخدم مسجل على SUMM", "Registered SUMM users"),
     },
   ];
 
@@ -313,7 +262,7 @@ export default function HomePage() {
 
       {/* Real stats only */}
       <section aria-label={tr("أرقام حقيقية من المنصة", "Real numbers from the platform")}>
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {statItems.map((item) => (
             <div
               key={item.label}
@@ -329,15 +278,10 @@ export default function HomePage() {
           ))}
         </div>
         <p className="mt-2.5 text-[13px] leading-6 text-slate-600">
-          {signedIn
-            ? tr(
-                "الأرقام دي حقيقية من قاعدة البيانات وبتتحسب على اللي ظاهر لحسابك بس، لأن الفرص معزولة حسب بيانات كل طالب. لو ظهرت «—» فالرقم مش متاح لعرضه ليك دلوقتي.",
-                "These are real database counts of what is visible to your account only, because opportunities are isolated per student profile. A “—” means the number isn't available to show you right now.",
-              )
-            : tr(
-                "الأرقام دي حقيقية من قاعدة البيانات وبتتحسب على اللي ظاهر لحسابك بس، لأن الفرص معزولة حسب بيانات كل طالب. لو ظهرت «—» فالرقم مش متاح لعرضه ليك دلوقتي — سجّل دخولك وكمّل بياناتك عشان تشوف أرقامك.",
-                "These are real database counts of what is visible to your account only, because opportunities are isolated per student profile. A “—” means the number isn't available to show you right now — log in and complete your profile to see yours.",
-              )}
+          {tr(
+            "أرقام حقيقية من قاعدة بيانات SUMM كلها، وبتزيد تلقائيًا كل ما فرصة جديدة تتنشر أو مستخدم جديد يسجل. لو ظهرت «—» فالرقم مش متاح دلوقتي.",
+            "Real counts from the whole SUMM database, increasing automatically as new opportunities are published and new users register. A “—” means the number isn't available right now.",
+          )}
         </p>
       </section>
 

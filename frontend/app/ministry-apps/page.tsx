@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Card } from "@/components/ui/card";
+import { AppDirectoryCard } from "@/components/app-directory-card";
 import {
   MessageBanner,
   StateCard,
   WorkspaceHeader,
   inputClass,
   labelClass,
-  secondaryButtonClass,
   useWorkspaceProfile,
 } from "@/components/workspace-ui";
 import { useLanguage } from "@/lib/i18n";
@@ -48,7 +47,6 @@ export default function MinistryAppsPage() {
   const [query, setQuery] = useState("");
   const [ministryFilter, setMinistryFilter] = useState<MinistryCode | "all">("all");
   const [categoryFilter, setCategoryFilter] = useState<MinistryCategory | "all">("all");
-  const [savedOnly, setSavedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -123,17 +121,11 @@ export default function MinistryAppsPage() {
       ),
     [apps],
   );
-  const visibleSavedCount = useMemo(
-    () => apps.filter((app) => savedIds.has(app.id)).length,
-    [apps, savedIds],
-  );
-
   const visibleApps = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return apps.filter((app) => {
       if (ministryFilter !== "all" && app.ministry_code !== ministryFilter) return false;
       if (categoryFilter !== "all" && app.category !== categoryFilter) return false;
-      if (savedOnly && !savedIds.has(app.id)) return false;
       if (!normalized) return true;
       return [
         app.name_ar,
@@ -152,7 +144,7 @@ export default function MinistryAppsPage() {
         .toLowerCase()
         .includes(normalized);
     });
-  }, [apps, categoryFilter, ministryFilter, query, savedIds, savedOnly]);
+  }, [apps, categoryFilter, ministryFilter, query]);
 
   async function toggleSaved(app: MinistryApp) {
     if (!profile || !supabase || busyId) return;
@@ -244,7 +236,7 @@ export default function MinistryAppsPage() {
       <MessageBanner message={message} tone={messageTone} />
 
       <div className="mt-4 grid min-w-0 gap-3">
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div className="grid min-w-0 gap-3">
           <label className={labelClass}>
             {tr("ابحث في تطبيقات الوزارات", "Search ministry apps")}
             <input
@@ -255,18 +247,6 @@ export default function MinistryAppsPage() {
               placeholder={tr("اسم التطبيق أو الوزارة أو الخدمة", "App, ministry, or service name")}
             />
           </label>
-          <button
-            type="button"
-            aria-pressed={savedOnly}
-            onClick={() => setSavedOnly((current) => !current)}
-            className={`min-h-11 rounded-full border px-4 py-2 text-[15px] font-bold transition ${
-              savedOnly
-                ? "border-violet-700 bg-violet-700 text-white"
-                : "border-slate-200 bg-white text-slate-800"
-            }`}
-          >
-            {tr("المحفوظة بس", "Saved only")} ({visibleSavedCount})
-          </button>
         </div>
 
         {visibleMinistries.length > 1 && (
@@ -349,9 +329,8 @@ export default function MinistryAppsPage() {
           }
         />
       ) : (
-        <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-2">
+        <div className="mt-4 grid min-w-0 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {visibleApps.map((app, index) => {
-            const saved = savedIds.has(app.id);
             const name = localizedMinistryText(language, app.name_ar, app.name_en);
             const provider = localizedMinistryText(language, app.provider_ar, app.provider_en);
             const summary = localizedMinistryText(language, app.summary_ar, app.summary_en);
@@ -365,161 +344,94 @@ export default function MinistryAppsPage() {
               app.price_note_ar,
               app.price_note_en,
             );
-            const steps = localizedMinistryList(
-              language,
-              app.registration_steps_ar,
-              app.registration_steps_en,
-            );
-            const requirements = localizedMinistryList(
-              language,
-              app.requirements_ar,
-              app.requirements_en,
-            );
+            const links = [
+              app.registration_url && {
+                href: app.registration_url,
+                label: tr("إنشاء حساب / التسجيل", "Create account / Register"),
+                primary: true,
+              },
+              app.website_url &&
+                app.website_url !== app.registration_url && {
+                  href: app.website_url,
+                  label: tr("المنصة الرسمية", "Official platform"),
+                },
+              app.android_url && { href: app.android_url, label: "Android" },
+              app.ios_url && { href: app.ios_url, label: "iPhone" },
+              app.source_url && {
+                href: app.source_url,
+                label: tr("المصدر", "Source"),
+              },
+            ].filter(Boolean) as Array<{ href: string; label: string; primary?: boolean }>;
             return (
-              <Card
+              <AppDirectoryCard
                 key={app.id}
-                className="summ-enter min-w-0 p-3.5 sm:p-4"
-                style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
-              >
-                <div className="flex min-w-0 items-start gap-3">
-                  {app.logo_url ? (
-                    // Admin-provided logos can live on arbitrary verified hosts.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={app.logo_url}
-                      alt=""
-                      className="h-11 w-11 shrink-0 rounded-2xl border border-slate-100 object-contain"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-lg font-extrabold text-violet-800"
-                    >
-                      {name.slice(0, 1)}
+                name={name}
+                brief={summary}
+                logoUrl={app.logo_url}
+                saved={savedIds.has(app.id)}
+                saveBusy={busyId === app.id}
+                onToggleSaved={() => void toggleSaved(app)}
+                saveLabel={tr("حفظ", "Save")}
+                removeSavedLabel={tr("إزالة من المحفوظة", "Remove saved")}
+                savingLabel={tr("جاري الحفظ...", "Saving...")}
+                detailsLabel={tr("التفاصيل", "Details")}
+                closeLabel={tr("إغلاق", "Close")}
+                animationDelayMs={Math.min(index, 6) * 45}
+                badges={
+                  <div className="mt-3 flex flex-wrap gap-1.5 text-[13px] font-bold">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
+                      {ministryCategoryLabel(app.category, language)}
                     </span>
-                  )}
-                  <div className="min-w-0">
-                    <h2 className="break-words text-lg font-extrabold leading-6">{name}</h2>
-                    <p className="mt-0.5 break-words text-sm font-bold leading-5 text-violet-700">
+                    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-violet-800">
                       {ministryLabel(app.ministry_code, language)}
-                      {provider ? ` • ${provider}` : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <p className="mt-3 break-words text-[15px] leading-6 text-slate-600">{summary}</p>
-                {description && (
-                  <p className="mt-2 break-words text-[15px] leading-6 text-slate-600">
-                    {description}
-                  </p>
-                )}
-
-                <div className="mt-3 flex flex-wrap gap-1.5 text-[13px] font-bold">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
-                    {ministryCategoryLabel(app.category, language)}
-                  </span>
-                  {app.pricing_model !== "unknown" && (
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">
-                      {pricingLabels[app.pricing_model][language]}
                     </span>
-                  )}
-                  <span className="rounded-full bg-violet-50 px-2.5 py-1 text-violet-800">
-                    {app.verified
-                      ? tr("متحقق منه", "Verified")
-                      : tr("لسه مش متحقق منه", "Not verified yet")}
-                  </span>
-                </div>
-                {priceNote && (
-                  <p className="mt-2 break-words text-sm leading-6 text-slate-600">{priceNote}</p>
-                )}
-                {app.last_verified_at && (
-                  <p className="mt-1.5 text-sm text-slate-500">
-                    {tr("آخر تحقق:", "Last verified:")}{" "}
-                    {new Date(app.last_verified_at).toLocaleDateString(locale)}
-                  </p>
-                )}
-
-                {(steps.length > 0 || requirements.length > 0) && (
-                  <details className="group mt-3 rounded-2xl bg-slate-50 px-3.5 py-2.5">
-                    <summary className="min-h-8 cursor-pointer list-none font-extrabold text-slate-800 marker:hidden">
-                      {tr("خطوات التسجيل والمتطلبات", "Registration steps and requirements")}
-                      <span aria-hidden="true" className="ms-1 inline-block transition group-open:rotate-180">
-                        ⌄
+                    {app.pricing_model !== "unknown" && (
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">
+                        {pricingLabels[app.pricing_model][language]}
                       </span>
-                    </summary>
-                    {steps.length > 0 && (
-                      <div className="mt-2">
-                        <h3 className="text-sm font-black">{tr("إزاي تسجل؟", "How to register")}</h3>
-                        <ol className="mt-1.5 list-decimal space-y-1.5 ps-5 text-[15px] leading-6 text-slate-600">
-                          {steps.map((step, stepIndex) => (
-                            <li key={`${app.id}-step-${stepIndex}`} className="break-words">
-                              {step}
-                            </li>
-                          ))}
-                        </ol>
-                      </div>
                     )}
-                    {requirements.length > 0 && (
-                      <div className="mt-3">
-                        <h3 className="text-sm font-black">{tr("المطلوب", "Requirements")}</h3>
-                        <ul className="mt-1.5 list-disc space-y-1 ps-5 text-[15px] leading-6 text-slate-600">
-                          {requirements.map((requirement) => (
-                            <li key={requirement} className="break-words">
-                              {requirement}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-violet-800">
+                      {app.verified
+                        ? tr("متحقق منه", "Verified")
+                        : tr("لسه مش متحقق منه", "Not verified yet")}
+                    </span>
+                  </div>
+                }
+                detailLines={
+                  <>
+                    {provider && (
+                      <p className="mt-2 break-words text-sm font-bold text-violet-700">
+                        {provider}
+                      </p>
                     )}
-                  </details>
+                    {priceNote && (
+                      <p className="mt-2 break-words text-sm leading-6 text-slate-600">
+                        {priceNote}
+                      </p>
+                    )}
+                    {app.last_verified_at && (
+                      <p className="mt-1.5 text-sm text-slate-500">
+                        {tr("آخر تحقق:", "Last verified:")}{" "}
+                        {new Date(app.last_verified_at).toLocaleDateString(locale)}
+                      </p>
+                    )}
+                  </>
+                }
+                description={description}
+                stepsTitle={tr("خطوات إنشاء الحساب والتسجيل", "Account creation and registration steps")}
+                steps={localizedMinistryList(
+                  language,
+                  app.registration_steps_ar,
+                  app.registration_steps_en,
                 )}
-
-                <div className="mt-3.5 grid grid-cols-2 gap-2 min-[430px]:flex min-[430px]:flex-wrap">
-                  {app.registration_url && (
-                    <a
-                      href={app.registration_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-4 py-2 text-center text-[15px] font-bold text-white transition hover:bg-violet-800"
-                    >
-                      {tr("رابط التسجيل", "Register")}
-                    </a>
-                  )}
-                  {app.website_url && app.website_url !== app.registration_url && (
-                    <a href={app.website_url} target="_blank" rel="noreferrer" className={secondaryButtonClass}>
-                      {tr("الموقع الرسمي", "Official site")}
-                    </a>
-                  )}
-                  {app.android_url && (
-                    <a href={app.android_url} target="_blank" rel="noreferrer" className={secondaryButtonClass}>
-                      Android
-                    </a>
-                  )}
-                  {app.ios_url && (
-                    <a href={app.ios_url} target="_blank" rel="noreferrer" className={secondaryButtonClass}>
-                      iPhone
-                    </a>
-                  )}
-                  {app.source_url && (
-                    <a href={app.source_url} target="_blank" rel="noreferrer" className={secondaryButtonClass}>
-                      {tr("المصدر", "Source")}
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busyId === app.id}
-                    onClick={() => void toggleSaved(app)}
-                    className={secondaryButtonClass}
-                  >
-                    {busyId === app.id
-                      ? tr("جاري الحفظ...", "Saving...")
-                      : saved
-                        ? tr("إزالة من المحفوظة", "Remove saved")
-                        : tr("حفظ", "Save")}
-                  </button>
-                </div>
-              </Card>
+                requirementsTitle={tr("المطلوب", "Requirements")}
+                requirements={localizedMinistryList(
+                  language,
+                  app.requirements_ar,
+                  app.requirements_en,
+                )}
+                links={links}
+              />
             );
           })}
         </div>
