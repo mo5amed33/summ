@@ -24,6 +24,12 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       DISCOVERY_ENABLED: "true"
       DISCOVERY_GEMINI_ENABLED: "false"
+      DISCOVERY_MAX_SOURCES: "20"
+      DISCOVERY_MAX_PAGES: "90"
+      DISCOVERY_MAX_CANDIDATES_PER_SOURCE: "8"
+      DISCOVERY_CONCURRENCY: "4"
+      DISCOVERY_PER_HOST_CONCURRENCY: "2"
+      DISCOVERY_SCHEDULED_DEADLINE_SECONDS: "600"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,4 +41,4 @@ jobs:
         run: pip install -r backend/requirements.txt
       - name: Discover opportunities for admin review
         working-directory: backend
-        run: python -m app.jobs.discover_opportunities --write --no-gemini
+        run: python -m app.jobs.discover_opportunities --scheduled --write --no-gemini
