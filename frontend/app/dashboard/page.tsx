@@ -371,8 +371,9 @@ export default function DashboardPage() {
         />
       </div>
 
-      <section aria-labelledby="closing-soon-title" className="mt-4 rounded-[18px] border-2 border-orange-300 bg-orange-50/70 p-2.5 shadow-sm dark:border-orange-700 dark:bg-orange-950/30">
-        <h2 id="closing-soon-title" className="flex items-center gap-1.5 text-[16px] font-extrabold text-orange-800 dark:text-orange-200">
+      <section aria-labelledby="closing-soon-title" className="mt-4">
+        <h2 id="closing-soon-title" className="flex items-center gap-1.5 text-[16px] font-extrabold text-orange-700 dark:text-orange-300">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-orange-500" />
           {tr("فرص قربت تقفل", "Closing soon")}{" "}
           <span className="text-base font-bold text-slate-600">
             ({closingSoon.length.toLocaleString(locale)})
