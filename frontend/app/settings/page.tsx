@@ -249,6 +249,7 @@ export default function SettingsPage() {
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
+      <h1 className="mb-2 text-[22px] font-extrabold">{tr("الإعدادات", "Settings")}</h1>
       <MessageBanner message={message} tone={messageTone} />
 
       {missingInstitution && (

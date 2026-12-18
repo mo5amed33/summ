@@ -175,7 +175,8 @@ export default function CoursesPage() {
 
   return (
     <section className="py-4 sm:py-6">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-[22px] font-extrabold">{tr("كورساتي", "My courses")}</h1>
         <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
           {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة كورس", "Add a course")}
         </Button>

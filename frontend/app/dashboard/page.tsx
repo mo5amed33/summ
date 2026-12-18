@@ -108,6 +108,8 @@ export default function DashboardPage() {
         // Defense in depth: re-check the exact segment client-side (an
         // admin previewing as a student must not see other segments).
         const exact = ((data ?? []) as Opportunity[]).filter(
+          (opportunity) => opportunity.deadline.slice(0, 10) >= today,
+        ).filter(
           (opportunity) =>
             (opportunity.education_systems.length === 0 ||
               opportunity.education_systems.includes(

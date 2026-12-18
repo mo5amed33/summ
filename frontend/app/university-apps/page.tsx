@@ -28,6 +28,26 @@ const pricingLabels: Record<UniversityApp["pricing_model"], string> = {
   unknown: "السعر غير مؤكد",
 };
 
+
+const categoryLabels: Record<string, [string, string]> = {
+  student_service: ["خدمات الطلاب", "Student services"],
+  learning: ["تعليم وتدريب", "Learning"],
+  productivity: ["إنتاجية وتنظيم", "Productivity"],
+  career: ["مهنة وتوظيف", "Career"],
+  finance: ["مال وتمويل", "Finance"],
+  transport: ["مواصلات", "Transport"],
+  health: ["صحة", "Health"],
+  communication: ["تواصل", "Communication"],
+  research: ["بحث علمي", "Research"],
+  design: ["تصميم", "Design"],
+  programming: ["برمجة", "Programming"],
+  scholarships: ["منح وتبادل", "Scholarships"],
+  entrepreneurship: ["ريادة أعمال", "Entrepreneurship"],
+  language: ["لغات", "Languages"],
+  books: ["كتب ومكتبات", "Books"],
+  other: ["أخرى", "Other"],
+};
+
 export default function UniversityAppsPage() {
   const { profile, loadingProfile, profileError } = useWorkspaceProfile();
   const { language, locale, tr } = useLanguage();
@@ -198,7 +218,7 @@ export default function UniversityAppsPage() {
                       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
                   }`}
                 >
-                  {category === "all" ? tr("الكل", "All") : category}
+                  {category === "all" ? tr("الكل", "All") : tr(...(categoryLabels[category] ?? [category, category]))}
                 </button>
               ))}
             </div>
@@ -257,7 +277,7 @@ export default function UniversityAppsPage() {
                 badges={
                   <div className="mt-3 flex flex-wrap gap-1.5 text-[13px] font-bold">
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
-                      {app.category}
+                      {tr(...(categoryLabels[app.category] ?? [app.category, app.category]))}
                     </span>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">
                       {pricingLabels[app.pricing_model]}

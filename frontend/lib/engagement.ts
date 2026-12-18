@@ -65,6 +65,8 @@ export async function fetchMyOpportunities(
   );
   if (error) throw error;
   return ((data ?? []) as MyOpportunity[]).filter(
+    (opportunity) => opportunity.deadline.slice(0, 10) >= today,
+  ).filter(
     (opportunity) =>
       (opportunity.education_systems.length === 0 ||
         opportunity.education_systems.includes(profile.education_system as string)) &&

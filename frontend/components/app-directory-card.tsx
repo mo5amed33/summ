@@ -100,6 +100,7 @@ function DotsIcon() {
 export function AppDirectoryCard(props: AppDirectoryCardProps) {
   const [open, setOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => setLogoFailed(false), [props.logoUrl]);
   const showLogo = Boolean(props.logoUrl) && !logoFailed;
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -161,6 +162,8 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               onError={() => setLogoFailed(true)}
               className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
               loading="lazy"
+              referrerPolicy="no-referrer"
+              decoding="async"
             />
           ) : (
             <span
@@ -222,6 +225,8 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
                     onError={() => setLogoFailed(true)}
                     className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
                     loading="lazy"
+              referrerPolicy="no-referrer"
+              decoding="async"
                   />
                 ) : (
                   <span

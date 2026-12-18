@@ -509,7 +509,6 @@ def validate_gemini_answer(
             continue
         if len(context_items) == 1 and dates and any(
             d not in {context_items[0].deadline, today}
-            and d not in allowed_dates - {i.deadline for i in visible}
             for d in dates
         ):
             # Real deadline, but attached to the wrong opportunity.

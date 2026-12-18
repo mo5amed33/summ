@@ -68,7 +68,8 @@ export function ClosingCalendar({ profile }: { profile: Profile }) {
   const cells = useMemo(() => {
     const year = monthDate.getFullYear();
     const month = monthDate.getMonth();
-    const firstWeekday = new Date(year, month, 1).getDay();
+    // Egypt's week starts Saturday; offset so day 1 sits under its weekday.
+    const firstWeekday = (new Date(year, month, 1).getDay() + 1) % 7;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const result: Array<string | null> = [
       ...Array.from({ length: firstWeekday }, () => null),
@@ -104,7 +105,7 @@ export function ClosingCalendar({ profile }: { profile: Profile }) {
   }
   const weekdayNames = Array.from({ length: 7 }, (_, index) =>
     new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
-      new Date(2026, 11, 13 + index), // a Sunday
+      new Date(2026, 11, 12 + index), // a Saturday (Egypt week start)
     ),
   );
 
