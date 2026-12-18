@@ -1232,7 +1232,18 @@ export function AdminDiscovery({
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={
+                  busy ||
+                  (confirmAction === "publish" && approvalErrors.length > 0)
+                }
+                title={
+                  confirmAction === "publish" && approvalErrors.length > 0
+                    ? tr(
+                        "النشر مقفول: كمّل الحقول الأساسية الناقصة في قائمة التحقق فوق الأول.",
+                        "Publishing is locked: complete the missing essential fields in the checklist above first.",
+                      )
+                    : undefined
+                }
                 onClick={() => {
                   if (confirmAction === "publish") {
                     void approveCandidate(candidate, "published");
@@ -1521,7 +1532,47 @@ export function AdminDiscovery({
               {discoveryJsonSummary(candidate.evidence, 800)}
             </p>
           )}
+          {snippets.length > 0 && (
+            <div>
+              <p className="font-bold">
+                {tr("دليل الاستخراج الخام من المصدر", "Raw extraction evidence from the source")}
+              </p>
+              <ul className="mt-1 grid gap-1">
+                {snippets.map((snippet, index) => (
+                  <li key={`${snippet}-${index}`} className="whitespace-pre-wrap">
+                    • {evidenceLabel(snippet, language)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {candidate.raw_excerpt && (
+            <p className="whitespace-pre-wrap">
+              {tr("مقتطف خام من المصدر", "Raw source excerpt")}:{" "}
+              {candidate.raw_excerpt}
+            </p>
+          )}
+          {candidate.source_url && (
+            <p>
+              {tr("رابط المصدر الكامل", "Full source URL")}: {candidate.source_url}
+            </p>
+          )}
+          {candidate.application_url && (
+            <p>
+              {tr("رابط التقديم الكامل", "Full application URL")}:{" "}
+              {candidate.application_url}
+            </p>
+          )}
         </TechnicalDetails>
+
+        {(snippets.length > 0 || candidate.raw_excerpt) && (
+          <p className="mt-2 rounded-2xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
+            {tr(
+              "فيه دليل استخراج من المصدر محفوظ للمراجعة؛ النص الخام والروابط الكاملة موجودة مطوية في «تفاصيل تقنية» فوق، وراجع المصدر الرسمي قبل الاعتماد.",
+              "Extraction evidence from the source is saved for review; the raw text and full URLs are folded under Technical details above. Check the official source before approving.",
+            )}
+          </p>
+        )}
 
         {(candidate.warnings ?? []).length > 0 && (
           <ul className="mt-3 grid gap-1.5 rounded-2xl bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
@@ -1546,7 +1597,7 @@ export function AdminDiscovery({
               </a>
             ) : (
               <span className="inline-flex min-h-10 items-center break-all text-red-700">
-                {tr("رابط مصدر غير صالح", "Invalid source URL")}: {candidate.source_url}
+                {tr("رابط مصدر غير صالح — النص الكامل في تفاصيل تقنية", "Invalid source URL — full text in Technical details")}
               </span>
             ))}
           {candidate.application_url &&
@@ -1561,36 +1612,10 @@ export function AdminDiscovery({
               </a>
             ) : (
               <span className="inline-flex min-h-10 items-center break-all text-red-700">
-                {tr("رابط تقديم غير صالح", "Invalid application URL")}: {candidate.application_url}
+                {tr("رابط تقديم غير صالح — النص الكامل في تفاصيل تقنية", "Invalid application URL — full text in Technical details")}
               </span>
             ))}
         </div>
-
-        {snippets.length > 0 && (
-          <div className="mt-2 rounded-2xl bg-slate-50 p-3">
-            <p className="text-sm font-extrabold text-slate-800">
-              {tr("أدلة الاستخراج (نص من المصدر، راجعه قبل الاعتماد)", "Extraction evidence (text from the source; check it before approving)")}
-            </p>
-            <ul className="mt-2 grid gap-1.5 text-sm leading-6 text-slate-600">
-              {snippets.map((snippet, index) => (
-                <li key={`${snippet}-${index}`} className="whitespace-pre-wrap break-words">
-                  • {evidenceLabel(snippet, language)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {candidate.raw_excerpt && (
-          <details className="mt-2 rounded-2xl bg-slate-50 p-3">
-            <summary className="min-h-10 cursor-pointer py-1.5 text-sm font-extrabold text-slate-800">
-              {tr("مقتطف خام من المصدر", "Raw source excerpt")}
-            </summary>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">
-              {candidate.raw_excerpt}
-            </p>
-          </details>
-        )}
 
         <div className="mt-3 flex flex-wrap gap-2">
           <Button onClick={() => openCandidate(candidate)}>

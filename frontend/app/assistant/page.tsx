@@ -103,8 +103,8 @@ export default function AssistantPage() {
         setAnswer(
           data.answer ??
             tr(
-              "الذكاء الاصطناعي غير مفعّل حاليًا، وتعذر تجهيز رد احتياطي. شوف فرصك من صفحة «فرصي».",
-              "AI is not enabled right now, and no fallback reply could be prepared. See your opportunities on the My opportunities page.",
+              "Gemini غير مفعّل حاليًا، وتعذر تجهيز رد احتياطي. شوف فرصك من صفحة «فرصي».",
+              "Gemini is not enabled right now, and no fallback reply could be prepared. See your opportunities on the My opportunities page.",
             ),
         );
       }
@@ -132,8 +132,20 @@ export default function AssistantPage() {
           className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-[15px] font-bold leading-7 text-amber-900"
         >
           {tr(
-            "الذكاء الاصطناعي غير مفعّل حاليًا في SUMM. لما تسأل، هتاخد ردًا احتياطيًا بسيطًا مبنيًا على الفرص الظاهرة لبياناتك — ده مش رد ذكاء اصطناعي، وهنوضّح ده على الرد نفسه.",
-            "AI is not enabled in SUMM right now. When you ask, you will get a simple fallback reply built from the opportunities visible to your profile — it is not an AI reply, and we will label it as such.",
+            "Gemini غير مفعّل حاليًا في SUMM، فمساعد SUMM مش بيستخدم ذكاءً اصطناعيًا دلوقتي. لما تسأل، هتاخد ردًا احتياطيًا بسيطًا مبنيًا على الفرص الظاهرة لبياناتك — ده مش رد Gemini، وهنوضّح ده على الرد نفسه.",
+            "Gemini is not enabled in SUMM right now, so SUMM Assistant is not using AI at the moment. When you ask, you will get a simple fallback reply built from the opportunities visible to your profile — it is not a Gemini reply, and we will label it as such.",
+          )}
+        </p>
+      )}
+
+      {aiState === "on" && (
+        <p
+          role="status"
+          className="mt-3 rounded-2xl border border-violet-200 bg-violet-50 p-3.5 text-[15px] font-bold leading-7 text-violet-950"
+        >
+          {tr(
+            "Gemini مفعّل في SUMM، ومساعد SUMM هيرد من الفرص الظاهرة لبياناتك فقط.",
+            "Gemini is enabled in SUMM, and SUMM Assistant will answer only from the opportunities visible to your profile.",
           )}
         </p>
       )}
@@ -184,14 +196,14 @@ export default function AssistantPage() {
             {answerKind === "fallback" && (
               <p className="mb-1.5 inline-flex rounded-full bg-amber-100 px-3 py-1 text-[13px] font-extrabold text-amber-900">
                 {tr(
-                  "رد احتياطي من غير ذكاء اصطناعي — مبني على فرصك الظاهرة",
-                  "Fallback reply without AI — built from your visible opportunities",
+                  "رد احتياطي من غير Gemini — مبني على فرصك الظاهرة",
+                  "Fallback reply without Gemini — built from your visible opportunities",
                 )}
               </p>
             )}
             {answerKind === "ai" && (
               <p className="mb-1.5 inline-flex rounded-full bg-violet-100 px-3 py-1 text-[13px] font-extrabold text-violet-900">
-                {tr("رد ذكاء اصطناعي مبني على فرصك الظاهرة", "AI reply based on your visible opportunities")}
+                {tr("رد Gemini مبني على فرصك الظاهرة", "Gemini reply based on your visible opportunities")}
               </p>
             )}
             <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{answer}</p>
