@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -246,7 +247,50 @@ def test_gemini_missing_key_and_provider_error_fallback(monkeypatch):
         settings, "prompt", transport=httpx.MockTransport(handler)
     ))
     assert result.answer is None
-    assert result.unavailable_reason == "provider_error"
+    assert result.unavailable_reason == "provider_http_500"
+
+
+@pytest.mark.parametrize(
+    ("status_code", "provider_status"),
+    [(403, "PERMISSION_DENIED"), (404, "NOT_FOUND")],
+)
+def test_gemini_http_error_diagnostics_are_safe(
+    monkeypatch, caplog, status_code, provider_status
+):
+    settings = make_settings(
+        monkeypatch, GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-test"
+    )
+    prompt = "private-prompt-that-must-not-be-logged"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code,
+            json={
+                "error": {
+                    "code": status_code,
+                    "message": f"Provider rejected test-key for this request. {'x' * 300}",
+                    "status": provider_status,
+                    "details": [{"debug": "full-response-detail-must-not-be-logged"}],
+                }
+            },
+        )
+
+    with caplog.at_level(logging.WARNING, logger="app.services.gemini"):
+        result = asyncio.run(
+            generate_grounded_answer(
+                settings, prompt, transport=httpx.MockTransport(handler)
+            )
+        )
+
+    assert result.answer is None
+    assert result.unavailable_reason == f"provider_http_{status_code}"
+    assert f"status={status_code}" in caplog.text
+    assert "model=gemini-test" in caplog.text
+    assert "Provider rejected [redacted]" in caplog.text
+    assert "test-key" not in caplog.text
+    assert prompt not in caplog.text
+    assert "full-response-detail-must-not-be-logged" not in caplog.text
+    assert "x" * 300 not in caplog.text
 
 
 def test_gemini_success_extracts_answer_and_usage(monkeypatch):

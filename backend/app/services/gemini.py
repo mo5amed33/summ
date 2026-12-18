@@ -1,9 +1,20 @@
+import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from app.core.config import Settings
+
+logger = logging.getLogger(__name__)
+
+_MAX_PROVIDER_MESSAGE_CHARS = 200
+_SECRET_PATTERNS = (
+    re.compile(r"AIza[0-9A-Za-z_-]{10,}"),
+    re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)\S+"),
+    re.compile(r"(?i)(bearer\s+)\S+"),
+)
 
 
 @dataclass(frozen=True)
@@ -23,6 +34,42 @@ def _extract_text(data: dict[str, Any]) -> str | None:
         return text or None
     except (KeyError, IndexError, TypeError, AttributeError):
         return None
+
+
+def _sanitize_provider_message(message: object, api_key: str | None) -> str:
+    """Return a short provider message safe for logs.
+
+    Only Google's error message/status is extracted by the caller. This
+    helper additionally removes the configured key and common credential
+    shapes, collapses whitespace, and truncates the result. It never sees
+    request headers or the prompt.
+    """
+    text = " ".join(str(message or "").split())
+    if api_key:
+        text = text.replace(api_key, "[redacted]")
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(
+            lambda match: f"{match.group(1)}[redacted]" if match.lastindex else "[redacted]",
+            text,
+        )
+    if len(text) > _MAX_PROVIDER_MESSAGE_CHARS:
+        text = text[: _MAX_PROVIDER_MESSAGE_CHARS - 1].rstrip() + "…"
+    return text or "no provider message"
+
+
+def _provider_error_message(response: httpx.Response, api_key: str | None) -> str:
+    try:
+        data = response.json()
+    except ValueError:
+        return "no provider message"
+    if not isinstance(data, dict):
+        return "no provider message"
+    error = data.get("error")
+    if isinstance(error, dict):
+        message = error.get("message") or error.get("status")
+    else:
+        message = error
+    return _sanitize_provider_message(message, api_key)
 
 
 async def generate_grounded_answer(
@@ -63,8 +110,25 @@ async def generate_grounded_answer(
             )
             response.raise_for_status()
             data = response.json()
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        logger.warning(
+            "Gemini provider HTTP error: status=%s model=%s message=%s",
+            status_code,
+            model,
+            _provider_error_message(exc.response, settings.gemini_api_key),
+        )
+        return GeminiResult(
+            answer=None,
+            model=model,
+            unavailable_reason=f"provider_http_{status_code}",
+        )
     except httpx.TimeoutException:
+        logger.warning("Gemini provider timeout: model=%s", model)
         return GeminiResult(answer=None, model=model, unavailable_reason="timeout")
+    except httpx.NetworkError:
+        logger.warning("Gemini provider network error: model=%s", model)
+        return GeminiResult(answer=None, model=model, unavailable_reason="network_error")
     except (httpx.HTTPError, ValueError):
         return GeminiResult(answer=None, model=model, unavailable_reason="provider_error")
 
