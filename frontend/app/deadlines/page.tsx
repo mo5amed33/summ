@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   ChoiceCards,
+  ConfirmDeleteModal,
   MessageBanner,
   StateCard,
   WorkspaceHeader,
@@ -72,6 +73,8 @@ function DeadlinesContent() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [pendingDelete, setPendingDelete] = useState<CourseTask | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
@@ -217,14 +220,17 @@ function DeadlinesContent() {
     await load();
   }
 
-  async function remove(task: CourseTask) {
-    if (!profile || !supabase) return;
-    if (!window.confirm(`حذف مهمة «${task.title}»؟`)) return;
+  async function remove() {
+    const task = pendingDelete;
+    if (!profile || !supabase || !task || deleting) return;
+    setDeleting(true);
     const { error } = await supabase
       .from("course_tasks")
       .delete()
       .eq("id", task.id)
       .eq("user_id", profile.id);
+    setDeleting(false);
+    setPendingDelete(null);
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر حذف المهمة."));
       setMessageTone("error");
@@ -490,7 +496,7 @@ function DeadlinesContent() {
                   <button type="button" className={secondaryButtonClass} onClick={() => edit(task)}>
                     {tr("تعديل", "Edit")}
                   </button>
-                  <button type="button" className={dangerButtonClass} onClick={() => void remove(task)}>
+                  <button type="button" className={dangerButtonClass} onClick={() => setPendingDelete(task)}>
                     {tr("حذف", "Delete")}
                   </button>
                 </div>
@@ -499,6 +505,23 @@ function DeadlinesContent() {
           })}
         </div>
       )}
+      <ConfirmDeleteModal
+        open={pendingDelete !== null}
+        title={tr("حذف المهمة؟", "Delete this task?")}
+        description={
+          pendingDelete
+            ? tr(
+                `هيتم حذف مهمة «${pendingDelete.title}» نهائيًا.`,
+                `“${pendingDelete.title}” will be permanently deleted.`,
+              )
+            : ""
+        }
+        cancelLabel={tr("إلغاء", "Cancel")}
+        confirmLabel={deleting ? tr("جاري الحذف...", "Deleting...") : tr("حذف", "Delete")}
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void remove()}
+      />
     </section>
   );
 }

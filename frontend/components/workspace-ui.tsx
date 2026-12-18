@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Card } from "@/components/ui/card";
 import { SummMark } from "@/components/summ-logo";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -164,5 +165,99 @@ export function ChoiceCards<T extends string>({
         })}
       </div>
     </fieldset>
+  );
+}
+
+export function ConfirmDeleteModal({
+  open,
+  title,
+  description,
+  cancelLabel,
+  confirmLabel,
+  busy = false,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  cancelLabel: string;
+  confirmLabel: string;
+  busy?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    cancelRef.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onCancel();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [busy, onCancel, open]);
+
+  if (!open) return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6">
+      <button
+        type="button"
+        aria-label={cancelLabel}
+        disabled={busy}
+        onClick={onCancel}
+        className="absolute inset-0 bg-[#0b1730]/60 backdrop-blur-[2px]"
+      />
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="summ-enter relative w-full max-w-md rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--ink)] shadow-2xl"
+      >
+        <div aria-hidden="true" className="mb-4 flex items-center gap-2">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--brand-soft)]">
+            <SummMark className="h-8 w-8" />
+          </span>
+          <span className="h-2 w-10 rounded-full bg-violet-600" />
+          <span className="h-2 w-5 rounded-full bg-teal-500" />
+        </div>
+        <h2 id={titleId} className="break-words text-xl font-extrabold leading-7">
+          {title}
+        </h2>
+        <p id={descriptionId} className="mt-2 break-words text-[15px] leading-7 text-[var(--muted)]">
+          {description}
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <button
+            ref={cancelRef}
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="inline-flex min-h-12 items-center justify-center rounded-full border border-violet-700 px-4 py-2.5 font-extrabold text-violet-800 transition hover:bg-violet-50 focus:outline-none focus:ring-4 focus:ring-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="inline-flex min-h-12 items-center justify-center rounded-full bg-red-700 px-4 py-2.5 font-extrabold text-white transition hover:bg-red-800 focus:outline-none focus:ring-4 focus:ring-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

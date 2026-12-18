@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  ConfirmDeleteModal,
   MessageBanner,
   StateCard,
   WorkspaceHeader,
@@ -44,6 +45,8 @@ export default function NotesPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
@@ -144,14 +147,17 @@ export default function NotesPage() {
     await load();
   }
 
-  async function remove(note: Note) {
-    if (!profile || !supabase) return;
-    if (!window.confirm(`حذف ملاحظة «${note.title}»؟`)) return;
+  async function remove() {
+    const note = pendingDelete;
+    if (!profile || !supabase || !note || deleting) return;
+    setDeleting(true);
     const { error } = await supabase
       .from("notes")
       .delete()
       .eq("id", note.id)
       .eq("user_id", profile.id);
+    setDeleting(false);
+    setPendingDelete(null);
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر حذف الملاحظة."));
       setMessageTone("error");
@@ -289,14 +295,31 @@ export default function NotesPage() {
                 <button type="button" className={`${secondaryButtonClass} px-2 text-sm`} onClick={() => edit(note)}>
                   تعديل
                 </button>
-                <button type="button" className={`${dangerButtonClass} px-2 text-sm`} onClick={() => void remove(note)}>
-                  حذف
+                <button type="button" className={`${dangerButtonClass} px-2 text-sm`} onClick={() => setPendingDelete(note)}>
+                  {tr("حذف", "Delete")}
                 </button>
               </div>
             </Card>
           ))}
         </div>
       )}
+      <ConfirmDeleteModal
+        open={pendingDelete !== null}
+        title={tr("حذف الملاحظة؟", "Delete this note?")}
+        description={
+          pendingDelete
+            ? tr(
+                `هيتم حذف ملاحظة «${pendingDelete.title}» نهائيًا.`,
+                `“${pendingDelete.title}” will be permanently deleted.`,
+              )
+            : ""
+        }
+        cancelLabel={tr("إلغاء", "Cancel")}
+        confirmLabel={deleting ? tr("جاري الحذف...", "Deleting...") : tr("حذف", "Delete")}
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void remove()}
+      />
     </section>
   );
 }

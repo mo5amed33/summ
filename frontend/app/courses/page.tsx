@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   ChoiceCards,
+  ConfirmDeleteModal,
   MessageBanner,
   StateCard,
   WorkspaceHeader,
@@ -56,6 +57,8 @@ export default function CoursesPage() {
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [pendingDelete, setPendingDelete] = useState<Course | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
@@ -139,14 +142,17 @@ export default function CoursesPage() {
     await load();
   }
 
-  async function remove(course: Course) {
-    if (!profile || !supabase) return;
-    if (!window.confirm(`حذف كورس «${course.title}» ومهامه وملاحظاته المرتبطة؟`)) return;
+  async function remove() {
+    const course = pendingDelete;
+    if (!profile || !supabase || !course || deleting) return;
+    setDeleting(true);
     const { error } = await supabase
       .from("courses")
       .delete()
       .eq("id", course.id)
       .eq("user_id", profile.id);
+    setDeleting(false);
+    setPendingDelete(null);
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر حذف الكورس."));
       setMessageTone("error");
@@ -298,7 +304,7 @@ export default function CoursesPage() {
                 <button type="button" className={secondaryButtonClass} onClick={() => edit(course)}>
                   {tr("تعديل", "Edit")}
                 </button>
-                <button type="button" className={dangerButtonClass} onClick={() => void remove(course)}>
+                <button type="button" className={dangerButtonClass} onClick={() => setPendingDelete(course)}>
                   {tr("حذف", "Delete")}
                 </button>
               </div>
@@ -306,6 +312,23 @@ export default function CoursesPage() {
           ))}
         </div>
       )}
+      <ConfirmDeleteModal
+        open={pendingDelete !== null}
+        title={tr("حذف الكورس؟", "Delete this course?")}
+        description={
+          pendingDelete
+            ? tr(
+                `هيتم حذف كورس «${pendingDelete.title}» ومهامه وملاحظاته المرتبطة نهائيًا.`,
+                `“${pendingDelete.title}” and its linked tasks and notes will be permanently deleted.`,
+              )
+            : ""
+        }
+        cancelLabel={tr("إلغاء", "Cancel")}
+        confirmLabel={deleting ? tr("جاري الحذف...", "Deleting...") : tr("حذف", "Delete")}
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void remove()}
+      />
     </section>
   );
 }
