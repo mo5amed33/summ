@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export default function LoginPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setMessage("");
+    setNeedsConfirmation(false);
     if (!supabase) {
       setMessage("Supabase Auth غير مضبوط بعد. أضف متغيرات البيئة العامة لتفعيل الدخول الحقيقي.");
       return;
@@ -50,6 +52,12 @@ export default function LoginPage() {
     });
     if (error || !data.user) {
       setLoading(false);
+      if (
+        error?.code === "email_not_confirmed" ||
+        (error?.message ?? "").toLowerCase().includes("email not confirmed")
+      ) {
+        setNeedsConfirmation(true);
+      }
       setMessage(friendlyAuthError(error?.message ?? "تعذر تسجيل الدخول."));
       return;
     }
@@ -99,10 +107,34 @@ export default function LoginPage() {
           </Button>
         </form>
         <p className="mt-4">
-          <Link href="/forgot-password" className="font-bold text-violet-800">
+          <Link href="/forgot-password" className="inline-flex min-h-11 items-center font-bold text-violet-800">
             نسيت كلمة المرور؟
           </Link>
         </p>
+        <p>
+          <Link
+            href={
+              email.trim()
+                ? `/confirm-email?email=${encodeURIComponent(email.trim())}`
+                : "/confirm-email"
+            }
+            className="inline-flex min-h-11 items-center font-bold text-violet-800"
+          >
+            لسه ما أكدتش بريدك؟ إعادة إرسال كود التأكيد
+          </Link>
+        </p>
+        {needsConfirmation && (
+          <p role="alert" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 leading-7 text-amber-950">
+            حسابك موجود لكن بريدك لسه مش مؤكد، وعشان كده الدخول واقف.{" "}
+            <Link
+              href={`/confirm-email?email=${encodeURIComponent(email.trim())}`}
+              className="inline-flex min-h-11 items-center font-extrabold text-violet-800 underline"
+            >
+              أكّد بريدك من هنا
+            </Link>{" "}
+            وهنبعتلك كود جديد لو الكود القديم ضاع.
+          </p>
+        )}
         {message && (
           <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
         )}

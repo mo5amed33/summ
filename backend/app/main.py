@@ -46,6 +46,7 @@ from app.services.assistant import (
     deterministic_intent_answer,
     isolated_opportunities,
     referenced_payload,
+    validate_gemini_answer,
 )
 from app.services.gemini import generate_grounded_answer
 from app.services.repository import Repository, RepositoryError, get_repository
@@ -529,15 +530,36 @@ Student message: {payload.message}
 """.strip()
         gemini = await generate_grounded_answer(current_settings, prompt)
         answer = clean_answer(gemini.answer) if gemini.answer else None
-        provider = "gemini" if answer else "deterministic-fallback"
         referenced = []
+        if answer:
+            # Model output is untrusted: strip/reject invented titles,
+            # deadlines, and links against the exact list in the prompt
+            # (isolated[:10]) before anything reaches the student.
+            validated = validate_gemini_answer(
+                answer,
+                isolated[:10],
+                today=today,
+                extra_allowed_dates=[
+                    c.get("ends_on") for c in (courses or [])
+                ],
+            )
+            if validated is None:
+                answer = None
+                gemini_reason_override = "answer_validation_failed"
+            else:
+                answer = validated["answer"]
+                referenced = validated["referenced"]
+                gemini_reason_override = None
+        else:
+            gemini_reason_override = None
+        provider = "gemini" if answer else "deterministic-fallback"
         gemini_model = gemini.model if provider == "gemini" else None
         gemini_tokens = {
             "prompt_tokens": gemini.prompt_tokens,
             "output_tokens": gemini.output_tokens,
             "total_tokens": gemini.total_tokens,
         }
-        gemini_reason = gemini.unavailable_reason
+        gemini_reason = gemini_reason_override or gemini.unavailable_reason
         if answer:
             status_fields = ai_status_fields(
                 configured=bool(current_settings.gemini_api_key),
@@ -552,7 +574,7 @@ Student message: {payload.message}
                 message=payload.message,
                 language=payload.language,
                 configured=bool(current_settings.gemini_api_key),
-                unavailable_reason=gemini.unavailable_reason,
+                unavailable_reason=gemini_reason,
             )
             answer = fallback["answer"]
             referenced = fallback["referenced"]

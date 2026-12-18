@@ -60,8 +60,9 @@ export function AdminNewsletterPreview() {
         معاينة النشرة الأسبوعية
       </h2>
       <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-        المعاينة بس: مفيش إرسال حقيقي لحد ما إعدادات البريد (SMTP) تكتمل
-        ويتفعّل الإرسال صراحة. اشتراكات الطلاب بتتسجل من الإعدادات.
+        معاينة بس — النشرة مش مفعّلة: مفيش إرسال حقيقي لحد ما إعدادات
+        البريد (SMTP) تكتمل ويتفعّل الإرسال صراحة. اختيارات الطلاب
+        بتتسجل من الإعدادات بس، ومفيش بريد بيوصلهم دلوقتي.
       </p>
       {message && (
         <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -83,7 +84,7 @@ export function AdminNewsletterPreview() {
                 className="rounded-3xl border border-slate-200 p-4"
               >
                 <h3 className="font-extrabold">
-                  نشرة {stage.label}{" "}
+                  معاينة نشرة {stage.label}{" "}
                   <span className="text-sm font-bold text-slate-500">
                     ({items.length})
                   </span>

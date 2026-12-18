@@ -10,6 +10,7 @@ import {
   useWorkspaceProfile,
 } from "@/components/workspace-ui";
 import {
+  eligibilitySearchTerms,
   fetchMyOpportunities,
   matchesSearch,
   type MyOpportunity,
@@ -53,7 +54,7 @@ const emptyData: SearchData = {
 
 /**
  * «بحث موحّد»: one search across exact-segment opportunities, ministry
- * apps, university apps (university students only), and the student's
+ * apps, helpful apps (every stage, exact-filtered), and the student's
  * own courses/tasks/notes. Every source is filtered by the same
  * isolation rules as its own page; results are grouped.
  */
@@ -78,12 +79,21 @@ export default function SearchPage() {
               .select(ministryAppColumns)
               .eq("status", "published")
               .eq("stage", profile!.stage as string),
-            profile!.stage === "university"
-              ? supabase!
-                  .from("university_apps")
-                  .select(universityAppColumns)
-                  .eq("status", "published")
-              : Promise.resolve({ data: [], error: null }),
+            // Helpful apps are stage-scoped rows for every stage; the
+            // exact client filter below keeps only this student's segment.
+            supabase!
+              .from("university_apps")
+              .select(`${universityAppColumns},stage,grades,tracks`)
+              .eq("status", "published")
+              .then(async (result) =>
+                result.error
+                  ? // Pre-migration database: university rows only.
+                    supabase!
+                      .from("university_apps")
+                      .select(universityAppColumns)
+                      .eq("status", "published")
+                  : result,
+              ),
             supabase!.from("courses").select(courseColumns).eq("user_id", profile!.id),
             supabase!.from("course_tasks").select(taskColumns).eq("user_id", profile!.id),
             supabase!.from("notes").select(noteColumns).eq("user_id", profile!.id),
@@ -136,10 +146,28 @@ export default function SearchPage() {
           item.summary_en,
           item.provider_ar,
           item.provider_en,
+          ...eligibilitySearchTerms({
+            stage: item.stage,
+            grades: item.grades,
+            educationSystems: item.education_systems,
+            tracks: item.tracks,
+          }),
         ]),
       ),
       universityApps: data.universityApps.filter((item) =>
-        matchesSearch(needle, [item.name, item.summary, item.provider]),
+        matchesSearch(needle, [
+          item.name,
+          item.summary,
+          item.provider,
+          item.category,
+          ...eligibilitySearchTerms({
+            stage: item.stage ?? "university",
+            grades: [...(item.grades ?? []), ...(item.university_years ?? [])],
+            educationSystems: item.education_systems,
+            tracks: item.tracks,
+            faculties: item.faculties,
+          }),
+        ]),
       ),
       courses: data.courses.filter((item) =>
         matchesSearch(needle, [item.title, item.provider, item.goal]),
@@ -297,16 +325,15 @@ export default function SearchPage() {
               href: "/ministry-apps",
             })),
           )}
-          {profile?.stage === "university" &&
-            group(
-              tr("تطبيقات هتساعدك", "Apps that can help you"),
-              results.universityApps.map((item) => ({
-                id: item.id,
-                title: item.name,
-                hint: item.summary,
-                href: "/university-apps",
-              })),
-            )}
+          {group(
+            tr("تطبيقات هتساعدك", "Apps that can help you"),
+            results.universityApps.map((item) => ({
+              id: item.id,
+              title: item.name,
+              hint: item.summary,
+              href: "/university-apps",
+            })),
+          )}
           {group(
             tr("كورساتي", "My courses"),
             results.courses.map((item) => ({

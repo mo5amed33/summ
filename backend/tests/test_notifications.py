@@ -167,3 +167,10 @@ def test_processor_requires_opt_in():
     assert result.eligible == 0
     assert result.sent == 0
     assert result.skipped == 1
+
+
+def test_fallback_message_uses_summ_assistant_identity():
+    now = datetime(2026, 12, 19, 18, 0, tzinfo=timezone.utc)
+    message = fallback_message(candidate(), now)
+    assert message.startswith("تذكير من مساعد SUMM")
+    assert "بوصلة" not in message

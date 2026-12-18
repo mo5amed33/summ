@@ -38,6 +38,8 @@ class Profile(BaseModel):
     city: str | None = None
     birth_year: int | None = None
     goal: str | None = None
+    avatar_url: str | None = None
+    bio: str | None = None
     interests: list[str] = Field(default_factory=list)
     whatsapp_number: str | None = None
     whatsapp_opt_in: bool = False
@@ -90,6 +92,8 @@ class ProfilePatch(BaseModel):
     governorate: str | None = None
     city: str | None = None
     goal: str | None = None
+    avatar_url: str | None = Field(default=None, max_length=1000)
+    bio: str | None = Field(default=None, max_length=500)
     interests: list[str] | None = None
     whatsapp_number: str | None = None
     whatsapp_opt_in: bool | None = None

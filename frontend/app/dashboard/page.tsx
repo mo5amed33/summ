@@ -28,6 +28,7 @@ type Opportunity = {
   last_verified_at: string | null;
   education_systems: string[];
   tracks: string[];
+  governorates: string[];
 };
 
 const CLOSING_WINDOW_DAYS = 14;
@@ -85,7 +86,7 @@ export default function DashboardPage() {
         let queryBuilder = supabase
           .from("opportunities")
           .select(
-            "id,title,provider,description,category,deadline,application_url,source_url,verified,last_verified_at,education_systems,tracks",
+            "id,title,provider,description,category,deadline,application_url,source_url,verified,last_verified_at,education_systems,tracks,governorates",
           )
           .eq("status", "published")
           .eq("stage", loadedProfile.stage as string)
@@ -114,7 +115,12 @@ export default function DashboardPage() {
               )) &&
             (opportunity.tracks.length === 0 ||
               (loadedProfile.track !== null &&
-                opportunity.tracks.includes(loadedProfile.track))),
+                opportunity.tracks.includes(loadedProfile.track))) &&
+            // Empty governorates = all governorates; restricted ones only
+            // match the student's own governorate (never when unset).
+            ((opportunity.governorates ?? []).length === 0 ||
+              (loadedProfile.governorate !== null &&
+                opportunity.governorates.includes(loadedProfile.governorate))),
         );
         if (active) setOpportunities(exact);
       } catch {
@@ -280,7 +286,31 @@ export default function DashboardPage() {
         )}
       </h1>
 
-      
+      {profile &&
+        profile.institution_name !== undefined &&
+        !profile.institution_name?.trim() && (
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950"
+          >
+            <p className="min-w-0 flex-1 text-[14px] font-bold leading-6">
+              {tr(
+                profile.stage === "university"
+                  ? "لسه ناقص اسم جامعتك في ملفك، وهو إلزامي. كمّله من الإعدادات عشان ملفك يبقى كامل."
+                  : "لسه ناقص اسم مدرستك في ملفك، وهو إلزامي. كمّله من الإعدادات عشان ملفك يبقى كامل.",
+                profile.stage === "university"
+                  ? "Your university name is missing from your profile and it is required. Add it in Settings to complete your profile."
+                  : "Your school name is missing from your profile and it is required. Add it in Settings to complete your profile.",
+              )}
+            </p>
+            <Link
+              href="/settings?section=personal#personal"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-amber-600 px-4 py-2 text-[14px] font-extrabold text-white"
+            >
+              {tr("كمّل بياناتك", "Complete your details")}
+            </Link>
+          </div>
+        )}
 
       {profile && (
         <>

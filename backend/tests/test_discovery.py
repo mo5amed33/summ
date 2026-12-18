@@ -26,6 +26,7 @@ from app.services.discovery import (
     MemoryDiscoveryStore,
     RawItem,
     build_candidate,
+    candidate_admin_edited,
     candidate_rank,
     classify,
     classify_source_error,
@@ -34,6 +35,7 @@ from app.services.discovery import (
     dedupe_raw_items,
     extract_deadline,
     find_duplicate,
+    find_tombstone,
     host_allowed,
     is_closed_event_announcement,
     is_generic_title,
@@ -436,6 +438,75 @@ def test_upsert_created_then_updated_and_duplicate_status():
     )
     assert action == "duplicate"
     assert store.get_candidate_by_fingerprint("fp-2")["status"] == "duplicate"
+
+
+def test_deleted_candidate_tombstone_blocks_rediscovery():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    now = datetime.now(timezone.utc)
+    draft = _draft()
+    assert upsert_candidate(store, draft, run_id=None, now=now) == "created"
+    # Admin rejects by deleting the row; the tombstone must stop the
+    # next run from reviving the same announcement as new.
+    store.delete_candidate_by_fingerprint("fp-1")
+    assert store.candidates == {}
+    assert upsert_candidate(store, draft, run_id=None, now=now) == "preserved"
+    assert store.candidates == {}
+    # Even with a changed title/fingerprint, the same source URL matches.
+    changed = _draft(
+        fingerprint="fp-changed", title="Free training for graduates 2027",
+    )
+    assert find_tombstone(changed, store.list_tombstones_for_dedupe())["match"] == "url"
+    assert upsert_candidate(store, changed, run_id=None, now=now) == "preserved"
+    assert store.candidates == {}
+
+
+def test_duplicate_of_rejected_candidate_is_not_revived():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    now = datetime.now(timezone.utc)
+    action = upsert_candidate(
+        store, _draft(), run_id=None, now=now,
+        duplicate_of={"kind": "candidate", "id": "cand-1",
+                      "status": "rejected", "match": "url"},
+    )
+    assert action == "preserved"
+    assert store.candidates == {}
+
+
+def test_admin_edits_survive_rediscovery_and_empty_fields_fill():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    now = datetime.now(timezone.utc)
+    draft = _draft(deadline=date(2027, 1, 1))
+    row = draft.to_row(run_id=None, now=now)
+    # Admin corrected the title, cleared the deadline for checking,
+    # and left a review note.
+    row.update({
+        "status": "needs_review",
+        "title": "Admin corrected training title",
+        "deadline": None,
+        "warnings": ["missing_deadline"],
+        "review_notes": "checked with provider",
+        "reviewed_by": "admin-1",
+    })
+    store.insert_candidate(row)
+    assert candidate_admin_edited(store.get_candidate_by_fingerprint("fp-1"))
+    action = upsert_candidate(store, draft, run_id=None, now=now)
+    assert action == "preserved"
+    stored = store.get_candidate_by_fingerprint("fp-1")
+    assert stored["title"] == "Admin corrected training title"
+    assert stored["review_notes"] == "checked with provider"
+    assert stored["status"] == "needs_review"
+    # The field the admin left empty is filled from rediscovery, and
+    # its missing_* warning is cleared.
+    assert stored["deadline"] == "2027-01-01"
+    assert "missing_deadline" not in stored["warnings"]
+
+
+def test_admin_edited_detected_from_updated_after_last_seen():
+    base = {"evidence": {}, "last_seen_at": "2026-12-19T00:00:00+00:00"}
+    assert not candidate_admin_edited(
+        {**base, "updated_at": "2026-12-19T00:00:01+00:00"})
+    assert candidate_admin_edited(
+        {**base, "updated_at": "2026-12-19T01:00:00+00:00"})
 
 
 # -------------------------------------------------------------------- runs

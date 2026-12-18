@@ -194,6 +194,7 @@ export function AdminOpportunityForm({
   onCancel: () => void;
 }) {
   const [form, setForm] = useState<FormState>(() => initialState(opportunity));
+  const [freeConfirmed, setFreeConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -257,6 +258,9 @@ export function AdminOpportunityForm({
       const today = new Date().toISOString().slice(0, 10);
       if (form.deadline < today) {
         return "مش ممكن تنشر فرصة موعدها النهائي عدى. حدّث الموعد أو احفظها مسودة/مغلقة.";
+      }
+      if (!freeConfirmed) {
+        return "قبل النشر لازم تأكد إن الفرصة مجانية بالكامل للطالب من مربع التأكيد تحت.";
       }
     }
     return "";
@@ -521,7 +525,10 @@ export function AdminOpportunityForm({
                 key={option.value}
                 type="button"
                 aria-pressed={selected}
-                onClick={() => patch({ status: option.value })}
+                onClick={() => {
+                  patch({ status: option.value });
+                  if (option.value !== "published") setFreeConfirmed(false);
+                }}
                 className={`rounded-2xl border p-4 text-right transition ${
                   selected
                     ? "border-violet-700 bg-violet-700 text-white shadow-sm"
@@ -574,6 +581,22 @@ export function AdminOpportunityForm({
         )}
       </div>
 
+      {form.status === "published" && (
+        <label className="mt-6 flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 font-bold leading-7 text-emerald-950">
+          <input
+            type="checkbox"
+            className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"
+            checked={freeConfirmed}
+            onChange={(event) => setFreeConfirmed(event.target.checked)}
+          />
+          <span>
+            أؤكد إني راجعت المصدر الرسمي وإن الفرصة دي مجانية بالكامل
+            للطالب: مفيش رسوم تقديم ولا اشتراك ولا دفع مطلوب عشان يستفيد
+            منها. (SUMM بينشر فرص مجانية بس، والتأكيد ده شرط قبل النشر.)
+          </span>
+        </label>
+      )}
+
       {message && (
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
           {message}
@@ -581,7 +604,15 @@ export function AdminOpportunityForm({
       )}
 
       <div className="mt-6 flex flex-wrap gap-3">
-        <Button type="submit" disabled={saving}>
+        <Button
+          type="submit"
+          disabled={saving || (form.status === "published" && !freeConfirmed)}
+          title={
+            form.status === "published" && !freeConfirmed
+              ? "النشر مقفول لحد ما تأكد إن الفرصة مجانية بالكامل"
+              : undefined
+          }
+        >
           {saving ? "جاري الحفظ..." : opportunity ? "حفظ التعديلات" : "حفظ الفرصة"}
         </Button>
         <button

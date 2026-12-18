@@ -1,7 +1,7 @@
 export type PastelIconName =
   | "user" | "bell" | "mail" | "award" | "target" | "search" | "building"
   | "apps" | "layout" | "book" | "calendar" | "clock" | "settings"
-  | "home" | "sparkles" | "note" | "heart" | "shield";
+  | "home" | "sparkles" | "note" | "heart" | "shield" | "phone" | "link";
 
 const paths: Record<PastelIconName, React.ReactNode> = {
   user: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5" /></>,
@@ -21,6 +21,8 @@ const paths: Record<PastelIconName, React.ReactNode> = {
   sparkles: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="M19 16v4m-2-2h4" /></>,
   note: <><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></>,
   heart: <path d="M12 20s-7-4.3-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.7-9 9-9 9Z" />,
+  phone: <path d="M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />,
+  link: <><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7L12.5 19" /></>,
   shield: <><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></>,
 };
 

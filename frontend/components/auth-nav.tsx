@@ -11,7 +11,7 @@ import { SummLogo, SummMark } from "@/components/summ-logo";
 import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
 
 const navIcons: Record<string, {name: PastelIconName; tone: PastelTone}> = {
-  dashboard:{name:"target",tone:"violet"}, assistant:{name:"sparkles",tone:"violet"}, search:{name:"search",tone:"sky"}, calendar:{name:"calendar",tone:"amber"}, notes:{name:"note",tone:"sky"}, deadlines:{name:"clock",tone:"rose"}, courses:{name:"book",tone:"emerald"}, "university-apps":{name:"apps",tone:"teal"}, "ministry-apps":{name:"building",tone:"sky"}, stories:{name:"heart",tone:"rose"}, settings:{name:"settings",tone:"violet"}, "stage-change":{name:"shield",tone:"amber"}, admin:{name:"layout",tone:"violet"},
+  profile:{name:"user",tone:"violet"}, dashboard:{name:"target",tone:"violet"}, assistant:{name:"sparkles",tone:"violet"}, search:{name:"search",tone:"sky"}, calendar:{name:"calendar",tone:"amber"}, notes:{name:"note",tone:"sky"}, deadlines:{name:"clock",tone:"rose"}, courses:{name:"book",tone:"emerald"}, "university-apps":{name:"apps",tone:"teal"}, "ministry-apps":{name:"building",tone:"sky"}, stories:{name:"heart",tone:"rose"}, settings:{name:"settings",tone:"violet"}, "stage-change":{name:"shield",tone:"amber"}, admin:{name:"layout",tone:"violet"},
 };
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
@@ -153,16 +153,14 @@ export function AuthNav() {
   );
 
   // Drawer: full catalog in catalog order, filtered for this user. For a
-  // guest this yields only the guest-visible entry points. For an admin,
-  // the Admin link is promoted to the top of the drawer (it is last in
-  // the catalog, which buried it below every student section).
+  // guest this yields only the guest-visible entry points. Profile is
+  // always the FIRST drawer item; for an admin, Admin follows it (it is
+  // last in the catalog, which buried it below every student section).
   const drawerItems = useMemo(() => {
     const items = filterNavigationItems(context);
-    if (!context.isAdmin) return items;
-    return [
-      ...items.filter((item) => item.id === "admin"),
-      ...items.filter((item) => item.id !== "admin"),
-    ];
+    const rank = (item: NavigationItem) =>
+      item.id === "profile" ? 0 : item.id === "admin" ? 1 : 2;
+    return [...items].sort((a, b) => rank(a) - rank(b));
   }, [context]);
   // Desktop header: the saved order (max 5), still filtered for this user.
   const headerItems = useMemo(
@@ -395,7 +393,7 @@ export function AuthNav() {
             aria-label={tr("التنقل السفلي", "Bottom navigation")}
         className="summ-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden [padding-bottom:env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-4 px-1">
+        <div className="mx-auto grid max-w-xl grid-cols-5 px-1">
           {bottomItems.map((item) => (
             <Link
               key={item.id}

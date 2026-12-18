@@ -25,7 +25,36 @@ export type Profile = {
   institution_name?: string | null;
   skills?: string[];
   avatar_style?: string | null;
+  /** Photo URL (Supabase Storage `avatars` bucket) or compressed data URL. */
+  avatar_url?: string | null;
+  bio?: string | null;
+  /** Up to three public links (LinkedIn/GitHub/portfolio...). */
+  links?: string[];
 };
+
+/**
+ * The student's photo, if any. `avatar_url` is the real column; before its
+ * SQL runs, the profile page falls back to storing the photo URL/data URL
+ * in `avatar_style` (otherwise a plain initials-color name), so both are
+ * checked here and every surface renders the same photo.
+ */
+export function profileAvatarUrl(
+  profile: Pick<Profile, "avatar_url" | "avatar_style"> | null | undefined,
+): string | null {
+  if (profile?.avatar_url) return profile.avatar_url;
+  const style = profile?.avatar_style ?? "";
+  return style.startsWith("data:image/") || /^https?:\/\//.test(style) ? style : null;
+}
+
+/** Initials-color name, or null when `avatar_style` holds a photo instead. */
+export function profileAvatarColor(
+  profile: Pick<Profile, "avatar_style"> | null | undefined,
+): string | null {
+  const style = profile?.avatar_style ?? "";
+  return style && !style.startsWith("data:") && !/^https?:\/\//.test(style)
+    ? style
+    : null;
+}
 
 /** Goals are stored as up to three canonical codes in the existing text column. */
 export function parseProfileGoals(goal: string | null | undefined): string[] {
@@ -71,24 +100,24 @@ export async function getCurrentUser(): Promise<User | null> {
 }
 
 export const profileExtendedColumns = `${profileColumns},institution_name,skills,avatar_style`;
+/** Newest tier: photo/bio/links. Needs its SQL (avatar_url, bio, links). */
+export const profileFullColumns = `${profileExtendedColumns},avatar_url,bio,links`;
 
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   if (!supabase) return null;
-  // Extended columns arrive via SUMM-profile-personal.sql; until Mohamed
-  // runs it, fall back to the base columns instead of breaking the app.
-  const extended = await supabase
-    .from("profiles")
-    .select(profileExtendedColumns)
-    .eq("id", userId)
-    .maybeSingle();
-  if (!extended.error) return (extended.data as Profile | null) ?? null;
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(profileColumns)
-    .eq("id", userId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as Profile | null) ?? null;
+  // Columns arrive in tiers via SQL files Mohamed runs by hand. Try the
+  // fullest set first and degrade tier by tier, so a not-yet-run migration
+  // never breaks the app or hides fields from an earlier tier.
+  for (const columns of [profileFullColumns, profileExtendedColumns, profileColumns]) {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select(columns)
+      .eq("id", userId)
+      .maybeSingle();
+    if (!error) return (data as Profile | null) ?? null;
+    if (columns === profileColumns) throw error;
+  }
+  return null;
 }
 
 /** Profile completeness % from real filled fields only. */
@@ -103,8 +132,9 @@ export function profileCompleteness(profile: Profile | null): number {
     Boolean(profile.birth_year),
     (profile.interests?.length ?? 0) > 0,
     (profile.skills?.length ?? 0) > 0,
-    Boolean(profile.avatar_style),
+    Boolean(profileAvatarUrl(profile) || profile.avatar_style),
     Boolean(profile.goal),
+    Boolean(profile.bio?.trim()),
   ];
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 }

@@ -360,6 +360,7 @@ export function AdminDiscovery({
   const [openRunId, setOpenRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CandidateDraft | null>(null);
   const [confirmExpired, setConfirmExpired] = useState(false);
+  const [freeConfirmed, setFreeConfirmed] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -820,6 +821,13 @@ export function AdminDiscovery({
     status: "draft" | "published",
   ) {
     if (!supabase || !draft || busyId) return;
+    if (status === "published" && !freeConfirmed) {
+      showMessage(
+        tr("النشر مقفول: أكّد الأول إن الفرصة مجانية بالكامل للطالب.", "Publishing is locked: first confirm the opportunity is completely free for the student."),
+        "error",
+      );
+      return;
+    }
     if (candidate.approved_opportunity_id || candidate.status === "approved") {
       showMessage(
         tr("المرشحة دي اتقبلت قبل كده؛ مش هنعمل فرصة تانية منها.", "This candidate was already approved; no second opportunity will be created from it."),
@@ -1265,12 +1273,29 @@ export function AdminDiscovery({
                   ? tr("متأكد؟ هتترفض وتتحذف نهائيًا ومش هتظهر تاني.", "Sure? It will be rejected and permanently deleted.")
                   : tr("متأكد إنك عاوز تعلّم المرشحة دي كمكررة؟", "Are you sure you want to mark this candidate as a duplicate?")}
             </p>
+            {confirmAction === "publish" && (
+              <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-[14px] font-bold leading-6 text-emerald-950">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"
+                  checked={freeConfirmed}
+                  onChange={(event) => setFreeConfirmed(event.target.checked)}
+                />
+                <span>
+                  {tr(
+                    "أؤكد إني راجعت المصدر الرسمي وإن الفرصة دي مجانية بالكامل للطالب: مفيش رسوم تقديم ولا اشتراك ولا دفع مطلوب. (SUMM بينشر فرص مجانية بس.)",
+                    "I confirm I checked the official source and this opportunity is completely free for the student: no application fee, subscription, or payment required. (SUMM only publishes free opportunities.)",
+                  )}
+                </span>
+              </label>
+            )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <button
                 type="button"
                 disabled={
                   busy ||
-                  (confirmAction === "publish" && approvalErrors.length > 0)
+                  (confirmAction === "publish" &&
+                    (approvalErrors.length > 0 || !freeConfirmed))
                 }
                 title={
                   confirmAction === "publish" && approvalErrors.length > 0
@@ -1278,7 +1303,12 @@ export function AdminDiscovery({
                         "النشر مقفول: كمّل الحقول الأساسية الناقصة في قائمة التحقق فوق الأول.",
                         "Publishing is locked: complete the missing essential fields in the checklist above first.",
                       )
-                    : undefined
+                    : confirmAction === "publish" && !freeConfirmed
+                      ? tr(
+                          "النشر مقفول لحد ما تأكد إن الفرصة مجانية بالكامل",
+                          "Publishing is locked until you confirm the opportunity is completely free",
+                        )
+                      : undefined
                 }
                 onClick={() => {
                   if (confirmAction === "publish") {
@@ -1296,7 +1326,10 @@ export function AdminDiscovery({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setConfirmAction(null)}
+                onClick={() => {
+                  setFreeConfirmed(false);
+                  setConfirmAction(null);
+                }}
                 className={secondaryButtonClass}
               >
                 {tr("إلغاء", "Cancel")}
@@ -1346,7 +1379,10 @@ export function AdminDiscovery({
                   )
                 : undefined
             }
-            onClick={() => setConfirmAction("publish")}
+            onClick={() => {
+              setFreeConfirmed(false);
+              setConfirmAction("publish");
+            }}
             className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-1.5 text-center font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200"
           >
             {tr("اعتماد ونشر", "Approve & publish")}

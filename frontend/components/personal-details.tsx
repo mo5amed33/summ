@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
-import { profileCompleteness, type Profile } from "@/lib/profile";
+import { profileAvatarColor, profileAvatarUrl, profileCompleteness, type Profile } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 import { governorateOptions, interestOptions } from "@/lib/taxonomy";
 
-const AVATAR_COLORS = ["violet", "teal", "orange", "pink", "blue", "green"] as const;
-const AVATAR_BG: Record<string, string> = {
+export const AVATAR_COLORS = ["violet", "teal", "orange", "pink", "blue", "green"] as const;
+export const AVATAR_BG: Record<string, string> = {
   violet: "bg-violet-600", teal: "bg-teal-600", orange: "bg-orange-500",
   pink: "bg-pink-500", blue: "bg-blue-600", green: "bg-green-600",
 };
@@ -35,9 +35,12 @@ const smallLabel = "grid min-w-0 gap-1 text-[13px] font-extrabold text-slate-600
 export function PersonalDetails({
   profile,
   onSaved,
+  showHeader = true,
 }: {
   profile: Profile;
   onSaved: (profile: Profile) => void;
+  /** The profile page has its own photo/completeness header; hide this one. */
+  showHeader?: boolean;
 }) {
   const { tr } = useLanguage();
   const [institution, setInstitution] = useState(profile.institution_name ?? "");
@@ -46,13 +49,18 @@ export function PersonalDetails({
   const [interests, setInterests] = useState<string[]>(profile.interests ?? []);
   const [skills, setSkills] = useState<string[]>(profile.skills ?? []);
   const [customSkill, setCustomSkill] = useState("");
-  const [avatar, setAvatar] = useState(profile.avatar_style ?? "violet");
+  const [avatar, setAvatar] = useState(profileAvatarColor(profile) ?? "violet");
+  const [avatarColorDirty, setAvatarColorDirty] = useState(false);
+  const photoUrl = profileAvatarUrl(profile);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
 
   const draft: Profile = {
     ...profile, institution_name: institution, governorate, city,
-    interests, skills, avatar_style: avatar,
+    interests, skills,
+    // Never overwrite a photo stored in avatar_style with a color name
+    // unless the student actually picked a new color here.
+    avatar_style: avatarColorDirty ? avatar : profile.avatar_style,
   };
   const completeness = profileCompleteness(draft);
   const initials = `${profile.first_name?.[0] ?? ""}${profile.last_name?.[0] ?? ""}` || "S";
@@ -76,21 +84,26 @@ export function PersonalDetails({
     }
     setSaving(true);
     setNote("");
+    // Institution first: NOT VALID mandatory constraint rejects any update
+    // of an old onboarded row still missing it.
+    const extended = await supabase
+      .from("profiles")
+      .update({
+        institution_name: institution.trim(),
+        skills,
+        ...(avatarColorDirty ? { avatar_style: avatar } : {}),
+      })
+      .eq("id", profile.id);
     const base = await supabase
       .from("profiles")
       .update({ governorate, city: city.trim(), interests })
       .eq("id", profile.id);
-    if (base.error) {
-      setSaving(false);
+    setSaving(false);
+    if (base.error && extended.error) {
       setNote(tr("تعذر الحفظ، حاول تاني.", "Could not save, try again."));
       return;
     }
-    const extended = await supabase
-      .from("profiles")
-      .update({ institution_name: institution.trim(), skills, avatar_style: avatar })
-      .eq("id", profile.id);
-    setSaving(false);
-    onSaved(draft);
+    onSaved(extended.error ? { ...draft, institution_name: profile.institution_name, skills: profile.skills } : draft);
     setNote(
       extended.error
         ? tr("اتحفظت المحافظة والمدينة والاهتمامات. اسم الجامعة/المدرسة والمهارات والأفاتار محتاجين تشغيل ملف SQL من الإدارة الأول.",
@@ -101,10 +114,16 @@ export function PersonalDetails({
 
   return (
     <div className="grid min-w-0 gap-3">
+      {showHeader && (
       <div className="flex items-center gap-2.5">
-        <span aria-hidden="true" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-black text-white ${AVATAR_BG[avatar] ?? AVATAR_BG.violet}`}>
-          {initials}
-        </span>
+        {photoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- user photo / data URL
+          <img src={photoUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span aria-hidden="true" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-black text-white ${AVATAR_BG[avatar] ?? AVATAR_BG.violet}`}>
+            {initials}
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-extrabold">
             {profile.first_name} {profile.last_name}
@@ -117,7 +136,9 @@ export function PersonalDetails({
           </p>
         </div>
       </div>
+      )}
 
+      {showHeader && !photoUrl && (
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label={tr("لون الأفاتار", "Avatar color")}>
         {AVATAR_COLORS.map((color) => (
           <button
@@ -125,13 +146,14 @@ export function PersonalDetails({
             type="button"
             aria-pressed={avatar === color}
             aria-label={color}
-            onClick={() => setAvatar(color)}
+            onClick={() => { setAvatar(color); setAvatarColorDirty(true); }}
             className="flex min-h-11 min-w-11 items-center justify-center"
           >
             <span className={`h-7 w-7 rounded-full ${AVATAR_BG[color]} ${avatar === color ? "ring-2 ring-violet-700 ring-offset-2" : ""}`} />
           </button>
         ))}
       </div>
+      )}
 
       <label className={smallLabel}>
         {institutionLabel} <span className="text-violet-700">*</span>

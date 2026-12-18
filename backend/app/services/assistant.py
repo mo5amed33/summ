@@ -62,9 +62,10 @@ def isolated_opportunities(
     """Defense-in-depth exact-segment filter for student-facing replies.
 
     Student/admin profiles only ever see items matching their exact
-    stage+grade (+system/track when the opportunity restricts them),
-    published and not past deadline. Other roles keep the repository's
-    organization-scoped list, still dropping expired/unpublished rows.
+    stage+grade (+system/track/governorate when the opportunity
+    restricts them), published and not past deadline. Other roles keep
+    the repository's organization-scoped list, still dropping
+    expired/unpublished rows.
     """
     if profile.role in {Role.student, Role.admin}:
         items = [
@@ -331,6 +332,214 @@ def clean_answer(text: str) -> str:
     cleaned = re.sub(r"(?m)^#{1,6}\s*", "", cleaned)
     cleaned = cleaned.replace("Bousala", "SUMM Assistant").replace("بوصلة", "مساعد SUMM")
     return cleaned.strip()
+
+
+# ---------------------------------------------------------------------------
+# Open-reply (Gemini) validation against the visible opportunities.
+#
+# The prompt already forbids inventing opportunities, but a model reply is
+# untrusted output: before it reaches the student, every quoted title,
+# date, and link is checked against the exact visible list the model was
+# given. Lines carrying an invented title/date (or a listing-style line
+# with an invented link) are dropped, invented links are stripped, and a
+# reply that is mostly invention is rejected outright (None) so the
+# caller falls back to the deterministic answer.
+# ---------------------------------------------------------------------------
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳٤٥٦٧٨٩", "01234567890123456789")
+_URL_RE = re.compile(r"https?://[^\s<>()\[\]{}«»\"']+|www\.[^\s<>()\[\]{}«»\"']+")
+_QUOTED_RE = re.compile(r"«([^»]{3,160})»|\"([^\"]{3,160})\"")
+_MONTH_NAMES = {
+    "يناير": 1, "فبراير": 2, "مارس": 3, "ابريل": 4, "أبريل": 4,
+    "مايو": 5, "يونيو": 6, "يوليو": 7, "اغسطس": 8, "أغسطس": 8,
+    "سبتمبر": 9, "اكتوبر": 10, "أكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12,
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
+    "june": 6, "july": 7, "august": 8, "september": 9, "october": 10,
+    "november": 11, "december": 12,
+}
+_MONTH_ALT = "|".join(sorted((re.escape(m) for m in _MONTH_NAMES), key=len, reverse=True))
+# Quoted SUMM section/product names are not opportunity titles.
+_KNOWN_QUOTES = {
+    "فرصي", "مواعيدي", "كورساتي", "مساعد summ", "summ", "حكايات summ",
+    "مسار summ", "تطبيقات هتساعدك", "تطبيقات الوزارات", "التذكيرات",
+    "الاعدادات", "الإعدادات", "طلب تغيير مرحلة", "my opportunities",
+    "my deadlines", "my courses", "summ assistant",
+}
+_DEADLINE_CUES = (
+    "اخر موعد", "آخر موعد", "الموعد النهائي", "موعد نهائي", "ينتهي التقديم",
+    "deadline", "apply by", "closing",
+)
+_ALLOWED_LINK_PREFIXES = ("https://summ-rose.vercel.app",)
+
+
+def _norm_loose(value: str | None) -> str:
+    text = re.sub(r"[^\w\s\u0600-\u06ff]+", " ", _normalize(value))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _extract_dates(line: str) -> list[date]:
+    text = line.translate(_ARABIC_DIGITS)
+    found: list[date] = []
+
+    def add(year: str, month: str, day: str) -> None:
+        try:
+            found.append(date(int(year), int(month), int(day)))
+        except ValueError:
+            pass
+
+    for match in re.finditer(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", text):
+        add(*match.groups())
+    for match in re.finditer(r"\b(20\d{2})/(\d{1,2})/(\d{1,2})\b", text):
+        add(*match.groups())
+    for match in re.finditer(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b", text):
+        day, month, year = match.groups()
+        add(year, month, day)
+    for match in re.finditer(
+        rf"\b(\d{{1,2}})\s+({_MONTH_ALT})\s+(20\d{{2}})\b", text, re.IGNORECASE
+    ):
+        day, month_name, year = match.groups()
+        add(year, str(_MONTH_NAMES[month_name.casefold()]), day)
+    return found
+
+
+def _extract_urls(line: str) -> list[str]:
+    return [
+        match.group(0).rstrip(".,;:!?؟،")
+        for match in _URL_RE.finditer(line)
+    ]
+
+
+def validate_gemini_answer(
+    answer: str,
+    visible: list[Opportunity],
+    *,
+    today: date | None = None,
+    extra_allowed_dates: list[date | str | None] | None = None,
+) -> dict[str, Any] | None:
+    """Validate an open Gemini reply against the visible opportunities.
+
+    ``visible`` must be the exact list quoted in the prompt. Returns
+    ``{answer, referenced, stripped, dropped_lines}`` with invented
+    links stripped and invented title/date lines dropped, or None when
+    the reply cannot be trusted (caller uses the deterministic
+    fallback instead).
+    """
+    today = today or date.today()
+    allowed_dates = {item.deadline for item in visible} | {today}
+    for value in extra_allowed_dates or []:
+        if isinstance(value, date):
+            allowed_dates.add(value)
+        elif value:
+            try:
+                allowed_dates.add(date.fromisoformat(str(value)[:10]))
+            except ValueError:
+                pass
+    allowed_links = {
+        link.rstrip("/").casefold()
+        for item in visible
+        for link in (item.application_url, item.source_url)
+        if link
+    }
+    known_quotes = {_norm_loose(q) for q in _KNOWN_QUOTES}
+    known_quotes |= {_norm_loose(item.provider) for item in visible}
+    known_quotes |= {_norm_loose(item.category) for item in visible}
+
+    def titles_in(line: str) -> list[Opportunity]:
+        loose = _norm_loose(line)
+        return [
+            item for item in visible
+            if len(_norm_loose(item.title)) >= 4
+            and _norm_loose(item.title) in loose
+        ]
+
+    def invented_quote(line: str) -> bool:
+        for match in _QUOTED_RE.finditer(line):
+            quote = _norm_loose(match.group(1) or match.group(2))
+            if len(quote) < 10 or quote in known_quotes:
+                continue
+            if any(
+                quote in _norm_loose(item.title)
+                or _norm_loose(item.title) in quote
+                for item in visible
+            ):
+                continue
+            if any(known and (known in quote or quote in known)
+                   for known in known_quotes):
+                continue
+            return True
+        return False
+
+    kept: list[str] = []
+    dropped = 0
+    stripped: set[str] = set()
+    last_item: Opportunity | None = None
+    for raw_line in (answer or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        dates = _extract_dates(line)
+        urls = _extract_urls(line)
+        invented_urls = [
+            url for url in urls
+            if url.rstrip("/").casefold() not in allowed_links
+            and not url.casefold().startswith(_ALLOWED_LINK_PREFIXES)
+        ]
+        here = titles_in(line)
+        # A deadline/link line may belong to the title on the line above.
+        context_items = here or ([last_item] if last_item else [])
+        listing_like = bool(
+            urls or dates
+            or any(cue in _normalize(line) for cue in _DEADLINE_CUES)
+        )
+
+        if any(d not in allowed_dates for d in dates):
+            dropped += 1
+            stripped.add("invented_date")
+            continue
+        if len(context_items) == 1 and dates and any(
+            d not in {context_items[0].deadline, today}
+            and d not in allowed_dates - {i.deadline for i in visible}
+            for d in dates
+        ):
+            # Real deadline, but attached to the wrong opportunity.
+            dropped += 1
+            stripped.add("mismatched_date")
+            continue
+        if invented_quote(line):
+            dropped += 1
+            stripped.add("invented_title")
+            continue
+        if listing_like and (dates or urls) and not context_items:
+            # Listing claim (date/link) naming no visible opportunity.
+            dropped += 1
+            stripped.add("unattributed_listing")
+            continue
+        if invented_urls:
+            stripped.add("invented_link")
+            for url in invented_urls:
+                line = line.replace(url, "")
+            line = re.sub(r"\s{2,}", " ", line).strip(" -–—:،")
+            if len(line) < 4:
+                dropped += 1
+                continue
+        if here:
+            last_item = here[-1]
+        kept.append(line)
+
+    cleaned = "\n".join(kept).strip()
+    referenced = titles_in(cleaned)
+    if len(cleaned) < 15:
+        return None
+    if dropped and not referenced:
+        # What survived does not name any real opportunity while part of
+        # the reply was invented: do not present the remainder as fact.
+        return None
+    return {
+        "answer": cleaned,
+        "referenced": referenced,
+        "stripped": sorted(stripped),
+        "dropped_lines": dropped,
+    }
 
 
 def _days_left(item: Opportunity, today: date) -> int:

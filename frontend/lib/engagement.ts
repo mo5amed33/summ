@@ -1,5 +1,14 @@
 import type { Profile } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
+import {
+  educationSystemOptions,
+  gradeOptions,
+  opportunityTrackOptions,
+  optionLabel,
+  optionLabels,
+  stageOptions,
+  type Stage,
+} from "@/lib/taxonomy";
 
 /**
  * Shared helpers for the engagement bundle: share, success stories,
@@ -7,8 +16,8 @@ import { supabase } from "@/lib/supabase";
  * preference, and yearly goals. Everything here respects the same
  * strict exact-segment isolation as فرصي: opportunities are only ever
  * fetched for the signed-in student's own stage + grade + system +
- * track, and re-checked client-side (an admin previewing as a student
- * must not see other segments).
+ * track + governorate, and re-checked client-side (an admin previewing
+ * as a student must not see other segments or other governorates).
  */
 
 export type MyOpportunity = {
@@ -24,6 +33,7 @@ export type MyOpportunity = {
   last_verified_at: string | null;
   education_systems: string[];
   tracks: string[];
+  governorates: string[];
 };
 
 /** Exact-segment published opportunities for this profile (فرصي query). */
@@ -37,7 +47,7 @@ export async function fetchMyOpportunities(
   let queryBuilder = supabase
     .from("opportunities")
     .select(
-      "id,title,provider,description,category,deadline,application_url,source_url,verified,last_verified_at,education_systems,tracks",
+      "id,title,provider,description,category,deadline,application_url,source_url,verified,last_verified_at,education_systems,tracks,governorates",
     )
     .eq("status", "published")
     .eq("stage", profile.stage)
@@ -58,7 +68,12 @@ export async function fetchMyOpportunities(
       (opportunity.education_systems.length === 0 ||
         opportunity.education_systems.includes(profile.education_system as string)) &&
       (opportunity.tracks.length === 0 ||
-        (profile.track !== null && opportunity.tracks.includes(profile.track))),
+        (profile.track !== null && opportunity.tracks.includes(profile.track))) &&
+      // Empty governorates = all governorates; a restricted opportunity
+      // only matches the student's own governorate (never when unset).
+      ((opportunity.governorates ?? []).length === 0 ||
+        (profile.governorate !== null &&
+          opportunity.governorates.includes(profile.governorate))),
   );
 }
 
@@ -72,6 +87,43 @@ export function normalizeSearchText(value: string): string {
     .replace(/ى/g, "ي")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Searchable eligibility terms for a directory app/opportunity: stage,
+ * grades, education systems, and tracks/faculties as both raw values and
+ * Arabic labels, so searching «هندسة» or «الصف الثالث الثانوي» finds the
+ * apps eligible for that segment. An empty eligibility array means "all
+ * values in this stage", so every label of that dimension is included.
+ */
+export function eligibilitySearchTerms(input: {
+  stage: Stage | null | undefined;
+  grades?: string[] | null;
+  educationSystems?: string[] | null;
+  tracks?: string[] | null;
+  faculties?: string[] | null;
+}): string[] {
+  const stage = input.stage ?? "university";
+  const grades = input.grades ?? [];
+  const systems = input.educationSystems ?? [];
+  const tracks = [...(input.tracks ?? []), ...(input.faculties ?? [])];
+  const trackOptions = opportunityTrackOptions(stage, systems);
+  return [
+    stage,
+    optionLabel(stageOptions, stage),
+    ...grades,
+    ...(grades.length > 0
+      ? optionLabels(gradeOptions[stage], grades)
+      : gradeOptions[stage].map((option) => option.label)),
+    ...systems,
+    ...(systems.length > 0
+      ? optionLabels(educationSystemOptions[stage], systems)
+      : educationSystemOptions[stage].map((option) => option.label)),
+    ...tracks,
+    ...(tracks.length > 0
+      ? optionLabels(trackOptions, tracks)
+      : trackOptions.map((option) => option.label)),
+  ].filter(Boolean);
 }
 
 export function matchesSearch(query: string, fields: Array<string | null | undefined>) {

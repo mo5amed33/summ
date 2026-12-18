@@ -69,26 +69,26 @@ export function NewsletterPreference({ userId }: { userId: string }) {
     setEnabled(next);
     setMessage(
       next
-        ? tr("تمام، اشتراكك في النشرة الأسبوعية اتسجل ✓", "You're subscribed to the weekly newsletter ✓")
-        : tr("تمام، ألغينا اشتراكك في النشرة.", "You've been unsubscribed from the newsletter."),
+        ? tr("تمام، اختيارك اتسجل. النشرة لسه معاينة والإرسال ما بدأش، فمفيش بريد هيوصلك دلوقتي.", "Saved. The newsletter is still a preview and sending has not started, so no email will arrive yet.")
+        : tr("تمام، ألغينا تسجيلك في النشرة.", "Your newsletter opt-in has been removed."),
     );
   }
 
   return (
     <Card className="mt-3 p-4 sm:p-5">
       <h2 className="text-[15px] font-extrabold">
-        {tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}
+        {tr("نشرة SUMM الأسبوعية (معاينة — الإرسال لسه ما بدأش)", "SUMM weekly newsletter (preview — sending not started yet)")}
       </h2>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">
         {tr(
-          "ملخص أسبوعي بأحدث الفرص المناسبة لمرحلتك وصفك بالظبط، يوصل على بريدك الإلكتروني.",
-          "A weekly digest of the latest opportunities matched exactly to your stage and grade, sent to your email.",
+          "ملخص أسبوعي بأحدث الفرص المناسبة لمرحلتك وصفك بالظبط، هيوصل على بريدك الإلكتروني أول ما إرسال النشرة يبدأ.",
+          "A weekly digest of the latest opportunities matched exactly to your stage and grade, to be sent to your email once newsletter sending starts.",
         )}
       </p>
       <p className="mt-2 rounded-2xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
         {tr(
-          "الإرسال لسه ما بدأش: هنفعّل إرسال البريد قريب، واشتراكك هيتسجل من دلوقتي عشان توصلك أول نشرة أول ما تبدأ.",
-          "Sending has not started yet: email delivery will be enabled soon, and your subscription is saved now so you receive the first issue as soon as it launches.",
+          "دي معاينة بس: الإرسال لسه ما بدأش ومفيش نشرة بتتبعت دلوقتي. اختيارك بيتسجل من دلوقتي عشان توصلك أول نشرة أول ما الإرسال يتفعّل فعلًا.",
+          "This is a preview only: sending has not started and no newsletter is being sent yet. Your choice is saved now so you receive the first issue once sending is actually enabled.",
         )}
       </p>
       {unavailable ? (
@@ -115,7 +115,7 @@ export function NewsletterPreference({ userId }: { userId: string }) {
                 : "border-slate-200 bg-white text-slate-800 hover:border-violet-400"
             }`}
           >
-            {tr("اشترك في النشرة", "Subscribe")}
+            {tr("سجّلني لأول نشرة", "Sign me up for the first issue")}
           </button>
           <button
             type="button"

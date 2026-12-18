@@ -72,6 +72,8 @@ def _profile_from_row(row: dict[str, Any], organization_id: str | None = None) -
         city=row.get("city"),
         birth_year=row.get("birth_year"),
         goal=row.get("goal"),
+        avatar_url=row.get("avatar_url"),
+        bio=row.get("bio"),
         interests=list(row.get("interests") or []),
         whatsapp_number=row.get("whatsapp_number"),
         whatsapp_opt_in=bool(row.get("whatsapp_opt_in")),
@@ -106,8 +108,24 @@ def _opportunity_from_row(row: dict[str, Any]) -> Opportunity:
     )
 
 
+def _normalize_place(value: str | None) -> str:
+    """Loose Arabic place-name comparison (ة/ه, إ/ا, ى/ي, spacing)."""
+    text = (value or "").strip()
+    text = (
+        text.replace("إ", "ا").replace("أ", "ا").replace("آ", "ا")
+        .replace("ى", "ي").replace("ة", "ه")
+    )
+    return " ".join(text.split()).casefold()
+
+
 def opportunity_matches_student(item: Opportunity, profile: Profile) -> bool:
-    """Defense-in-depth segment check, also used by the memory adapter."""
+    """Defense-in-depth segment check, also used by the memory adapter.
+
+    Exact stage+grade, plus system/track/governorate whenever the
+    opportunity restricts them (empty list = unrestricted on that
+    dimension). A governorate-restricted opportunity is hidden from a
+    student whose profile governorate is unset or different.
+    """
     return bool(
         # Student-facing visibility is segment-based even for an admin who
         # also has a student profile; admin management uses separate routes.
@@ -119,6 +137,11 @@ def opportunity_matches_student(item: Opportunity, profile: Profile) -> bool:
         and profile.grade in item.grades
         and (not item.education_systems or profile.education_system in item.education_systems)
         and (not item.tracks or profile.track in item.tracks)
+        and (
+            not item.governorates
+            or _normalize_place(profile.governorate)
+            in {_normalize_place(name) for name in item.governorates}
+        )
     )
 
 
@@ -419,6 +442,7 @@ class SupabaseRepository:
     def update_profile(self, profile: Profile, changes: dict[str, Any]) -> Profile:
         allowed = {
             "first_name", "last_name", "governorate", "city", "goal", "interests",
+            "avatar_url", "bio",
             "whatsapp_number", "whatsapp_opt_in", "notification_channel", "reminder_days_before",
         }
         safe = {key: value for key, value in changes.items() if key in allowed}
@@ -454,7 +478,8 @@ class SupabaseRepository:
                 ),
             })
             # A second or= parameter cannot be represented in one dict; track
-            # is therefore enforced by the exact Python recheck. Stage, grade,
+            # and governorate are therefore enforced by the exact Python
+            # recheck below (opportunity_matches_student). Stage, grade,
             # system, status, and deadline are already constrained in SQL via
             # PostgREST, and no non-matching row is returned to the caller.
         rows = self._rows(self._request("GET", "opportunities", params=params))

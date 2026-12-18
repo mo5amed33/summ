@@ -26,6 +26,7 @@ import {
   type MinistryCategory,
   type MinistryCode,
 } from "@/lib/ministry-apps";
+import { eligibilitySearchTerms, matchesSearch } from "@/lib/engagement";
 import { friendlyWorkspaceError } from "@/lib/student-workspace";
 import { supabase } from "@/lib/supabase";
 
@@ -123,27 +124,30 @@ export default function MinistryAppsPage() {
     [apps],
   );
   const visibleApps = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
     return apps.filter((app) => {
       if (ministryFilter !== "all" && app.ministry_code !== ministryFilter) return false;
       if (categoryFilter !== "all" && app.category !== categoryFilter) return false;
-      if (!normalized) return true;
-      return [
+      return matchesSearch(query, [
         app.name_ar,
         app.name_en,
         app.provider_ar,
         app.provider_en,
         app.summary_ar,
         app.summary_en,
+        app.description_ar,
+        app.description_en,
         ministryLabel(app.ministry_code, "ar"),
         ministryLabel(app.ministry_code, "en"),
         ministryCategoryLabel(app.category, "ar"),
         ministryCategoryLabel(app.category, "en"),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(normalized);
+        // Stage/grades/systems/tracks labels+values are searchable too.
+        ...eligibilitySearchTerms({
+          stage: app.stage,
+          grades: app.grades,
+          educationSystems: app.education_systems,
+          tracks: app.tracks,
+        }),
+      ]);
     });
   }, [apps, categoryFilter, ministryFilter, query]);
 
@@ -245,7 +249,7 @@ export default function MinistryAppsPage() {
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={tr("اسم التطبيق أو الوزارة أو الخدمة", "App, ministry, or service name")}
+              placeholder={tr("اسم التطبيق أو الوزارة أو المرحلة أو الصف أو الشعبة", "App, ministry, stage, grade, or track")}
             />
           </label>
         </div>
@@ -274,7 +278,7 @@ export default function MinistryAppsPage() {
                     type="button"
                     aria-pressed={ministryFilter === option.value}
                     onClick={() => setMinistryFilter(option.value)}
-                    className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+                    className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
                       ministryFilter === option.value
                         ? "border-violet-700 bg-violet-700 text-white"
                         : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -301,7 +305,7 @@ export default function MinistryAppsPage() {
                     type="button"
                     aria-pressed={categoryFilter === option.value}
                     onClick={() => setCategoryFilter(option.value)}
-                    className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+                    className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
                       categoryFilter === option.value
                         ? "border-violet-700 bg-violet-700 text-white"
                         : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"

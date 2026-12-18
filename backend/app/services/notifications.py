@@ -255,7 +255,7 @@ def fallback_message(candidate: ReminderCandidate, now: datetime) -> str:
     course = candidate.course_title or "كورسك"
     remaining = time_remaining_label(candidate.due_at, now)
     lines = [
-        "تذكير من بوصلة SUMM",
+        "تذكير من مساعد SUMM",
         f"الكورس: {course}",
         f"المطلوب: {candidate.task_title}",
         f"الموعد: {remaining}",

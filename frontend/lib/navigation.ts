@@ -6,6 +6,7 @@
  */
 
 export type NavigationItemId =
+  | "profile"
   | "dashboard"
   | "assistant"
   | "search"
@@ -51,6 +52,16 @@ export type NavigationContext = {
 /** Drawer order. Keep this order stable; surfaces filter, they do not re-sort. */
 export const navigationItems: readonly NavigationItem[] = [
   {
+    // First in the drawer by design: the student's own profile leads the menu.
+    id: "profile",
+    href: "/profile",
+    labelAr: "الملف الشخصي",
+    labelEn: "My profile",
+    shortLabelAr: "حسابي",
+    shortLabelEn: "Profile",
+    icon: "◉",
+  },
+  {
     id: "dashboard",
     href: "/dashboard",
     labelAr: "فرصي",
@@ -62,6 +73,8 @@ export const navigationItems: readonly NavigationItem[] = [
     href: "/assistant",
     labelAr: "مساعد SUMM",
     labelEn: "SUMM Assistant",
+    shortLabelAr: "المساعد",
+    shortLabelEn: "Assistant",
     icon: "✦",
     menuHidden: true,
   },
@@ -171,6 +184,7 @@ export const bottomNavigationItemIds: readonly NavigationItemId[] = [
   "assistant",
   "deadlines",
   "courses",
+  "profile",
 ];
 
 export function isNavigationItemId(value: unknown): value is NavigationItemId {

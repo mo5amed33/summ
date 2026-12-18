@@ -3,8 +3,11 @@
 Safety contract (see docs/OPPORTUNITY_DISCOVERY.md):
 
 * Discovery only ever writes ``discovery_sources`` check metadata,
-  ``discovery_runs`` and ``opportunity_candidates``. It NEVER writes to
-  ``opportunities`` and never publishes anything; an admin reviews every
+  ``discovery_runs`` and ``opportunity_candidates`` (it reads
+  ``discovery_tombstones`` so rejected/deleted candidates never
+  revive, and never overwrites admin edits on rediscovery). It NEVER
+  writes to ``opportunities`` and never publishes anything; an admin
+  reviews every
   candidate and creates/publishes the real opportunity separately.
 * Fetching is https-only, restricted to each source's allowed domains,
   robots.txt-aware (fail-closed), size/time/page capped, and identifies
@@ -2434,6 +2437,9 @@ class DiscoveryStore(Protocol):
     def list_opportunities_for_dedupe(
         self, limit: int = 1000
     ) -> list[dict[str, Any]]: ...
+    def list_tombstones_for_dedupe(
+        self, limit: int = 5000
+    ) -> list[dict[str, Any]]: ...
 
 
 class MemoryDiscoveryStore:
@@ -2450,6 +2456,9 @@ class MemoryDiscoveryStore:
             replace(s, id=s.id or str(uuid4())) for s in (sources or DEFAULT_SOURCES)
         ]
         self.candidates: dict[str, dict[str, Any]] = {}  # by fingerprint
+        # Rejected/deleted candidates (mirrors the SQL trigger that
+        # writes discovery_tombstones on reject/delete in Supabase).
+        self.tombstones: list[dict[str, Any]] = []
         self.runs: list[dict[str, Any]] = []
         # Read-only snapshot used only for duplicate detection.
         self.opportunities_snapshot = list(opportunities or [])
@@ -2509,6 +2518,34 @@ class MemoryDiscoveryStore:
 
     def list_opportunities_for_dedupe(self, limit=1000):
         return [dict(r) for r in self.opportunities_snapshot[:limit]]
+
+    def list_tombstones_for_dedupe(self, limit=5000):
+        return [dict(r) for r in self.tombstones[:limit]]
+
+    def add_tombstone(self, row):
+        self.tombstones = [
+            r for r in self.tombstones
+            if r.get("fingerprint") != row.get("fingerprint")
+        ]
+        self.tombstones.append(dict(row))
+
+    def delete_candidate_by_fingerprint(self, fingerprint, *, reason=None):
+        """Simulate the admin delete + SQL tombstone trigger."""
+        row = self.candidates.pop(fingerprint, None)
+        if row is None:
+            return None
+        self.add_tombstone({
+            "fingerprint": row.get("fingerprint"),
+            "source_url": row.get("source_url"),
+            "application_url": row.get("application_url"),
+            "title": row.get("title"),
+            "provider": row.get("provider"),
+            "reason": reason or (
+                "rejected" if row.get("status") == "rejected" else "deleted"
+            ),
+            "candidate_id": row.get("id"),
+        })
+        return row
 
 
 class SupabaseDiscoveryStore:
@@ -2652,7 +2689,16 @@ class SupabaseDiscoveryStore:
         rows = self._rows(self._request(
             "GET", "opportunity_candidates",
             params={
-                "select": "id,status,fingerprint,evidence,approved_opportunity_id",
+                # Editable + review fields included so rediscovery can
+                # protect admin edits instead of overwriting them.
+                "select": (
+                    "id,status,fingerprint,evidence,approved_opportunity_id,"
+                    "title,provider,description,category,stage,grades,"
+                    "education_systems,tracks,interests,governorates,"
+                    "deadline,application_url,source_url,requirements,"
+                    "warnings,confidence,extraction_method,review_notes,"
+                    "reviewed_by,reviewed_at,last_seen_at,updated_at"
+                ),
                 "fingerprint": f"eq.{fingerprint}",
                 "limit": "1",
             },
@@ -2694,6 +2740,23 @@ class SupabaseDiscoveryStore:
             "GET", "opportunities",
             params={
                 "select": "id,title,provider,source_url,application_url,status",
+                "order": "created_at.desc",
+                "limit": str(limit),
+            },
+        ))
+
+    def list_tombstones_for_dedupe(self, limit=5000):
+        # Written by SQL triggers on candidate reject/delete (see
+        # 202612190002_review_fixes.sql); discovery only reads them so a
+        # rejected/deleted announcement is never revived. Raw URL/title
+        # are returned and normalized in Python, matching dedupe exactly.
+        return self._rows(self._request(
+            "GET", "discovery_tombstones",
+            params={
+                "select": (
+                    "fingerprint,source_url,application_url,title,"
+                    "provider,reason"
+                ),
                 "order": "created_at.desc",
                 "limit": str(limit),
             },
@@ -2775,6 +2838,84 @@ def find_duplicate(
     return None
 
 
+def find_tombstone(
+    draft: CandidateDraft,
+    tombstones: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Match a draft against rejected/deleted tombstones.
+
+    Fingerprint alone is not enough (a source editing its title or
+    deadline changes it), so normalized source/application URLs and
+    normalized title+provider also match. Raw values from the row are
+    normalized here, exactly like candidate dedupe.
+    """
+    draft_urls = {
+        u for u in (normalize_url(draft.source_url),
+                    normalize_url(draft.application_url)) if u
+    }
+    draft_title = normalize_text(draft.title)
+    draft_provider = normalize_text(draft.provider)
+    for row in tombstones:
+        if row.get("fingerprint") and row["fingerprint"] == draft.fingerprint:
+            return {**row, "match": "fingerprint"}
+        row_urls = {
+            u for u in (normalize_url(row.get("source_url")),
+                        normalize_url(row.get("application_url"))) if u
+        }
+        if draft_urls & row_urls:
+            return {**row, "match": "url"}
+        row_title = normalize_text(row.get("title"))
+        row_provider = normalize_text(row.get("provider"))
+        if (
+            draft_title and row_title == draft_title
+            and len(draft_title) >= 12
+            and (
+                not draft_provider or not row_provider
+                or draft_provider == row_provider
+            )
+        ):
+            return {**row, "match": "title_provider"}
+    return None
+
+
+# Fields an admin edits in the review queue; rediscovery must not
+# overwrite a non-empty admin value with a fresh extraction.
+ADMIN_EDITABLE_FIELDS = (
+    "title", "provider", "description", "category", "stage", "grades",
+    "education_systems", "tracks", "interests", "governorates",
+    "deadline", "application_url", "source_url", "requirements",
+)
+
+
+def candidate_admin_edited(existing: dict[str, Any]) -> bool:
+    """True when an admin has touched this candidate since discovery.
+
+    Signals: review fields set, an explicit evidence flag, or
+    ``updated_at`` (bumped by the DB trigger on every update) clearly
+    after ``last_seen_at`` (stamped by discovery itself; the small
+    epsilon absorbs the insert/update clock difference).
+    """
+    if existing.get("reviewed_by") or existing.get("reviewed_at"):
+        return True
+    if str(existing.get("review_notes") or "").strip():
+        return True
+    evidence = existing.get("evidence") or {}
+    if any(evidence.get(key) for key in (
+        "admin_edited", "edited_by_admin", "admin_fields", "manual_edit",
+    )):
+        return True
+    updated = _parse_dt(existing.get("updated_at"))
+    last_seen = _parse_dt(existing.get("last_seen_at"))
+    return bool(
+        updated and last_seen
+        and (updated - last_seen).total_seconds() > 5
+    )
+
+
+def _is_empty_value(value: Any) -> bool:
+    return value is None or value == "" or value == []
+
+
 def upsert_candidate(
     store: DiscoveryStore,
     draft: CandidateDraft,
@@ -2783,35 +2924,84 @@ def upsert_candidate(
     now: datetime,
     duplicate_of: dict[str, Any] | None = None,
     dry_run: bool = False,
+    tombstones: list[dict[str, Any]] | None = None,
 ) -> str:
     """Insert/update one candidate. Returns created|updated|duplicate|preserved.
 
     Approved/rejected candidates are never resurrected or overwritten:
     only ``last_seen_at`` and a ``last_seen`` evidence stamp change.
+    A candidate an admin edited keeps every non-empty admin value;
+    rediscovery only fills fields the admin left empty. A draft
+    matching a rejected/deleted tombstone (or duplicating a rejected
+    candidate) is never re-inserted, even after the original row was
+    deleted from the review queue.
     """
     existing = store.get_candidate_by_fingerprint(draft.fingerprint)
     if existing is not None:
         status = str(existing.get("status") or "")
+        evidence = dict(existing.get("evidence") or {})
+        evidence["last_seen"] = {
+            "at": now.isoformat(), "run_id": run_id,
+            "source_slug": draft.source_slug,
+        }
         if status in PRESERVED_STATUSES:
             if not dry_run:
-                evidence = dict(existing.get("evidence") or {})
-                evidence["last_seen"] = {
-                    "at": now.isoformat(), "run_id": run_id,
-                    "source_slug": draft.source_slug,
-                }
                 store.update_candidate(
                     str(existing["id"]),
                     {"last_seen_at": now.isoformat(), "evidence": evidence},
                 )
             return "preserved"
+        row = draft.to_row(run_id=run_id, now=now)
+        row.pop("first_seen_at", None)
+        if candidate_admin_edited(existing):
+            # Protect admin edits: fill only empty fields, never change
+            # status/review fields, keep admin evidence and warnings
+            # (minus missing_* codes for fields just filled).
+            fields: dict[str, Any] = {
+                "last_seen_at": now.isoformat(), "evidence": evidence,
+            }
+            filled: list[str] = []
+            for field_name in ADMIN_EDITABLE_FIELDS:
+                if _is_empty_value(existing.get(field_name)) and not _is_empty_value(row.get(field_name)):
+                    fields[field_name] = row[field_name]
+                    filled.append(field_name)
+            if filled:
+                fields["warnings"] = [
+                    w for w in (existing.get("warnings") or [])
+                    if w not in {f"missing_{name}" for name in filled}
+                ]
+                evidence["rediscovery_filled_fields"] = filled
+            if not dry_run:
+                store.update_candidate(str(existing["id"]), fields)
+            return "preserved"
         if not dry_run:
-            row = draft.to_row(run_id=run_id, now=now)
-            row.pop("first_seen_at", None)
             # A candidate an admin already marked duplicate stays duplicate.
             if status == "duplicate":
                 row["status"] = "duplicate"
+            # Keep prior evidence keys (e.g. duplicate_of) under the
+            # fresh extraction evidence.
+            row["evidence"] = {**evidence, **row["evidence"],
+                               "last_seen": evidence["last_seen"]}
             store.update_candidate(str(existing["id"]), row)
         return "duplicate" if status == "duplicate" else "updated"
+
+    if tombstones is None:
+        try:
+            tombstones = store.list_tombstones_for_dedupe()
+        except DiscoveryError:
+            # Tombstone table not migrated yet: degrade to the previous
+            # behaviour rather than failing the whole run. The run
+            # snapshot path surfaces this as a run error instead.
+            tombstones = []
+    if find_tombstone(draft, tombstones) is not None:
+        return "preserved"
+    if duplicate_of is not None and (
+        duplicate_of.get("kind") == "tombstone"
+        or duplicate_of.get("status") == "rejected"
+    ):
+        # Duplicating a rejected candidate must not revive it in the
+        # queue under a duplicate status.
+        return "preserved"
 
     if duplicate_of is not None:
         draft.status = "duplicate"
@@ -2824,6 +3014,7 @@ def upsert_candidate(
     if not dry_run:
         store.insert_candidate(draft.to_row(run_id=run_id, now=now))
     return "created"
+
 
 
 # --------------------------------------------------------------------------
@@ -3190,6 +3381,19 @@ async def run_discovery(
         existing_candidates, existing_opportunities = [], []
         summary.errors += 1
         record_source_error("-", "dedupe snapshot unavailable: store error")
+    try:
+        existing_tombstones = await call_store(
+            store.list_tombstones_for_dedupe
+        )
+    except DiscoveryError:
+        # Without tombstones a rejected/deleted candidate could revive;
+        # surface it (usually: review-fixes SQL not applied yet) and
+        # continue with the candidate snapshot only.
+        existing_tombstones = []
+        summary.errors += 1
+        record_source_error(
+            "-", "tombstone snapshot unavailable: store error"
+        )
 
     run_id: str | None = None
     if not dry_run:
@@ -3442,6 +3646,7 @@ async def run_discovery(
                             store, draft,
                             run_id=run_id, now=utcnow(),
                             duplicate_of=duplicate_of, dry_run=dry_run,
+                            tombstones=existing_tombstones,
                         )
                     except DiscoveryError as exc:
                         async with state_lock:

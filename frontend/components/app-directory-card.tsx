@@ -138,7 +138,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
   return (
     <>
       <div
-        className="summ-enter relative min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-violet-300"
+        className="summ-enter flex min-w-0 items-center rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-violet-300"
         style={
           props.animationDelayMs
             ? { animationDelay: `${props.animationDelayMs}ms` }
@@ -149,7 +149,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`${props.detailsLabel}: ${props.name}`}
-          className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-2xl px-2.5 py-1.5 text-start"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-2.5 py-1.5 text-start"
         >
           {showLogo ? (
             // Admin-provided logos can live on arbitrary verified hosts.
@@ -169,7 +169,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               {props.name.slice(0, 1)}
             </span>
           )}
-          <span className="min-w-0 flex-1 pe-16">
+          <span className="min-w-0 flex-1">
             <span className="block break-words text-[15px] font-extrabold leading-5">
               {props.name}
             </span>
@@ -178,7 +178,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
             </span>
           </span>
         </button>
-        <div className="absolute end-2 top-2 flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5 pe-1.5">
           {saveButton(
             `inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition disabled:opacity-50 ${
               props.saved
@@ -243,7 +243,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label={props.closeLabel}
-                  className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
                 >
                   <svg
                     aria-hidden="true"

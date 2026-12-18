@@ -16,6 +16,7 @@ import {
   universityAppMatchesProfile,
   type UniversityApp,
 } from "@/lib/student-workspace";
+import { eligibilitySearchTerms, matchesSearch } from "@/lib/engagement";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
@@ -33,6 +34,7 @@ export default function UniversityAppsPage() {
   const [apps, setApps] = useState<UniversityApp[]>([]);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -92,15 +94,33 @@ export default function UniversityAppsPage() {
     if (profile) void load();
   }, [load, profile]);
 
+  // Category filter choices come only from apps already visible to this
+  // exact student segment.
+  const visibleCategories = useMemo(
+    () => [...new Set(apps.map((app) => app.category).filter(Boolean))].sort(),
+    [apps],
+  );
   const visibleApps = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
     return apps.filter((app) => {
-      if (!normalized) return true;
-      return `${app.name} ${app.provider ?? ""} ${app.summary} ${app.category}`
-        .toLowerCase()
-        .includes(normalized);
+      if (categoryFilter !== "all" && app.category !== categoryFilter) return false;
+      return matchesSearch(query, [
+        app.name,
+        app.provider,
+        app.summary,
+        app.description,
+        app.category,
+        pricingLabels[app.pricing_model],
+        // Stage/grades(years)/systems/tracks/faculties labels+values.
+        ...eligibilitySearchTerms({
+          stage: app.stage ?? "university",
+          grades: [...(app.grades ?? []), ...(app.university_years ?? [])],
+          educationSystems: app.education_systems,
+          tracks: app.tracks,
+          faculties: app.faculties,
+        }),
+      ]);
     });
-  }, [apps, query]);
+  }, [apps, categoryFilter, query]);
 
   async function toggleSaved(app: UniversityApp) {
     if (!profile || !supabase || busyId) return;
@@ -152,9 +172,33 @@ export default function UniversityAppsPage() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="اسم التطبيق أو الخدمة"
+            placeholder={tr("اسم التطبيق أو المرحلة أو السنة أو الكلية أو الشعبة", "App, stage, year, faculty, or track")}
           />
         </label>
+        {visibleCategories.length > 1 && (
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-sm font-extrabold text-slate-600">
+              {tr("التصنيف", "Category")}
+            </legend>
+            <div className="-mx-1 flex min-w-0 gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {["all", ...visibleCategories].map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={categoryFilter === category}
+                  onClick={() => setCategoryFilter(category)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+                    categoryFilter === category
+                      ? "border-violet-700 bg-violet-700 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                  }`}
+                >
+                  {category === "all" ? tr("الكل", "All") : category}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </div>
 
       {loading ? (
@@ -165,7 +209,7 @@ export default function UniversityAppsPage() {
           description={
             apps.length === 0
               ? "لسه مفيش تطبيقات منشورة ومتحقق منها لمرحلتك وصفك. أول ما الإدارة تضيف تطبيق مناسب هيظهر هنا."
-              : "جرّب كلمة بحث مختلفة."
+              : "جرّب كلمة بحث مختلفة أو شيل فلتر التصنيف."
           }
         />
       ) : (

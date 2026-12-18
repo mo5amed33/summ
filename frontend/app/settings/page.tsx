@@ -70,12 +70,29 @@ export default function SettingsPage() {
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
   const [remindersOpen, setRemindersOpen] = useState(false);
+  const [personalOpen, setPersonalOpen] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("section") === "reminders" || window.location.hash === "#reminders") {
+    const section = new URLSearchParams(window.location.search).get("section");
+    if (section === "reminders" || window.location.hash === "#reminders") {
       setRemindersOpen(true);
       requestAnimationFrame(() => document.getElementById("reminders")?.scrollIntoView({ behavior: "smooth" }));
     }
+    if (section === "personal" || window.location.hash === "#personal") {
+      setPersonalOpen(true);
+      requestAnimationFrame(() => document.getElementById("personal")?.scrollIntoView({ behavior: "smooth" }));
+    }
   }, []);
+  // Old onboarded profiles may still miss the now-mandatory institution
+  // name: open the personal section for them instead of hiding the fix
+  // behind a collapsed row. (undefined = column not migrated yet.)
+  const missingInstitution = Boolean(
+    profile &&
+      profile.institution_name !== undefined &&
+      !profile.institution_name?.trim(),
+  );
+  useEffect(() => {
+    if (missingInstitution) setPersonalOpen(true);
+  }, [missingInstitution]);
 
   useEffect(() => {
     if (!profile || !supabase) return;
@@ -155,22 +172,10 @@ export default function SettingsPage() {
 
     setSaving(true);
     setMessage("");
-    const profileResult = await supabase
-      .from("profiles")
-      .update({
-        whatsapp_number: wantsWhatsApp ? normalizedNumber : null,
-        whatsapp_opt_in: wantsWhatsApp && form.whatsapp_opt_in,
-        notification_channel: form.extra_channel,
-        reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
-      })
-      .eq("id", profile.id);
-    if (profileResult.error) {
-      setSaving(false);
-      setMessage(friendlyWorkspaceError(profileResult.error, "تعذر حفظ رقم WhatsApp."));
-      setMessageTone("error");
-      return;
-    }
-
+    // Save order: reminder preferences first, profile row second. An old
+    // onboarded profile still missing the mandatory institution name can
+    // have its profiles UPDATE rejected by that constraint; the student's
+    // reminder choices must not be lost because of it.
     const preferencesResult = await supabase.from("study_reminder_preferences").upsert(
       {
         user_id: profile.id,
@@ -186,10 +191,37 @@ export default function SettingsPage() {
       },
       { onConflict: "user_id" },
     );
-    setSaving(false);
     if (preferencesResult.error) {
+      setSaving(false);
       setMessage(friendlyWorkspaceError(preferencesResult.error, "تعذر حفظ إعدادات التذكير."));
       setMessageTone("error");
+      return;
+    }
+
+    const profileResult = await supabase
+      .from("profiles")
+      .update({
+        whatsapp_number: wantsWhatsApp ? normalizedNumber : null,
+        whatsapp_opt_in: wantsWhatsApp && form.whatsapp_opt_in,
+        notification_channel: form.extra_channel,
+        reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
+      })
+      .eq("id", profile.id);
+    setSaving(false);
+    if (profileResult.error) {
+      setMessage(
+        missingInstitution
+          ? tr(
+              "اتحفظت تفضيلات التذكير، لكن رقم WhatsApp والوسيلة لسه ما اتحفظوش: كمّل اسم الجامعة/المدرسة الإلزامي في قسم «البيانات الأكاديمية والشخصية» فوق الأول، وبعدين احفظ تاني.",
+              "Reminder preferences saved, but the WhatsApp number/channel were not: add the required university/school name in the academic and personal details section above first, then save again.",
+            )
+          : friendlyWorkspaceError(profileResult.error, "اتحفظت تفضيلات التذكير، لكن تعذر حفظ رقم WhatsApp والوسيلة."),
+      );
+      setMessageTone("error");
+      if (missingInstitution) {
+        setPersonalOpen(true);
+        requestAnimationFrame(() => document.getElementById("personal")?.scrollIntoView({ behavior: "smooth" }));
+      }
       return;
     }
 
@@ -200,9 +232,10 @@ export default function SettingsPage() {
       notification_channel: form.extra_channel,
     });
     setMessage(
-      wantsWhatsApp
-        ? "تم حفظ إعداداتك. التنبيه داخل الموقع مفعّل دائمًا، وWhatsApp هي الوسيلة الإضافية."
-        : "تم حفظ إعداداتك. التنبيه داخل الموقع مفعّل دائمًا، والبريد الإلكتروني هو الوسيلة الإضافية.",
+      tr(
+        "اتحفظت تفضيلاتك. ملحوظة: إرسال التذكيرات (WhatsApp/البريد/الملخص اليومي) لسه ما اتفعّلش، فمفيش رسائل هتوصلك دلوقتي؛ تابع مواعيدك من «مواعيدي» و«فرصي» لحد ما الإرسال يبدأ.",
+        "Preferences saved. Note: reminder sending (WhatsApp/email/daily summary) is not active yet, so no messages will arrive for now; follow your deadlines in Deadlines and My Opportunities until sending starts.",
+      ),
     );
     setMessageTone("success");
   }
@@ -216,7 +249,32 @@ export default function SettingsPage() {
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
       <MessageBanner message={message} tone={messageTone} />
 
-      <CollapsibleSection icon="user" tone="sky" title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
+      {missingInstitution && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
+          <p className="min-w-0 flex-1 text-[14px] font-bold leading-6">
+            {tr(
+              profile?.stage === "university"
+                ? "ملفك لسه ناقصه اسم الجامعة، وهو إلزامي دلوقتي. اكتبه في القسم اللي تحت واحفظ البيانات."
+                : "ملفك لسه ناقصه اسم المدرسة، وهو إلزامي دلوقتي. اكتبه في القسم اللي تحت واحفظ البيانات.",
+              profile?.stage === "university"
+                ? "Your profile is missing your university name, which is now required. Add it in the section below and save."
+                : "Your profile is missing your school name, which is now required. Add it in the section below and save.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setPersonalOpen(true);
+              requestAnimationFrame(() => document.getElementById("personal")?.scrollIntoView({ behavior: "smooth" }));
+            }}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-amber-600 px-4 py-2 text-[14px] font-extrabold text-white"
+          >
+            {tr("كمّل بياناتك", "Complete your details")}
+          </button>
+        </div>
+      )}
+
+      <CollapsibleSection icon="user" tone="sky" id="personal" title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")} open={personalOpen} onOpenChange={setPersonalOpen}>
         <div className="grid min-w-0 gap-3">
           <ProfileSegmentSummary profile={profile} compact />
           {profile && <PersonalDetails profile={profile} onSaved={setProfile} />}
@@ -225,9 +283,9 @@ export default function SettingsPage() {
 
       <CollapsibleSection icon="bell" tone="amber" id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
         <form className="grid min-w-0 gap-3" onSubmit={submit}>
-          <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2">
-            <p className="text-sm font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
-            <p className="text-[13px] leading-5 text-violet-900">{tr("اختار وسيلة إضافية واحدة للتنبيهات.", "Choose one extra alert channel.")}</p>
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
+            <p className="text-sm font-black text-amber-950">{tr("التذكيرات لسه ما اتفعّلتش — دي تفضيلاتك بس", "Reminders are not active yet — these are just your preferences")}</p>
+            <p className="text-[13px] leading-5 text-amber-900">{tr("اختار الوسيلة والتوقيت اللي تحبهم، وهنستخدمهم أول ما إرسال التذكيرات (WhatsApp/البريد) يبدأ. لحد وقتها مفيش رسائل هتوصلك، وتابع مواعيدك من «مواعيدي» و«فرصي».", "Choose your preferred channel and timing; we will use them once reminder sending (WhatsApp/email) starts. Until then no messages will arrive — follow your deadlines in Deadlines and My Opportunities.")}</p>
           </div>
           <p className="text-[13px] font-black text-slate-500">الوسيلة</p>
           <ChoiceCards
@@ -276,7 +334,7 @@ export default function SettingsPage() {
                 })
               }
             />
-            تفعيل تذكيرات WhatsApp للمهام والديدلاين
+            عايز تذكيرات WhatsApp للمهام والديدلاين أول ما تتفعّل
           </label>
           <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] font-bold leading-5">
             <input
@@ -368,7 +426,7 @@ export default function SettingsPage() {
               checked={form.daily_digest_enabled}
               onChange={(event) => setForm({ ...form, daily_digest_enabled: event.target.checked })}
             />
-            ملخص يومي بالمطلوب النهارده
+            عايز ملخص يومي بالمطلوب النهارده أول ما يتفعّل
           </label>
           {form.daily_digest_enabled && (
             <label className={labelClass}>
@@ -388,7 +446,7 @@ export default function SettingsPage() {
         </form>
       </CollapsibleSection>
 
-      {profile && (<CollapsibleSection icon="mail" tone="teal" title={tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
+      {profile && (<CollapsibleSection icon="mail" tone="teal" title={tr("نشرة SUMM الأسبوعية (معاينة — الإرسال لسه ما بدأش)", "SUMM weekly newsletter (preview — sending not started yet)")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
       {profile && (<CollapsibleSection icon="award" tone="rose" title={tr("الشارات التحفيزية", "Motivational badges")}><AchievementBadges userId={profile.id} /></CollapsibleSection>)}
     </section>
   );
