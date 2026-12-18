@@ -1,9 +1,13 @@
+import asyncio
 import hashlib
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import Settings, get_settings
 from app.core.security import current_profile, require_admin
@@ -26,6 +30,7 @@ from app.services.discovery import (
     DiscoveryError,
     DiscoveryFetcher,
     DiscoveryStore,
+    RunSummary,
     get_discovery_store,
     is_uuid,
     run_discovery,
@@ -48,6 +53,42 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Dev-User", "X-Dev-Role"],
 )
+
+
+@app.middleware("http")
+async def discovery_hard_deadline(request: Request, call_next):
+    """Last-resort 80s guard for the interactive discovery endpoint.
+
+    The endpoint itself returns collected partial results by ~78s; this
+    also covers auth/dependency work before the endpoint body starts.
+    Shielding means a stuck sync thread cannot delay the response.
+    """
+    if request.method != "POST" or request.url.path != "/api/v1/admin/discovery/run":
+        return await call_next(request)
+    task = asyncio.create_task(call_next(request))
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=80.0)
+    except TimeoutError:
+        task.cancel()
+        return JSONResponse(
+            status_code=200,
+            content={
+                "status": "partial",
+                "dry_run": True,
+                "timed_out": True,
+                "elapsed_seconds": 80.0,
+                "sources_checked": 0,
+                "pages_fetched": 0,
+                "candidates_found": 0,
+                "candidates": [],
+                "errors": 1,
+                "source_errors": [{
+                    "source": "endpoint",
+                    "error": "Hard deadline exceeded before partial results were available",
+                }],
+                "error_summary": "endpoint: hard deadline exceeded",
+            },
+        )
 
 
 def storage_unavailable(exc: RepositoryError) -> HTTPException:
@@ -508,41 +549,90 @@ async def run_admin_discovery(
             status_code=503,
             detail="Discovery persistence requires the Supabase store",
         )
+    # Hard endpoint deadline: discovery itself is capped at 75s, this
+    # outer guard returns the already-collected partial summary by 78s,
+    # and audit gets only the remainder of an 80s total budget. A fetch,
+    # store call, parser, or audit write that never responds therefore
+    # cannot hold the admin request open for minutes.
+    started = time.monotonic()
+    deadline = min(
+        75.0, max(0.5, current_settings.discovery_interactive_deadline_seconds)
+    )
+    summary = RunSummary(
+        trigger_type="manual", dry_run=payload.dry_run,
+        deadline_seconds=deadline,
+    )
+    task = asyncio.create_task(run_discovery(
+        settings=current_settings,
+        store=store,
+        fetcher=fetcher,
+        trigger_type="manual",
+        dry_run=payload.dry_run,
+        source_slugs=payload.source_slugs or None,
+        source_ids=payload.source_ids or None,
+        max_sources=payload.max_sources,
+        max_pages=payload.max_pages,
+        initiated_by=profile.id if is_uuid(profile.id) else None,
+        summary=summary,
+    ))
     try:
-        summary = await run_discovery(
-            settings=current_settings,
-            store=store,
-            fetcher=fetcher,
-            trigger_type="manual",
-            dry_run=payload.dry_run,
-            source_slugs=payload.source_slugs or None,
-            source_ids=payload.source_ids or None,
-            max_sources=payload.max_sources,
-            max_pages=payload.max_pages,
-            initiated_by=profile.id if is_uuid(profile.id) else None,
+        summary = await asyncio.wait_for(
+            asyncio.shield(task), timeout=min(78.0, deadline + 3.0)
         )
+    except TimeoutError:
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=0.5)
+        except (TimeoutError, asyncio.CancelledError):
+            pass
+        except Exception:
+            pass
+        summary.status = "partial"
+        summary.timed_out = True
+        summary.errors += 1
+        summary.source_errors.append({
+            "source": "endpoint",
+            "error": "Hard deadline exceeded; returning partial results",
+        })
+        summary.elapsed_seconds = round(time.monotonic() - started, 3)
     except DiscoveryError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     result = summary.to_dict()
+    audit_budget = max(
+        0.05,
+        min(2.0, min(80.0, deadline + 5.0) - (time.monotonic() - started)),
+    )
+    audit_executor = ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="summ-discovery-audit"
+    )
     try:
-        repository.audit(
-            profile.id, "discovery.run",
-            f"discovery_run:{summary.run_id or 'dry-run'}",
-            {
-                "dry_run": summary.dry_run,
-                "status": summary.status,
-                "sources_checked": summary.sources_checked,
-                "candidates_created": summary.candidates_created,
-                "candidates_updated": summary.candidates_updated,
-                "duplicates": summary.duplicates,
-                "errors": summary.errors,
-            },
-            organization_id=profile.organization_id,
+        loop = asyncio.get_running_loop()
+        audit_future = loop.run_in_executor(
+            audit_executor,
+            lambda: repository.audit(
+                profile.id, "discovery.run",
+                f"discovery_run:{summary.run_id or 'dry-run'}",
+                {
+                    "dry_run": summary.dry_run,
+                    "status": summary.status,
+                    "sources_checked": summary.sources_checked,
+                    "candidates_created": summary.candidates_created,
+                    "candidates_updated": summary.candidates_updated,
+                    "duplicates": summary.duplicates,
+                    "errors": summary.errors,
+                },
+                organization_id=profile.organization_id,
+            ),
         )
-    except RepositoryError:
+        await asyncio.wait_for(
+            asyncio.shield(audit_future), timeout=audit_budget
+        )
+    except (RepositoryError, TimeoutError):
         # The run itself already completed; surface the audit gap instead
         # of pretending the discovery did not happen.
         result["audit_warning"] = "Audit log could not be written"
+    finally:
+        audit_executor.shutdown(wait=False, cancel_futures=True)
     return result
 
 

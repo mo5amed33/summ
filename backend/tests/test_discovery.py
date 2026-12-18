@@ -22,6 +22,7 @@ from app.services.discovery import (
     DiscoveryError,
     DiscoveryFetcher,
     DiscoverySource,
+    FetchedPage,
     MemoryDiscoveryStore,
     RawItem,
     build_candidate,
@@ -735,3 +736,77 @@ def test_discovery_endpoint_admin_dry_run_default(
     assert response.status_code == 200, response.text
     assert len(store.candidates) == 1
     assert store.opportunity_writes == 0
+
+
+def test_never_responding_fetch_returns_partial_with_fast_candidate():
+    fast = DiscoverySource(
+        id="22222222-2222-2222-2222-222222222222", slug="fast",
+        name_ar="سريع", name_en="Fast", provider="Fast",
+        url="https://fast.gov.eg/", allowed_domains=["fast.gov.eg"],
+        enabled=True, frequency_hours=12,
+    )
+    never = DiscoverySource(
+        id="33333333-3333-3333-3333-333333333333", slug="never",
+        name_ar="معلق", name_en="Never", provider="Never",
+        url="https://never.gov.eg/", allowed_domains=["never.gov.eg"],
+        enabled=True, frequency_hours=12,
+    )
+
+    class NeverFetcher:
+        def fetch(self, url, allowed_domains, timeout=None):
+            if "never.gov.eg" in url:
+                time.sleep(5)  # never responds within the test deadline
+            html = (
+                DETAIL_HTML if url.endswith("/en/news/1") else LISTING_HTML
+            ).replace("mcit.gov.eg", "fast.gov.eg")
+            return FetchedPage(url=url, content=html.encode())
+
+    started = time.monotonic()
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(discovery_timeout_seconds=1),
+        store=MemoryDiscoveryStore(sources=[fast, never]),
+        fetcher=NeverFetcher(), dry_run=True, deadline_seconds=1,
+    ))
+    elapsed = time.monotonic() - started
+    assert elapsed < 2.5
+    assert summary.status == "partial"
+    assert summary.timed_out is True
+    assert summary.candidates
+    assert summary.candidates[0]["title"]
+    assert summary.candidates[0]["source_url"].startswith("https://fast.gov.eg/")
+    assert any(e["source"] == "never" for e in summary.source_errors)
+
+
+def test_endpoint_hanging_audit_cannot_extend_hard_deadline(
+    client, admin_headers, monkeypatch
+):
+    from app.core.config import get_settings
+    from app.services.repository import get_repository
+
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    app.dependency_overrides[discovery_store_dependency] = lambda: store
+    app.dependency_overrides[discovery_fetcher_dependency] = (
+        lambda: mock_fetcher(site_handler)
+    )
+    app.dependency_overrides[get_settings] = lambda: make_settings(
+        discovery_interactive_deadline_seconds=1,
+        discovery_timeout_seconds=1,
+    )
+    repository = get_repository(make_settings())
+    monkeypatch.setattr(
+        repository, "audit", lambda *args, **kwargs: time.sleep(5)
+    )
+    try:
+        started = time.monotonic()
+        response = client.post(
+            "/api/v1/admin/discovery/run", json={}, headers=admin_headers
+        )
+        elapsed = time.monotonic() - started
+    finally:
+        app.dependency_overrides.pop(discovery_store_dependency, None)
+        app.dependency_overrides.pop(discovery_fetcher_dependency, None)
+        app.dependency_overrides.pop(get_settings, None)
+    assert response.status_code == 200, response.text
+    assert elapsed < 4
+    assert response.json()["audit_warning"]
+    assert response.json()["candidates"][0]["title"]

@@ -176,9 +176,9 @@ class Settings:
             )
         if not 0 < self.discovery_timeout_seconds <= 30:
             errors.append("DISCOVERY_TIMEOUT_SECONDS must be between 0 and 30")
-        if not 5 <= self.discovery_interactive_deadline_seconds <= 90:
+        if not 1 <= self.discovery_interactive_deadline_seconds <= 75:
             errors.append(
-                "DISCOVERY_INTERACTIVE_DEADLINE_SECONDS must be between 5 and 90"
+                "DISCOVERY_INTERACTIVE_DEADLINE_SECONDS must be between 1 and 75"
             )
         if not 30 <= self.discovery_scheduled_deadline_seconds <= 3600:
             errors.append(

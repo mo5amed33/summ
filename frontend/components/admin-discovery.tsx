@@ -64,6 +64,16 @@ import {
 } from "@/lib/taxonomy";
 
 type View = "candidates" | "sources" | "runs";
+
+type RunCandidatePreview = {
+  title: string;
+  provider?: string;
+  source_url?: string;
+  application_url?: string;
+  action?: string;
+  status?: string;
+  deadline?: string;
+};
 type ConfirmAction = "publish" | "rejected" | "duplicate" | null;
 
 const chipClass = (selected: boolean) =>
@@ -278,6 +288,7 @@ export function AdminDiscovery({
   const [runBusy, setRunBusy] = useState<string | null>(null);
   const [runResult, setRunResult] = useState("");
   const [runElapsed, setRunElapsed] = useState(0);
+  const [runCandidates, setRunCandidates] = useState<RunCandidatePreview[]>([]);
 
   const [sourceForm, setSourceForm] = useState<DiscoverySourceDraft>(emptySourceDraft);
   const [editingSource, setEditingSource] = useState<DiscoverySource | null>(null);
@@ -303,22 +314,28 @@ export function AdminDiscovery({
         return;
       }
       if (showSpinner) setLoading(true);
+      const loadController = new AbortController();
+      const loadTimer = window.setTimeout(() => loadController.abort(), 15_000);
       const [candidatesResult, sourcesResult, runsResult] = await Promise.all([
         supabase
           .from("opportunity_candidates")
           .select(opportunityCandidateColumns)
           .order("last_seen_at", { ascending: false, nullsFirst: false })
-          .limit(200),
+          .limit(200)
+          .abortSignal(loadController.signal),
         supabase
           .from("discovery_sources")
           .select(discoverySourceColumns)
-          .order("name_ar", { ascending: true, nullsFirst: false }),
+          .order("name_ar", { ascending: true, nullsFirst: false })
+          .abortSignal(loadController.signal),
         supabase
           .from("discovery_runs")
           .select(discoveryRunColumns)
           .order("started_at", { ascending: false, nullsFirst: false })
-          .limit(20),
+          .limit(20)
+          .abortSignal(loadController.signal),
       ]);
+      window.clearTimeout(loadTimer);
       const errors = [candidatesResult.error, sourcesResult.error, runsResult.error].filter(
         Boolean,
       );
@@ -449,6 +466,7 @@ export function AdminDiscovery({
     const busyKey = sourceSlugs?.length ? `source:${sourceSlugs[0]}` : dryRun ? "dry" : "run";
     setRunBusy(busyKey);
     setRunResult("");
+    setRunCandidates([]);
     setMessage("");
     setRunElapsed(0);
     const startedAt = Date.now();
@@ -458,7 +476,7 @@ export function AdminDiscovery({
     const controller = new AbortController();
     // Backend interactive deadline is 75s; allow a small response margin,
     // but never leave the admin staring at a spinner for minutes.
-    const abortTimer = window.setTimeout(() => controller.abort(), 90_000);
+    const abortTimer = window.setTimeout(() => controller.abort(), 85_000);
     try {
       const response = await fetch(`${apiUrl}/api/v1/admin/discovery/run`, {
         method: "POST",
@@ -530,6 +548,29 @@ export function AdminDiscovery({
         }
       }
       const status = typeof summarySource.status === "string" ? summarySource.status : "";
+      const previews = Array.isArray(summarySource.candidates)
+        ? summarySource.candidates
+            .filter(
+              (item): item is Record<string, unknown> =>
+                Boolean(item) && typeof item === "object",
+            )
+            .map((item) => ({
+              title: typeof item.title === "string" ? item.title : "",
+              provider: typeof item.provider === "string" ? item.provider : undefined,
+              source_url:
+                typeof item.source_url === "string" ? item.source_url : undefined,
+              application_url:
+                typeof item.application_url === "string"
+                  ? item.application_url
+                  : undefined,
+              action: typeof item.action === "string" ? item.action : undefined,
+              status: typeof item.status === "string" ? item.status : undefined,
+              deadline:
+                typeof item.deadline === "string" ? item.deadline : undefined,
+            }))
+            .filter((item) => item.title)
+        : [];
+      setRunCandidates(previews);
       setRunResult(
         [
           dryRun
@@ -558,8 +599,8 @@ export function AdminDiscovery({
       showMessage(
         timedOut
           ? tr(
-              "الاكتشاف أخد أكتر من 90 ثانية واتوقف من الواجهة. حدّثنا القوائم؛ أي مرشحات اتحفظت من مصادر ناجحة هتظهر هنا، وجرّب مصدرًا واحدًا أو أعد المحاولة.",
-              "Discovery exceeded 90 seconds and was stopped in the UI. Lists were refreshed; any candidates saved from successful sources will appear here. Try one source or retry.",
+              "الاكتشاف أخد أكتر من 85 ثانية واتوقف من الواجهة. حدّثنا القوائم؛ أي مرشحات اتحفظت من مصادر ناجحة هتظهر هنا، وجرّب مصدرًا واحدًا أو أعد المحاولة.",
+              "Discovery exceeded 85 seconds and was stopped in the UI. Lists were refreshed; any candidates saved from successful sources will appear here. Try one source or retry.",
             )
           : tr(
               "تعذر الوصول للباك إند لتشغيل الاكتشاف. اتأكد إنه شغال وحاول تاني.",
@@ -572,7 +613,9 @@ export function AdminDiscovery({
       window.clearTimeout(abortTimer);
       setRunBusy(null);
       setRunElapsed(0);
-      await load(false);
+      // Refresh in background: the run result (including dry-run previews)
+      // is already visible and must not wait on Supabase list queries.
+      void load(false);
     }
   }
 
@@ -1891,6 +1934,54 @@ export function AdminDiscovery({
         <p role="status" className="mt-3 break-words rounded-2xl bg-violet-50 p-3.5 text-[15px] leading-6 text-violet-950">
           {runResult}
         </p>
+      )}
+      {runCandidates.length > 0 && (
+        <section className="mt-3 rounded-2xl border border-violet-200 bg-white p-3.5">
+          <h3 className="font-extrabold text-slate-900">
+            {tr(
+              `مرشحات ظهرت في التشغيل (${runCandidates.length}) — راجع العنوان والرابط قبل أي حفظ أو نشر`,
+              `Candidates found in this run (${runCandidates.length}) — review title and link before saving or publishing`,
+            )}
+          </h3>
+          <ul className="mt-2 grid gap-2">
+            {runCandidates.map((candidate, index) => (
+              <li
+                key={`${candidate.source_url ?? candidate.title}-${index}`}
+                className="rounded-xl bg-slate-50 p-3 text-[15px] leading-6"
+              >
+                <p className="font-bold text-slate-900">{candidate.title}</p>
+                <p className="text-slate-600">
+                  {[candidate.provider, candidate.action, candidate.status, candidate.deadline]
+                    .filter(Boolean)
+                    .join(" • ")}
+                </p>
+                <p className="flex flex-wrap gap-x-3 gap-y-1">
+                  {candidate.source_url && (
+                    <a
+                      className="break-all font-bold text-violet-700 underline"
+                      href={candidate.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {tr("رابط المصدر", "Source link")}
+                    </a>
+                  )}
+                  {candidate.application_url &&
+                    candidate.application_url !== candidate.source_url && (
+                      <a
+                        className="break-all font-bold text-violet-700 underline"
+                        href={candidate.application_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {tr("رابط التقديم", "Application link")}
+                      </a>
+                    )}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <div className="mt-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

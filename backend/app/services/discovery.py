@@ -1291,7 +1291,9 @@ class DiscoveryFetcher:
         self.settings = settings
         self.transport = transport
         self._robots_cache: dict[str, RobotFileParser | None] = {}
-        self._robots_lock = threading.Lock()
+        self._robots_errors: dict[str, str] = {}
+        self._robots_locks: dict[str, threading.Lock] = {}
+        self._robots_locks_lock = threading.Lock()
         self._host_semaphores: dict[str, threading.BoundedSemaphore] = {}
         self._host_semaphores_lock = threading.Lock()
 
@@ -1306,19 +1308,32 @@ class DiscoveryFetcher:
             return semaphore
 
     # -- robots ---------------------------------------------------------
+    def _robots_lock_for(self, host: str) -> threading.Lock:
+        with self._robots_locks_lock:
+            return self._robots_locks.setdefault(host, threading.Lock())
+
     def _robots_for(
-        self, url: str, allowed_domains: list[str], *, timeout: float | None = None
+        self, url: str, allowed_domains: list[str], *, deadline: float
     ) -> RobotFileParser | None:
         """Robot parser for the host, or None meaning 'fail closed'.
 
         A 404 robots.txt means no restrictions (standard behaviour). Any
         other failure (network, 5xx, oversize) fails closed: the page is
-        not fetched.
+        not fetched. Locks are per-host and acquisition is bounded by the
+        caller's total fetch deadline, so one slow robots.txt can neither
+        serialize every other host nor block a worker indefinitely.
         """
         host = (urlsplit(url).hostname or "").lower()
-        # Serialize robots lookups so concurrent sources on one host do not
-        # stampede robots.txt; the result is cached for the whole run.
-        with self._robots_lock:
+        if host in self._robots_cache:
+            return self._robots_cache[host]
+        lock = self._robots_lock_for(host)
+        wait = max(0.0, deadline - time.monotonic())
+        if not lock.acquire(timeout=wait):
+            self._robots_errors[host] = (
+                f"robots.txt lookup timed out waiting for {host}"
+            )
+            return None
+        try:
             if host in self._robots_cache:
                 return self._robots_cache[host]
             parser: RobotFileParser | None
@@ -1331,28 +1346,41 @@ class DiscoveryFetcher:
                         self.settings.discovery_max_response_bytes, 512_000
                     ),
                     check_robots=False,
-                    timeout=timeout,
+                    deadline=deadline,
                 )
                 parser = RobotFileParser()
                 parser.parse(
                     content.decode("utf-8", errors="replace").splitlines()
                 )
+                self._robots_errors.pop(host, None)
             except DiscoveryError as exc:
                 parser = RobotFileParser() if "HTTP 404" in str(exc) else None
                 if parser is not None:
                     parser.parse([])
+                    self._robots_errors.pop(host, None)
+                else:
+                    self._robots_errors[host] = str(exc)[:300]
             self._robots_cache[host] = parser
             return parser
+        finally:
+            lock.release()
 
     def robots_allows(
-        self, url: str, allowed_domains: list[str], *, timeout: float | None = None
+        self, url: str, allowed_domains: list[str], *, deadline: float
     ) -> bool:
         if not self.settings.discovery_respect_robots:
             return True
-        parser = self._robots_for(url, allowed_domains, timeout=timeout)
+        parser = self._robots_for(url, allowed_domains, deadline=deadline)
         if parser is None:
             return False  # fail closed
         return parser.can_fetch(self.settings.discovery_user_agent, url)
+
+    def robots_error(self, url: str) -> str:
+        host = (urlsplit(url).hostname or "").lower()
+        detail = self._robots_errors.get(host)
+        if detail:
+            return f"robots.txt unavailable for {host}: {detail}"
+        return f"Blocked by robots.txt for {host} path {urlsplit(url).path or '/'}"
 
     # -- fetching -------------------------------------------------------
     def _fetch_raw(
@@ -1362,33 +1390,39 @@ class DiscoveryFetcher:
         *,
         max_bytes: int,
         check_robots: bool = True,
-        timeout: float | None = None,
+        deadline: float,
     ) -> bytes:
-        fetch_timeout = max(
-            0.1,
-            min(
-                self.settings.discovery_timeout_seconds,
-                timeout if timeout is not None else self.settings.discovery_timeout_seconds,
-            ),
-        )
+        # ``deadline`` is a monotonic total budget covering robots,
+        # redirects, connect, and a slowly-dripping body. httpx timeouts
+        # alone are inactivity limits and do not bound total elapsed time.
         current = url
         for _ in range(4):  # initial request + up to 3 redirects
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise DiscoveryError(
+                    f"Fetch timed out for {urlsplit(current).hostname}"
+                )
             if not host_allowed(current, allowed_domains):
                 raise DiscoveryError(
                     f"URL is not https on an allowed domain: {urlsplit(current).hostname}"
                 )
             if check_robots and not self.robots_allows(
-                current, allowed_domains, timeout=fetch_timeout
+                current, allowed_domains, deadline=deadline
             ):
-                raise DiscoveryError("Blocked by robots.txt (or robots unavailable)")
+                raise DiscoveryError(self.robots_error(current))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise DiscoveryError(
+                    f"Fetch timed out for {urlsplit(current).hostname}"
+                )
             try:
                 with httpx.Client(
                     timeout=httpx.Timeout(
-                        fetch_timeout,
-                        connect=min(3.0, fetch_timeout),
-                        read=fetch_timeout,
-                        write=min(3.0, fetch_timeout),
-                        pool=min(3.0, fetch_timeout),
+                        remaining,
+                        connect=min(3.0, remaining),
+                        read=remaining,
+                        write=min(3.0, remaining),
+                        pool=min(3.0, remaining),
                     ),
                     transport=self.transport,
                     follow_redirects=False,
@@ -1411,6 +1445,10 @@ class DiscoveryFetcher:
                         chunks: list[bytes] = []
                         total = 0
                         for chunk in response.iter_bytes():
+                            if time.monotonic() >= deadline:
+                                raise DiscoveryError(
+                                    f"Fetch timed out for {urlsplit(current).hostname}"
+                                )
                             total += len(chunk)
                             if total > max_bytes:
                                 raise DiscoveryError(
@@ -1437,6 +1475,7 @@ class DiscoveryFetcher:
             ),
         )
         host = (urlsplit(url).hostname or "").lower()
+        deadline = time.monotonic() + fetch_timeout
         semaphore = self._host_semaphore(host)
         if not semaphore.acquire(timeout=fetch_timeout):
             raise DiscoveryError(
@@ -1447,7 +1486,7 @@ class DiscoveryFetcher:
                 url,
                 allowed_domains,
                 max_bytes=self.settings.discovery_max_response_bytes,
-                timeout=fetch_timeout,
+                deadline=deadline,
             )
         finally:
             semaphore.release()
@@ -1468,7 +1507,7 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
     DiscoverySource(
         slug="mcit-news", name_ar="وزارة الاتصالات وتكنولوجيا المعلومات",
         name_en="Ministry of Communications and Information Technology",
-        provider="MCIT", url="https://mcit.gov.eg/",
+        provider="MCIT", url="https://mcit.gov.eg/ar/Whats_New",
         allowed_domains=["mcit.gov.eg"], enabled=True, frequency_hours=12,
     ),
     DiscoverySource(
@@ -1486,7 +1525,7 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
     DiscoverySource(
         slug="emys", name_ar="وزارة الشباب والرياضة",
         name_en="Ministry of Youth and Sports",
-        provider="EMYS", url="https://www.emys.gov.eg/",
+        provider="EMYS", url="https://www.emys.gov.eg/en/news?section=news_en",
         allowed_domains=["emys.gov.eg"], enabled=True, frequency_hours=24,
     ),
     DiscoverySource(
@@ -1499,7 +1538,7 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         slug="mahara-tech-courses", name_ar="مهارة-تك — كل الدورات",
         name_en="Mahara-Tech — All courses",
         provider="ITI Mahara-Tech",
-        url="https://maharatech.gov.eg/course/index.php?categoryid=1",
+        url="https://maharatech.gov.eg/course/index.php?categoryid=254&lang=ar",
         allowed_domains=["maharatech.gov.eg"], enabled=True, frequency_hours=72,
     ),
     DiscoverySource(
@@ -2036,6 +2075,7 @@ async def run_discovery(
     now: datetime | None = None,
     deadline_seconds: float | None = None,
     concurrency: int | None = None,
+    summary: RunSummary | None = None,
 ) -> RunSummary:
     """Run one discovery pass. Dry-run performs zero store writes.
 
@@ -2062,6 +2102,10 @@ async def run_discovery(
             else settings.discovery_scheduled_deadline_seconds
         )
     deadline_seconds = max(0.5, float(deadline_seconds))
+    if interactive:
+        # The admin endpoint promises a partial response within 80s even
+        # if an operator configured a larger interactive value.
+        deadline_seconds = min(deadline_seconds, 75.0)
     # Reserve time to finish/persist the run row and return the response.
     reserve_seconds = min(8.0, max(0.5, deadline_seconds * 0.12))
     work_deadline = monotonic_start + max(0.25, deadline_seconds - reserve_seconds)
@@ -2071,12 +2115,18 @@ async def run_discovery(
         limit = work_deadline if reserve else hard_deadline
         return max(0.0, limit - time.monotonic())
 
-    summary = RunSummary(
-        trigger_type=trigger_type,
-        dry_run=dry_run,
-        started_at=started,
-        deadline_seconds=deadline_seconds,
-    )
+    if summary is None:
+        summary = RunSummary(
+            trigger_type=trigger_type,
+            dry_run=dry_run,
+            started_at=started,
+            deadline_seconds=deadline_seconds,
+        )
+    else:
+        summary.trigger_type = trigger_type
+        summary.dry_run = dry_run
+        summary.started_at = started
+        summary.deadline_seconds = deadline_seconds
     source_ceiling = (
         min(settings.discovery_max_sources,
             settings.discovery_interactive_max_sources)
@@ -2125,13 +2175,30 @@ async def run_discovery(
             executor, lambda: func(*args, **kwargs)
         )
 
+    async def await_with_deadline(awaitable, timeout: float):
+        """Wait with a deadline that can abandon a running sync thread.
+
+        Plain ``wait_for`` around an executor future waits for the thread
+        when cancellation cannot stop it. Shielding lets the caller return
+        a partial result at the deadline while the isolated worker finishes
+        (or remains stuck) without holding the HTTP response.
+        """
+        task = asyncio.ensure_future(awaitable)
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+        except TimeoutError:
+            task.cancel()
+            raise
+
     async def call_store(func, *args, **kwargs):
-        budget = remaining(reserve=False)
+        # One store call must not consume the whole interactive budget;
+        # dedupe/source metadata can degrade to a partial result.
+        budget = min(remaining(reserve=False), 10.0 if interactive else 30.0)
         if budget <= 0:
             raise DiscoveryError("Discovery deadline exceeded")
         try:
-            return await asyncio.wait_for(
-                run_blocking(func, *args, **kwargs), timeout=budget
+            return await await_with_deadline(
+                run_blocking(func, *args, **kwargs), budget
             )
         except TimeoutError as exc:
             raise DiscoveryError("Discovery store operation timed out") from exc
@@ -2196,9 +2263,11 @@ async def run_discovery(
             raise DiscoveryError("Discovery deadline exceeded before fetch")
         timeout = min(settings.discovery_timeout_seconds, budget)
         try:
-            return await asyncio.wait_for(
+            return await await_with_deadline(
                 run_blocking(fetcher.fetch, url, allowed, timeout=timeout),
-                timeout=budget,
+                # Total fetch budget plus scheduling grace; never wait for
+                # the whole run budget on one listing/detail page.
+                min(budget, timeout + 0.5),
             )
         except TimeoutError as exc:
             raise DiscoveryError(
@@ -2285,6 +2354,10 @@ async def run_discovery(
                         if draft.fingerprint in seen_fingerprints:
                             summary.candidates_found += 1
                             summary.duplicates += 1
+                            if len(summary.candidates) < 100:
+                                preview = draft.preview()
+                                preview["action"] = "duplicate"
+                                summary.candidates.append(preview)
                             continue
                         seen_fingerprints.add(draft.fingerprint)
                         use_gemini = (
@@ -2301,8 +2374,8 @@ async def run_discovery(
                         budget = remaining()
                         if budget > 0:
                             try:
-                                draft = await asyncio.wait_for(
-                                    enricher(draft), timeout=budget
+                                draft = await await_with_deadline(
+                                    enricher(draft), budget
                                 )
                             except TimeoutError:
                                 summary.timed_out = True
@@ -2314,6 +2387,10 @@ async def run_discovery(
                         if draft.fingerprint != initial_fingerprint:
                             if draft.fingerprint in seen_fingerprints:
                                 summary.duplicates += 1
+                                if len(summary.candidates) < 100:
+                                    preview = draft.preview()
+                                    preview["action"] = "duplicate"
+                                    summary.candidates.append(preview)
                                 continue
                             seen_fingerprints.add(draft.fingerprint)
                         duplicate_of = find_duplicate(
@@ -2321,20 +2398,28 @@ async def run_discovery(
                             candidates=existing_candidates,
                             opportunities=existing_opportunities,
                         )
-                        try:
-                            action = await call_store(
-                                upsert_candidate,
-                                store, draft,
-                                run_id=run_id, now=utcnow(),
-                                duplicate_of=duplicate_of, dry_run=dry_run,
-                            )
-                        except DiscoveryError as exc:
+                    # Store I/O deliberately outside state_lock: one slow
+                    # candidate save must not block every other source.
+                    try:
+                        action = await call_store(
+                            upsert_candidate,
+                            store, draft,
+                            run_id=run_id, now=utcnow(),
+                            duplicate_of=duplicate_of, dry_run=dry_run,
+                        )
+                    except DiscoveryError as exc:
+                        async with state_lock:
                             summary.errors += 1
                             summary.source_errors.append({
                                 "source": source.slug,
                                 "error": f"Candidate save failed: {exc}"[:500],
                             })
-                            continue
+                            if len(summary.candidates) < 100:
+                                preview = draft.preview()
+                                preview["action"] = "save_failed"
+                                summary.candidates.append(preview)
+                        continue
+                    async with state_lock:
                         if action == "created":
                             summary.candidates_created += 1
                             existing_candidates.append(

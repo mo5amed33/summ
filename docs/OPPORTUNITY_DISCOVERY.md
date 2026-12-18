@@ -22,9 +22,15 @@ action after checking the source, deadline, and eligibility.
    ISF معطّل حتى التحقق من صفحته بعد انتقال النطاق). إعادة تشغيل الهجرة لا
    تمسح تعديلات الأدمن على المصادر (`ON CONFLICT DO NOTHING`).
 
-   Apply the migration first (once). It creates the three discovery tables
-   with admin-only RLS and seeds conservative official sources. This work
-   did **not** run live SQL.
+   بعدها طبّق الهجرة الصغيرة
+   `supabase/migrations/202612180002_discovery_source_urls.sql` مرة واحدة:
+   تحدّث روابط MCIT/EMYS/Mahara-Tech إلى صفحات قوائم رسمية محددة، فقط إذا
+   كانت ما تزال تحمل رابط البذرة الأصلي، فلا تمس تعديلات الأدمن. لم يُشغَّل
+   أي SQL حي من هذا العمل.
+
+   Apply the first migration once, then the small source-URL migration.
+   The latter only updates rows still carrying the original seeded URLs.
+   No live SQL was run by this work.
 
 2. إعدادات الخادم (أسرار في بيئة الاستضافة فقط، لا في الريبو):
 
@@ -83,12 +89,15 @@ POST /api/v1/admin/discovery/run
 المصادر/الصفحات/المرشّحات (جديد/محدّث/مكرر/محفوظ)، أخطاء كل مصدر، ومعاينة
 المرشّحات. يُسجَّل التشغيل في سجل التدقيق (`discovery.run`).
 
-التشغيل اليدوي من الأدمن تفاعلي ومحدود عمدًا: مهلة كلية 75 ثانية، حتى
-7 مصادر و24 صفحة و8 مرشّحات لكل مصدر، مهلة جلب 8 ثوانٍ، وتوازٍ حتى
+التشغيل اليدوي من الأدمن تفاعلي ومحدود عمدًا: مهلة اكتشاف 75 ثانية وحد
+خارجي صارم للـendpoint يرجع `partial` خلال 80 ثانية كحد أقصى حتى لو علّق
+fetch أو store أو audit (الانتظارات محمية بـshield فلا ينتظر إلغاء thread
+متزامن، ومهلة الجلب ميزانية كلية تشمل robots والتحويلات والجسم البطيء).
+حتى 7 مصادر و24 صفحة و8 مرشّحات لكل مصدر، مهلة جلب 8 ثوانٍ، وتوازٍ حتى
 4 مصادر مع حد طلبين متزامنين لكل host واحترام robots. المصدر البطيء يُسجَّل
-ويتُجاوز، ومرشّحات المصادر الناجحة تُحفظ فورًا وترجع النتيجة `partial`
-بدل تعليق الطلب. التشغيل المجدول/CLI يحتفظ بالحدود الأكبر
-(10 مصادر/60 صفحة/25 مرشّحًا افتراضيًا) ومهلة كلية 600 ثانية.
+ويتُجاوز، ومرشّحات المصادر الناجحة ترجع فورًا في `candidates` بعناوينها
+وروابطها للمراجعة (في dry-run دون حفظ). التشغيل المجدول/CLI يحتفظ بالحدود
+الأكبر (10 مصادر/60 صفحة/25 مرشّحًا افتراضيًا) ومهلة كلية 600 ثانية.
 
 ## الجدولة لاحقًا — Azure Container Apps Job (later)
 
@@ -127,6 +136,23 @@ secrets from Azure secret store — never in the repo.
 - قبل تفعيل أي مصدر جديد: افتح صفحته يدويًا، تأكد أنها صفحة قائمة
   إعلانات فعلية، راجع `robots.txt`، ثم شغّل dry-run بمصدر واحد وراجع
   المرشّحات قبل `--write`.
+
+### تدقيق المصادر المحجوبة — 2026-12-18
+
+لم يُعثر على RSS/Atom/sitemap رسمي موثّق لهذه الجهات، فلا تُخترع feeds.
+حُدّثت روابط البذرة إلى صفحات قوائم رسمية تحقق منها يدويًا في هذا التاريخ،
+مع بقاء فحص robots وقت الجلب هو الحكم (fail-closed):
+
+| المصدر | الرابط الرسمي | ملاحظة |
+|---|---|---|
+| MCIT | `https://mcit.gov.eg/ar/Whats_New` | «الجديد في الوزارة» بدل الصفحة الرئيسية |
+| EMYS | `https://www.emys.gov.eg/en/news?section=news_en` | قائمة أخبار بدل الرئيسية؛ 403 حي سابقًا يبقى خطأ صريحًا إن تكرر، بلا انتحال متصفح |
+| Mahara-Tech | `https://maharatech.gov.eg/course/index.php?categoryid=254&lang=ar` | كل الكورسات بدل تصنيف جزئي |
+| MOE | `https://moe.gov.eg/what-s-on/news` | قائمة الأخبار الرسمية الحالية؛ لا بديل feed موثّق |
+
+أخطاء robots الآن تميّز بين «غير متاح» (مع سبب الجلب) و«محجوب بقاعدة»،
+حتى يقرر الأدمن تعطيل مصدر يمنع الجلب الآلي بدل إعادة محاولات صامتة.
+لا تجاوز لـrobots/CAPTCHA/login/paywall أبدًا.
 
 ## الاستخراج والثقة — Extraction rules
 
