@@ -42,9 +42,9 @@ export const defaultFooterSettings: FooterSettings = {
   brandNameAr: "SUMM",
   brandNameEn: "SUMM",
   descriptionAr:
-    "فرص ومنح وتدريبات مناسبة لمرحلتك وصفك، مع بوصلة ومتابعة مواعيد تساعدك ما تضيعش فرصتك الجاية.",
+    "فرص ومنح وتدريبات مناسبة لمرحلتك وصفك، مع مساعد SUMM ومتابعة مواعيد تساعدك ما تضيعش فرصتك الجاية.",
   descriptionEn:
-    "Opportunities, scholarships, and training matched to your stage and grade, with Bousala and deadline tracking so you do not miss what is next.",
+    "Opportunities, scholarships, and training matched to your stage and grade, with SUMM Assistant and deadline tracking so you do not miss what is next.",
   email: "",
   phone: "",
   addresses: [],
@@ -55,7 +55,7 @@ export const defaultFooterSettings: FooterSettings = {
       titleEn: "Platform",
       links: [
         { labelAr: "فرصي", labelEn: "My opportunities", href: "/dashboard" },
-        { labelAr: "بوصلة", labelEn: "Bousala", href: "/assistant" },
+        { labelAr: "مساعد SUMM", labelEn: "SUMM Assistant", href: "/assistant" },
         { labelAr: "متابعة المواعيد", labelEn: "Deadlines", href: "/deadlines" },
         { labelAr: "كورساتي", labelEn: "My courses", href: "/courses" },
       ],
@@ -106,6 +106,62 @@ export const defaultFooterSettings: FooterSettings = {
   copyrightAr: "© {year} SUMM. جميع الحقوق محفوظة.",
   copyrightEn: "© {year} SUMM. All rights reserved.",
 };
+
+/** Navigation ids that may appear in the admin-configured top header.
+ * Must stay in sync with the catalog in `@/lib/navigation`. */
+export const HEADER_NAV_IDS = [
+  "dashboard",
+  "assistant",
+  "notes",
+  "deadlines",
+  "courses",
+  "ministry-apps",
+  "university-apps",
+  "settings",
+  "stage-change",
+  "admin",
+] as const;
+
+export type HeaderNavId = (typeof HEADER_NAV_IDS)[number];
+
+export const MAX_HEADER_ITEMS = 5;
+
+export type HeaderSettings = {
+  items: string[];
+};
+
+export const defaultHeaderSettings: HeaderSettings = {
+  items: ["dashboard", "assistant", "deadlines", "courses"],
+};
+
+export function cloneHeaderSettings(settings: HeaderSettings): HeaderSettings {
+  return { items: [...settings.items] };
+}
+
+/**
+ * Keeps only known navigation ids, in their stored order, without
+ * duplicates, capped at MAX_HEADER_ITEMS. A missing/malformed value (or a
+ * non-empty list with no known ids) falls back to the defaults, while an
+ * intentionally empty list stays empty.
+ */
+export function normalizeHeaderSettings(value: unknown): HeaderSettings {
+  if (!isRecord(value) || !Array.isArray(value.items)) {
+    return cloneHeaderSettings(defaultHeaderSettings);
+  }
+  const known = new Set<string>(HEADER_NAV_IDS);
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const item of value.items) {
+    if (typeof item !== "string" || !known.has(item) || seen.has(item)) continue;
+    seen.add(item);
+    items.push(item);
+    if (items.length >= MAX_HEADER_ITEMS) break;
+  }
+  if (items.length === 0 && value.items.length > 0) {
+    return cloneHeaderSettings(defaultHeaderSettings);
+  }
+  return { items };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));

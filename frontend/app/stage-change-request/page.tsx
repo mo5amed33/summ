@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogoutButton } from "@/components/logout-button";
 import { SegmentPicker } from "@/components/segment-picker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -169,11 +168,10 @@ export default function StageChangeRequestPage() {
 
   return (
     <section className="mx-auto max-w-4xl py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
         <Link href="/dashboard" className="font-bold text-violet-800">
           رجوع لفرصي
         </Link>
-        <LogoutButton />
       </div>
       <Card className="mt-5">
         <h1 className="text-4xl font-black">طلب تغيير البيانات الأكاديمية</h1>

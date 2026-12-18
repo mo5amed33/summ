@@ -1,9 +1,61 @@
 @import "tailwindcss";
 
+/*
+ * SUMM color system
+ *   brand   violet  — primary identity, primary actions
+ *   accent  teal    — interactive highlights / links / success-adjacent cues
+ *   ink     navy    — text
+ *   surface         — cards, header, drawer, bottom nav
+ *   muted           — secondary text
+ *   border          — hairlines
+ *   warning orange  — deadline / attention notices only
+ *   danger  red     — errors and destructive actions only
+ * Pages still use Tailwind palette utilities (bg-white, text-slate-600, …);
+ * the `.dark` overrides below remap those utilities onto these variables so
+ * every existing screen gets a real dark theme without per-page rewrites.
+ * These rules are intentionally unlayered: unlayered author CSS wins over
+ * Tailwind's layered utilities, including hover/focus variants.
+ */
 :root {
-  --background: #f7f8fc;
-  --foreground: #172033;
+  color-scheme: light;
   --brand: #5b4bdb;
+  --brand-strong: #4c3ec4;
+  --brand-soft: #efecfd;
+  --accent: #0f766e;
+  --accent-soft: #e0f5f1;
+  --ink: #17233f;
+  --surface: #ffffff;
+  --surface-muted: #eef1f8;
+  --background: #f7f8fc;
+  --foreground: var(--ink);
+  --muted: #55617a;
+  --border: #d9e0ee;
+  --warning: #c2410c;
+  --warning-soft: #fff4e5;
+  --danger: #b91c1c;
+  --danger-soft: #fdecec;
+  --navy: #0b1730;
+}
+
+.dark {
+  color-scheme: dark;
+  --brand: #a394ff;
+  --brand-strong: #c2b8ff;
+  --brand-soft: #2a2350;
+  --accent: #2dd4bf;
+  --accent-soft: #0d3330;
+  --ink: #edf1fd;
+  --surface: #131c33;
+  --surface-muted: #1b2745;
+  --background: #0a1122;
+  --foreground: var(--ink);
+  --muted: #a9b6d4;
+  --border: #2b3a5f;
+  --warning: #fda55c;
+  --warning-soft: #3d2712;
+  --danger: #f98a8a;
+  --danger-soft: #3f1a20;
+  --navy: #060d1d;
 }
 
 * {
@@ -19,8 +71,36 @@ body {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Inter first: Latin letters and digits render in Inter, Arabic glyphs
+     (absent from Inter) fall through to IBM Plex Sans Arabic. */
+  font-family:
+    var(--font-latin), var(--font-arabic), "Segoe UI", Tahoma, Arial,
+    sans-serif;
   -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+/* Numbers, emails, and other LTR runs stay in Inter with tabular figures. */
+[dir="ltr"],
+input[type="email"],
+input[type="tel"],
+input[type="url"],
+input[type="number"],
+input[type="date"],
+input[type="time"] {
+  font-family:
+    var(--font-latin), var(--font-arabic), "Segoe UI", Tahoma, Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 img,
@@ -35,11 +115,240 @@ input,
 select,
 textarea {
   font-size: 16px;
+  font-family: inherit;
+  color: inherit;
 }
 
 button,
 a {
   -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--brand-soft);
+  color: var(--ink);
+}
+
+/* Header surface (kept in CSS so it follows the theme variables). */
+.summ-site-header {
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+/* Theme toggle: show the moon in light mode, the sun in dark mode. */
+.summ-theme-icon-sun {
+  display: none;
+}
+.dark .summ-theme-icon-sun {
+  display: block;
+}
+.dark .summ-theme-icon-moon {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dark theme remapping of the palette utilities used across pages.    */
+/* ------------------------------------------------------------------ */
+
+/* Surfaces */
+.dark .bg-white,
+.dark .bg-white\/95 {
+  background-color: var(--surface);
+}
+.dark .bg-slate-50,
+.dark .bg-slate-100 {
+  background-color: var(--surface-muted);
+}
+.dark .bg-slate-800 {
+  background-color: var(--surface-muted);
+}
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover {
+  background-color: color-mix(in srgb, var(--surface-muted) 72%, var(--brand-soft));
+}
+.dark .bg-violet-50,
+.dark .bg-violet-50\/50,
+.dark .bg-violet-100 {
+  background-color: var(--brand-soft);
+}
+.dark .hover\:bg-violet-50:hover,
+.dark .hover\:bg-violet-100:hover {
+  background-color: color-mix(in srgb, var(--brand-soft) 78%, var(--surface-muted));
+}
+.dark .bg-violet-200 {
+  background-color: #3a2f73;
+}
+.dark .bg-amber-50,
+.dark .bg-amber-100 {
+  background-color: var(--warning-soft);
+}
+.dark .bg-amber-200 {
+  background-color: #6b4423;
+}
+.dark .bg-red-50,
+.dark .bg-red-100 {
+  background-color: var(--danger-soft);
+}
+.dark .hover\:bg-red-50:hover {
+  background-color: color-mix(in srgb, var(--danger-soft) 75%, var(--surface-muted));
+}
+.dark .bg-emerald-50,
+.dark .bg-emerald-100,
+.dark .bg-teal-50,
+.dark .bg-teal-100 {
+  background-color: var(--accent-soft);
+}
+
+/* Text — slate scale inverts so 900 stays the strongest, 300 the faintest
+   (the already-dark footer keeps readable light text under these rules). */
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: var(--ink);
+}
+.dark .text-slate-700 {
+  color: #d5ddf2;
+}
+.dark .text-slate-600,
+.dark .text-slate-500 {
+  color: var(--muted);
+}
+.dark .text-slate-400 {
+  color: #93a3c4;
+}
+.dark .text-slate-300 {
+  color: #c3cde6;
+}
+.dark .text-slate-200 {
+  color: #dde4f5;
+}
+.dark .text-violet-950,
+.dark .text-violet-900,
+.dark .text-violet-800 {
+  color: var(--brand-strong);
+}
+.dark .text-violet-700,
+.dark .text-violet-600 {
+  color: var(--brand);
+}
+.dark .hover\:text-violet-800:hover,
+.dark .hover\:text-violet-900:hover {
+  color: var(--brand-strong);
+}
+.dark .text-amber-900,
+.dark .text-amber-800,
+.dark .text-amber-700 {
+  color: var(--warning);
+}
+.dark .text-red-900,
+.dark .text-red-800,
+.dark .text-red-700 {
+  color: var(--danger);
+}
+.dark .text-emerald-900,
+.dark .text-emerald-800,
+.dark .text-emerald-700,
+.dark .text-teal-800,
+.dark .text-teal-700 {
+  color: var(--accent);
+}
+
+/* Borders and rings */
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-200\/70,
+.dark .border-slate-300 {
+  border-color: var(--border);
+}
+.dark .border-slate-800 {
+  border-color: var(--border);
+}
+.dark .hover\:border-slate-300:hover,
+.dark .hover\:border-slate-400:hover {
+  border-color: #42558a;
+}
+.dark .border-violet-200,
+.dark .border-violet-300 {
+  border-color: #463a8f;
+}
+.dark .hover\:border-violet-300:hover,
+.dark .hover\:border-violet-400:hover {
+  border-color: #6a58c9;
+}
+.dark .border-amber-200,
+.dark .border-amber-300 {
+  border-color: #7c4a1e;
+}
+.dark .border-red-200,
+.dark .border-red-300 {
+  border-color: #8a3238;
+}
+.dark .border-emerald-200,
+.dark .border-emerald-300,
+.dark .border-teal-200,
+.dark .border-teal-300 {
+  border-color: #14544d;
+}
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border);
+}
+.dark .focus\:ring-violet-100:focus {
+  --tw-ring-color: var(--brand-soft);
+}
+.dark .focus\:border-violet-600:focus,
+.dark .focus\:border-violet-500:focus {
+  border-color: var(--brand);
+}
+
+/* Form fields */
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #7f8fb5;
+  opacity: 1;
+}
+.dark input:disabled,
+.dark select:disabled,
+.dark textarea:disabled {
+  background-color: var(--surface);
+  color: var(--muted);
+}
+.dark input[type="checkbox"],
+.dark input[type="radio"] {
+  accent-color: var(--brand);
+}
+
+/* Chrome: header, footer, drawer, bottom nav */
+.dark header {
+  color: var(--ink);
+}
+.dark footer {
+  background-color: var(--navy);
+}
+.dark aside#summ-mobile-drawer {
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 60px rgb(0 0 0 / 0.55);
+}
+.dark .summ-bottom-nav {
+  background-color: color-mix(in srgb, var(--surface) 96%, transparent);
+  border-top-color: var(--border);
+  box-shadow: 0 -8px 30px rgb(0 0 0 / 0.45);
+}
+
+/* Softer shadows on dark surfaces */
+.dark .shadow-sm,
+.dark .shadow,
+.dark .shadow-lg,
+.dark .shadow-xl,
+.dark .shadow-2xl {
+  --tw-shadow-color: rgb(0 0 0 / 0.5);
 }
 
 /* Lightweight, CSS-only motion for the mobile workspace. */

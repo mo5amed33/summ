@@ -269,7 +269,7 @@ export default function CoursesPage() {
       ) : courses.length === 0 ? (
         <StateCard
           title={tr("لسه ما ضفتش كورسات", "No courses yet")}
-          description={tr("ضيف أول كورس من النموذج اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان بوصلة تتابعك.", "Add your first course above, then connect its tasks to deadlines so Bousala can follow up.")}
+          description={tr("ضيف أول كورس من النموذج اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان مساعد SUMM يتابعك.", "Add your first course above, then connect its tasks to deadlines so SUMM Assistant can follow up.")}
         />
       ) : (
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">

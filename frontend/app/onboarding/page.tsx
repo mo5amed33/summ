@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { LogoutButton } from "@/components/logout-button";
 import { SegmentPicker } from "@/components/segment-picker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -238,11 +237,10 @@ export default function OnboardingPage() {
 
   return (
     <section className="mx-auto max-w-4xl py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
         <Link href="/" className="font-bold text-violet-800">
           رجوع للرئيسية
         </Link>
-        <LogoutButton />
       </div>
 
       <Card className="mt-5">

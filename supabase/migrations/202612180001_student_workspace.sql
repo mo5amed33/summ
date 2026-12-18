@@ -20,8 +20,8 @@
 --   only to an onboarded profile in that stage whose exact grade, education
 --   system, and track (where the stage has one) match. Empty arrays mean
 --   unrestricted only within that row's stage.
--- * Site settings (currently the editable footer) are publicly readable so
---   signed-out visitors see the same footer; only admins may write them.
+-- * Site settings (the editable header and footer) are publicly readable so
+--   signed-out visitors see the same header/footer; only admins may write them.
 -- * Opportunity discovery tables (sources/runs/candidates) are admin-only;
 --   candidates are a review queue and are never auto-published.
 
@@ -586,8 +586,11 @@ on conflict (slug) do nothing;
 -- Public, admin-editable site configuration. The footer is stored as one
 -- structured JSON document so Mohamed can edit bilingual copy, contact
 -- details, social links, and ordered link columns from the admin UI without
--- a schema change for every footer field. The frontend validates/normalizes
--- this shape and falls back locally if the row/table is unavailable.
+-- a schema change for every footer field. The header row stores the ordered
+-- navigation ids shown in the top bar (key='header', {"items": [...]}, at
+-- most 5 known ids; the frontend enforces that). The frontend
+-- validates/normalizes both shapes and falls back locally if a row/table is
+-- unavailable.
 create table if not exists public.site_settings (
   key text primary key check (key ~ '^[a-z0-9]+(?:_[a-z0-9]+)*$'),
   value jsonb not null check (
@@ -605,8 +608,8 @@ values (
   '{
     "brandNameAr": "SUMM",
     "brandNameEn": "SUMM",
-    "descriptionAr": "فرص ومنح وتدريبات مناسبة لمرحلتك وصفك، مع بوصلة ومتابعة مواعيد تساعدك ما تضيعش فرصتك الجاية.",
-    "descriptionEn": "Opportunities, scholarships, and training matched to your stage and grade, with Bousala and deadline tracking so you do not miss what is next.",
+    "descriptionAr": "فرص ومنح وتدريبات مناسبة لمرحلتك وصفك، مع مساعد SUMM ومتابعة مواعيد تساعدك ما تضيعش فرصتك الجاية.",
+    "descriptionEn": "Opportunities, scholarships, and training matched to your stage and grade, with SUMM Assistant and deadline tracking so you do not miss what is next.",
     "email": "",
     "phone": "",
     "addresses": [],
@@ -617,7 +620,7 @@ values (
         "titleEn": "Platform",
         "links": [
           {"labelAr": "فرصي", "labelEn": "My opportunities", "href": "/dashboard"},
-          {"labelAr": "بوصلة", "labelEn": "Bousala", "href": "/assistant"},
+          {"labelAr": "مساعد SUMM", "labelEn": "SUMM Assistant", "href": "/assistant"},
           {"labelAr": "متابعة المواعيد", "labelEn": "Deadlines", "href": "/deadlines"},
           {"labelAr": "كورساتي", "labelEn": "My courses", "href": "/courses"}
         ]
@@ -656,6 +659,13 @@ values (
     "copyrightAr": "© {year} SUMM. جميع الحقوق محفوظة.",
     "copyrightEn": "© {year} SUMM. All rights reserved."
   }'::jsonb
+)
+on conflict (key) do nothing;
+
+insert into public.site_settings (key, value)
+values (
+  'header',
+  '{"items": ["dashboard", "assistant", "deadlines", "courses"]}'::jsonb
 )
 on conflict (key) do nothing;
 

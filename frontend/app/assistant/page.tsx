@@ -31,18 +31,18 @@ export default function AssistantPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
-        setAnswer(tr("لازم تسجل دخولك الأول عشان بوصلة تقدر تشوف الفرص المناسبة لبياناتك.", "Log in first so Bousala can see opportunities matching your profile."));
+        setAnswer(tr("لازم تسجل دخولك الأول عشان مساعد SUMM يقدر يشوف الفرص المناسبة لبياناتك.", "Log in first so SUMM Assistant can see opportunities matching your profile."));
       } else if (response.status === 409) {
-        setAnswer(tr("كمّل بياناتك الأول، وبعدها بوصلة هتقدر ترد من الفرص المناسبة لمرحلتك وصفك.", "Complete your profile first so Bousala can answer from opportunities matching your stage and grade."));
+        setAnswer(tr("كمّل بياناتك الأول، وبعدها مساعد SUMM هيقدر يرد من الفرص المناسبة لمرحلتك وصفك.", "Complete your profile first so SUMM Assistant can answer from opportunities matching your stage and grade."));
       } else if (response.status === 429) {
-        setAnswer(tr("وصلت لحد استخدام بوصلة النهارده. جرّب تاني بكرة أو تواصل مع الدعم.", "You reached today’s Bousala limit. Try again tomorrow or contact support."));
+        setAnswer(tr("وصلت لحد استخدام مساعد SUMM النهارده. جرّب تاني بكرة أو تواصل مع الدعم.", "You reached today’s SUMM Assistant limit. Try again tomorrow or contact support."));
       } else if (!response.ok) {
-        setAnswer(tr("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.", "Bousala is unavailable right now. Try again shortly."));
+        setAnswer(tr("مساعد SUMM غير متاح حاليًا. جرّب تاني بعد شوية.", "SUMM Assistant is unavailable right now. Try again shortly."));
       } else {
         setAnswer(data.answer ?? tr("تعذر الحصول على رد.", "Could not get a reply."));
       }
     } catch {
-      setAnswer(tr("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.", "Bousala is unavailable right now. Try again shortly."));
+      setAnswer(tr("مساعد SUMM غير متاح حاليًا. جرّب تاني بعد شوية.", "SUMM Assistant is unavailable right now. Try again shortly."));
     } finally {
       setLoading(false);
     }
@@ -50,8 +50,8 @@ export default function AssistantPage() {
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
-      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">{tr("بوصلة", "Bousala")}</h1>
-      <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM’s assistant answers only from opportunities visible to your profile.")}</p>
+      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl"><span aria-hidden="true">◎ </span>{tr("مساعد SUMM", "SUMM Assistant")}</h1>
+      <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM Assistant answers only from opportunities visible to your profile.")}</p>
       <Card className="mt-4">
         <textarea
           className="min-h-24 w-full rounded-2xl border border-slate-300 p-3.5 text-base leading-6 outline-none focus:border-violet-600 focus:ring-4 focus:ring-violet-100"
@@ -60,7 +60,7 @@ export default function AssistantPage() {
           placeholder={tr("إيه الفرص المناسبة ليا؟", "What opportunities are right for me?")}
         />
         <Button className="mt-4" onClick={ask} disabled={loading}>
-          {loading ? tr("جاري التفكير...", "Thinking...") : tr("اسأل بوصلة", "Ask Bousala")}
+          {loading ? tr("جاري التفكير...", "Thinking...") : tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
         </Button>
         {answer && <p className="mt-4 rounded-2xl bg-violet-50 p-4 text-[15px] leading-7">{answer}</p>}
       </Card>

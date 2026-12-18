@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AdminDiscovery } from "@/components/admin-discovery";
 import { AdminFooterEditor } from "@/components/admin-footer-editor";
+import { AdminHeaderEditor } from "@/components/admin-header-editor";
 import { AdminOpportunityForm } from "@/components/admin-opportunity-form";
 import { AdminMinistryApps } from "@/components/admin-ministry-apps";
 import { AdminUniversityApps } from "@/components/admin-university-apps";
-import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -359,7 +359,6 @@ export default function AdminPage() {
             <Link href="/dashboard" className="text-violet-800">
               الذهاب لفرصي
             </Link>
-            <LogoutButton />
           </div>
         </Card>
       </section>
@@ -368,16 +367,15 @@ export default function AdminPage() {
 
   return (
     <section className="py-4 sm:py-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
         <div className="min-w-0">
           <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
           <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
             أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص واكتشاف
-            الفرص ومراجعتها وتطبيقات الوزارات وتطبيقات الجامعة والفوتر
+            الفرص ومراجعتها وتطبيقات الوزارات وتطبيقات الجامعة والهيدر والفوتر
             وطلبات تغيير المرحلة.
           </p>
         </div>
-        <LogoutButton className="min-h-11 rounded-full border border-violet-700 px-4 py-2" />
       </div>
 
       <nav
@@ -389,6 +387,7 @@ export default function AdminPage() {
           ["#discovery-admin", "اكتشاف الفرص"],
           ["#ministry-apps-admin", "تطبيقات الوزارات"],
           ["#university-apps-admin", "تطبيقات الجامعة"],
+          ["#header-editor", "الهيدر"],
           ["#footer-editor", "الفوتر"],
           ["#stage-requests-admin", "طلبات المرحلة"],
         ].map(([href, label]) => (
@@ -604,6 +603,7 @@ export default function AdminPage() {
       />
       <AdminMinistryApps adminId={admin.id} />
       <AdminUniversityApps adminId={admin.id} />
+      <AdminHeaderEditor adminId={admin.id} />
       <AdminFooterEditor adminId={admin.id} />
 
       <Card id="stage-requests-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">

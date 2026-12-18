@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { LogoutButton } from "@/components/logout-button";
 import {
   ChoiceCards,
   MessageBanner,
@@ -347,11 +346,10 @@ export default function SettingsPage() {
         <p className="mt-2 leading-7 text-slate-600">
           مرحلتك وصفك ونظام تعليمك مقفولين لحماية العزل. تغييرهم بيتم بطلب مراجعة، لكن اهتماماتك تقدر تغيرها من فرصي.
         </p>
-        <div className="mt-4 flex flex-col gap-2 min-[430px]:flex-row min-[430px]:flex-wrap">
+        <div className="mt-4">
           <Link href="/stage-change-request" className={secondaryButtonClass}>
             {tr("طلب تغيير المرحلة", "Request a stage change")}
           </Link>
-          <LogoutButton className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2" />
         </div>
       </Card>
     </section>

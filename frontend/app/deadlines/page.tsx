@@ -267,7 +267,7 @@ function DeadlinesContent() {
       </div>
 
       <Card className="mt-3 border-violet-200 bg-violet-50 p-4">
-        <h2 className="text-xl font-black text-violet-950">خطة بوصلة للأسبوع</h2>
+        <h2 className="text-xl font-black text-violet-950">{tr("خطة مساعد SUMM للأسبوع", "Your SUMM Assistant weekly plan")}</h2>
         {planTasks.length === 0 ? (
           <p className="mt-2 leading-7 text-violet-900">
             مفيش مهام مفتوحة مستحقة خلال 7 أيام. ضيف مهمة جديدة لو عندك ديدلاين قريب.

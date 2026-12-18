@@ -71,6 +71,17 @@ social links, ordered bilingual link columns, privacy/terms links, and
 copyright text from `/admin`. If the table/row is unavailable before the
 migration is applied, the frontend renders bundled defaults.
 
+The top header is configured the same way under `key='header'` as
+`{"items": [...]}`: an ordered list of navigation ids (`dashboard`,
+`assistant`, `notes`, `deadlines`, `courses`, `ministry-apps`,
+`university-apps`, `settings`, `stage-change`, `admin`), capped at 5.
+The migration seeds `["dashboard", "assistant", "deadlines", "courses"]`;
+Mohamed edits the selection and order from the header editor in `/admin`
+(toggle cards, up/down ordering, live top-bar preview). Unknown or
+duplicate ids are dropped by the frontend, which falls back to the seeded
+defaults when the row/table is unavailable. Logout lives only in the
+drawer, not on the admin page.
+
 ## Frontend routes
 
 - `/courses` — personal course CRUD.
@@ -82,9 +93,9 @@ migration is applied, the frontend renders bundled defaults.
 - `/settings` — WhatsApp number/opt-in, reminder mode, study time, quiet
   hours, timezone, and daily-digest preference.
 
-The drawer contains فرصي، بوصلة، ملاحظاتي، متابعة المواعيد، كورساتي،
+The drawer contains فرصي، مساعد SUMM، ملاحظاتي، متابعة المواعيد، كورساتي،
 دليل تطبيقات الجامعة (university profiles only), الإعدادات, and logout.
-The mobile bottom navigation contains فرصي، بوصلة، مواعيدي، كورساتي and
+The mobile bottom navigation contains فرصي، مساعد SUMM، مواعيدي، كورساتي and
 respects the device safe area.
 
 ## WhatsApp reminder scheduler

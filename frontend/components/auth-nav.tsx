@@ -5,47 +5,19 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogoutButton } from "@/components/logout-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
-
-type NavItem = {
-  href: string;
-  labelAr: string;
-  labelEn: string;
-  icon: string;
-  universityOnly?: boolean;
-  onboardedOnly?: boolean;
-  adminOnly?: boolean;
-};
-
-const signedInItems: NavItem[] = [
-  { href: "/dashboard", labelAr: "فرصي", labelEn: "My opportunities", icon: "◈" },
-  { href: "/assistant", labelAr: "بوصلة", labelEn: "Bousala", icon: "◎" },
-  { href: "/notes", labelAr: "ملاحظاتي", labelEn: "My notes", icon: "▤" },
-  { href: "/deadlines", labelAr: "متابعة المواعيد", labelEn: "Deadlines", icon: "◷" },
-  { href: "/courses", labelAr: "كورساتي", labelEn: "My courses", icon: "▦" },
-  {
-    href: "/ministry-apps",
-    labelAr: "تطبيقات الوزارات", labelEn: "Ministry apps",
-    icon: "▦",
-    onboardedOnly: true,
-  },
-  {
-    href: "/university-apps",
-    labelAr: "دليل تطبيقات الجامعة", labelEn: "University apps",
-    icon: "▣",
-    universityOnly: true,
-  },
-  { href: "/settings", labelAr: "الإعدادات", labelEn: "Settings", icon: "⚙" },
-  { href: "/admin", labelAr: "الإدارة", labelEn: "Admin", icon: "◆", adminOnly: true },
-];
-
-const bottomItems: NavItem[] = [
-  { href: "/dashboard", labelAr: "فرصي", labelEn: "My opportunities", icon: "◈" },
-  { href: "/assistant", labelAr: "بوصلة", labelEn: "Bousala", icon: "◎" },
-  { href: "/deadlines", labelAr: "مواعيدي", labelEn: "Deadlines", icon: "◷" },
-  { href: "/courses", labelAr: "كورساتي", labelEn: "My courses", icon: "▦" },
-];
+import {
+  bottomNavigationItemIds,
+  defaultHeaderItemIds,
+  filterNavigationItems,
+  maxHeaderItems,
+  normalizeHeaderItemIds,
+  type NavigationContext,
+  type NavigationItem,
+  type NavigationItemId,
+} from "@/lib/navigation";
 
 export function AuthNav() {
   const pathname = usePathname();
@@ -56,9 +28,33 @@ export function AuthNav() {
   const [isOnboarded, setIsOnboarded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  // Admin-chosen desktop header order (site_settings key "header"). Starts
+  // from the bundled default so the header is correct before the fetch, and
+  // stays on it when the table/row does not exist yet or the read fails.
+  const [headerItemIds, setHeaderItemIds] = useState<readonly NavigationItemId[]>(
+    defaultHeaderItemIds,
+  );
 
   useEffect(() => {
     setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", "header")
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active || error || !data) return;
+        const normalized = normalizeHeaderItemIds(data.value);
+        if (normalized) setHeaderItemIds(normalized);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -123,55 +119,116 @@ export function AuthNav() {
     };
   }, [drawerOpen]);
 
-  const visibleItems = useMemo(
+  const context = useMemo<NavigationContext>(
+    () => ({
+      signedIn: Boolean(signedIn),
+      isAdmin,
+      isUniversity,
+      isOnboarded,
+    }),
+    [signedIn, isAdmin, isUniversity, isOnboarded],
+  );
+
+  // Drawer: full catalog in catalog order, filtered for this user. For a
+  // guest this yields only the guest-visible entry points.
+  const drawerItems = useMemo(() => filterNavigationItems(context), [context]);
+  // Desktop header: the saved order (max 5), still filtered for this user.
+  const headerItems = useMemo(
+    () => filterNavigationItems(context, headerItemIds).slice(0, maxHeaderItems),
+    [context, headerItemIds],
+  );
+  const bottomItems = useMemo(
     () =>
-      signedInItems.filter(
-        (item) =>
-          (!item.universityOnly || isUniversity) &&
-          (!item.onboardedOnly || isOnboarded) &&
-          (!item.adminOnly || isAdmin),
+      filterNavigationItems(
+        { ...context, signedIn: true, isOnboarded: true, isUniversity: true },
+        bottomNavigationItemIds,
       ),
-    [isAdmin, isOnboarded, isUniversity],
+    [context],
   );
 
   function isActive(href: string) {
     return pathname === href || pathname.startsWith(`${href}/`);
   }
 
+  function drawerLink(item: NavigationItem) {
+    return (
+      <Link
+        key={item.id}
+        href={item.href}
+        aria-current={isActive(item.href) ? "page" : undefined}
+        className={`flex min-h-11 items-center gap-2.5 rounded-full px-3.5 py-2 text-[15px] font-bold transition ${
+          isActive(item.href)
+            ? "bg-violet-700 text-white"
+            : "bg-slate-50 text-slate-800 hover:bg-violet-50"
+        }`}
+      >
+        <span aria-hidden="true" className="w-6 text-center text-xl leading-none">
+          {item.icon}
+        </span>
+        <span className="min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
+      </Link>
+    );
+  }
+
+  const languageSection = (
+    <section aria-label="Language" className="mt-5 border-t border-slate-100 pt-4">
+      <h2 className="px-1 text-sm font-extrabold text-slate-500">Language</h2>
+      <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Language">
+        <button
+          type="button"
+          aria-pressed={language === "ar"}
+          onClick={() => setLanguage("ar")}
+          className={`min-h-11 rounded-full border px-3 py-2 text-[15px] font-bold ${language === "ar" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-800"}`}
+        >
+          العربية
+        </button>
+        <button
+          type="button"
+          aria-pressed={language === "en"}
+          onClick={() => setLanguage("en")}
+          className={`min-h-11 rounded-full border px-3 py-2 text-[15px] font-bold ${language === "en" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-800"}`}
+        >
+          English
+        </button>
+      </div>
+    </section>
+  );
+
   return (
     <>
       <div className="flex items-center gap-2">
+        {/* Desktop header items only; on mobile the header is logo + theme
+            toggle + hamburger, and navigation lives in the drawer/bottom nav. */}
         <nav aria-label={tr("التنقل الرئيسي", "Main navigation")} className="hidden items-center gap-1 font-bold lg:flex">
-          {signedIn ? (
-            <>
-              {visibleItems.slice(0, 4).map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={isActive(item.href) ? "page" : undefined}
-                  className={`inline-flex min-h-11 items-center rounded-xl px-3 py-2 transition hover:bg-violet-50 ${
-                    isActive(item.href) ? "bg-violet-100 text-violet-900" : ""
-                  }`}
-                >
-                  {tr(item.labelAr, item.labelEn)}
-                </Link>
-              ))}
-              <LogoutButton className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 hover:bg-violet-50" />
-            </>
-          ) : (
+          {signedIn === true &&
+            headerItems.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                aria-current={isActive(item.href) ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-xl px-3 py-2 transition hover:bg-violet-50 ${
+                  isActive(item.href) ? "bg-violet-100 text-violet-900" : ""
+                }`}
+              >
+                {tr(item.labelAr, item.labelEn)}
+              </Link>
+            ))}
+          {signedIn === false && (
             <>
               <Link href="/login" className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 hover:bg-violet-50">
-                تسجيل الدخول
+                {tr("تسجيل الدخول", "Log in")}
               </Link>
               <Link
                 href="/signup"
                 className="inline-flex min-h-11 items-center rounded-xl bg-violet-700 px-4 py-2 text-white hover:bg-violet-800"
               >
-                إنشاء حساب
+                {tr("إنشاء حساب", "Create account")}
               </Link>
             </>
           )}
         </nav>
+
+        <ThemeToggle />
 
         <button
           type="button"
@@ -179,7 +236,7 @@ export function AuthNav() {
           aria-expanded={drawerOpen}
           aria-controls="summ-mobile-drawer"
           onClick={() => setDrawerOpen(true)}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-violet-200 bg-white text-violet-900 shadow-sm transition hover:bg-violet-50"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-violet-200 bg-white text-violet-900 shadow-sm transition hover:bg-violet-50"
         >
           <span aria-hidden="true" className="grid gap-1.5">
             <span className="block h-0.5 w-6 rounded bg-current" />
@@ -219,65 +276,32 @@ export function AuthNav() {
             {signedIn ? (
               <>
                 <nav aria-label={tr("أقسام حسابي", "My account sections")} className="mt-4 grid gap-2">
-                  {visibleItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      aria-current={isActive(item.href) ? "page" : undefined}
-                      className={`flex min-h-11 items-center gap-2.5 rounded-full px-3.5 py-2 text-[15px] font-bold transition ${
-                        isActive(item.href)
-                          ? "bg-violet-700 text-white"
-                          : "bg-slate-50 text-slate-800 hover:bg-violet-50"
-                      }`}
-                    >
-                      <span aria-hidden="true" className="w-6 text-center text-xl leading-none">
-                        {item.icon}
-                      </span>
-                      <span className="min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
-                    </Link>
-                  ))}
+                  {drawerItems.map(drawerLink)}
                 </nav>
+                {languageSection}
                 <div className="mt-auto pt-6">
-                  <LogoutButton className="flex min-h-11 w-full items-center justify-center rounded-full text-[15px] border border-violet-700 px-4 py-3" />
+                  <div className="flex items-center gap-2 rounded-full border-2 border-red-300 bg-red-50 px-4">
+                    <span aria-hidden="true" className="text-lg leading-none text-red-700">
+                      ⏻
+                    </span>
+                    <LogoutButton className="flex min-h-12 flex-1 items-center justify-center text-[15px] [color:var(--danger)_!important]" />
+                  </div>
                 </div>
               </>
             ) : (
-              <nav aria-label={tr("الدخول إلى SUMM", "Access SUMM")} className="mt-4 grid gap-2">
-                <Link href="/dashboard" className="flex min-h-11 items-center rounded-full text-[15px] bg-slate-50 px-4 py-3 font-bold">
-                  {tr("فرصي", "My opportunities")}
-                </Link>
-                <Link href="/assistant" className="flex min-h-11 items-center rounded-full text-[15px] bg-slate-50 px-4 py-3 font-bold">
-                  {tr("بوصلة", "Bousala")}
-                </Link>
-                <Link href="/login" className="flex min-h-11 items-center rounded-full text-[15px] border border-violet-700 px-4 py-3 font-bold text-violet-800">
-                  {tr("تسجيل الدخول", "Log in")}
-                </Link>
-                <Link href="/signup" className="flex min-h-11 items-center rounded-full text-[15px] bg-violet-700 px-4 py-3 font-bold text-white">
-                  {tr("إنشاء حساب", "Create account")}
-                </Link>
-              </nav>
+              <>
+                <nav aria-label={tr("الدخول إلى SUMM", "Access SUMM")} className="mt-4 grid gap-2">
+                  {drawerItems.map(drawerLink)}
+                  <Link href="/login" className="flex min-h-11 items-center rounded-full text-[15px] border border-violet-700 px-4 py-3 font-bold text-violet-800">
+                    {tr("تسجيل الدخول", "Log in")}
+                  </Link>
+                  <Link href="/signup" className="flex min-h-11 items-center rounded-full text-[15px] bg-violet-700 px-4 py-3 font-bold text-white">
+                    {tr("إنشاء حساب", "Create account")}
+                  </Link>
+                </nav>
+                {languageSection}
+              </>
             )}
-            <section aria-label="Language" className="mt-5 border-t border-slate-100 pt-4">
-              <h2 className="px-1 text-sm font-extrabold text-slate-500">Language</h2>
-              <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Language">
-                <button
-                  type="button"
-                  aria-pressed={language === "ar"}
-                  onClick={() => setLanguage("ar")}
-                  className={`min-h-11 rounded-full border px-3 py-2 text-[15px] font-bold ${language === "ar" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-800"}`}
-                >
-                  العربية
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={language === "en"}
-                  onClick={() => setLanguage("en")}
-                  className={`min-h-11 rounded-full border px-3 py-2 text-[15px] font-bold ${language === "en" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-800"}`}
-                >
-                  English
-                </button>
-              </div>
-            </section>
           </aside>
           </div>,
           document.body,
@@ -287,20 +311,12 @@ export function AuthNav() {
         createPortal(
           <nav
             aria-label={tr("التنقل السفلي", "Bottom navigation")}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden [padding-bottom:env(safe-area-inset-bottom)]"
+        className="summ-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden [padding-bottom:env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto grid max-w-xl grid-cols-4 px-1">
-          {(signedIn
-            ? bottomItems
-            : [
-                { href: "/dashboard", labelAr: "فرصي", labelEn: "My opportunities", icon: "◈" },
-                { href: "/assistant", labelAr: "بوصلة", labelEn: "Bousala", icon: "◎" },
-                { href: "/login", labelAr: "دخول", labelEn: "Log in", icon: "↪" },
-                { href: "/signup", labelAr: "حساب جديد", labelEn: "Sign up", icon: "+" },
-              ]
-          ).map((item) => (
+          {bottomItems.map((item) => (
             <Link
-              key={item.href}
+              key={item.id}
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
               className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-center text-xs font-bold leading-4 after:absolute after:top-1 after:h-1 after:rounded-full after:bg-violet-700 after:transition-all ${
@@ -310,7 +326,9 @@ export function AuthNav() {
               <span aria-hidden="true" className="text-xl leading-none">
                 {item.icon}
               </span>
-              <span className="max-w-full break-words">{tr(item.labelAr, item.labelEn)}</span>
+              <span className="max-w-full break-words">
+                {tr(item.shortLabelAr ?? item.labelAr, item.shortLabelEn ?? item.labelEn)}
+              </span>
             </Link>
           ))}
             </div>

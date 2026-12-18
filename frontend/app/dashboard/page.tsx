@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -152,14 +151,11 @@ export default function DashboardPage() {
 
   return (
     <section className="py-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-black">فرص مناسبة لبياناتك</h1>
-          <p className="mt-3 text-slate-600">
-            تظهر هنا فقط الفرص المنشورة المطابقة لمرحلتك وصفك ونظام تعليمك ومسارك.
-          </p>
-        </div>
-        <LogoutButton className="rounded-xl border border-violet-700 px-4 py-2" />
+      <div>
+        <h1 className="text-4xl font-black">فرص مناسبة لبياناتك</h1>
+        <p className="mt-3 text-slate-600">
+          تظهر هنا فقط الفرص المنشورة المطابقة لمرحلتك وصفك ونظام تعليمك ومسارك.
+        </p>
       </div>
 
       {profile && (
