@@ -37,6 +37,8 @@ export type NavigationItem = {
   universityOnly?: boolean;
   /** Only for admins. */
   adminOnly?: boolean;
+  /** Hidden from drawer/header menus (still reachable via bottom nav/routes). */
+  menuHidden?: boolean;
 };
 
 export type NavigationContext = {
@@ -61,6 +63,7 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "مساعد SUMM",
     labelEn: "SUMM Assistant",
     icon: "✦",
+    menuHidden: true,
   },
   {
     id: "search",
@@ -68,6 +71,7 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "بحث موحّد",
     labelEn: "Unified search",
     icon: "⌕",
+    menuHidden: true,
     onboardedOnly: true,
   },
   {
@@ -76,6 +80,7 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "تقويم إغلاق الفرص",
     labelEn: "Closing calendar",
     icon: "⊞",
+    menuHidden: true,
     onboardedOnly: true,
   },
   {
@@ -107,7 +112,7 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "تطبيقات هتساعدك",
     labelEn: "Apps that can help you",
     icon: "⌂",
-    universityOnly: true,
+    onboardedOnly: true,
   },
   {
     id: "ministry-apps",
@@ -154,7 +159,6 @@ export const navigationItemById: ReadonlyMap<NavigationItemId, NavigationItem> =
 /** Desktop header fallback until an admin saves `site_settings.header`. */
 export const defaultHeaderItemIds: readonly NavigationItemId[] = [
   "dashboard",
-  "assistant",
   "deadlines",
   "courses",
 ];
@@ -198,9 +202,14 @@ export function isNavigationItemVisible(
 export function filterNavigationItems(
   context: NavigationContext,
   ids?: readonly string[] | null,
+  options?: { includeMenuHidden?: boolean },
 ): NavigationItem[] {
   if (!ids) {
-    return navigationItems.filter((item) => isNavigationItemVisible(item, context));
+    return navigationItems.filter(
+      (item) =>
+        isNavigationItemVisible(item, context) &&
+        (options?.includeMenuHidden || !item.menuHidden),
+    );
   }
   const seen = new Set<string>();
   const result: NavigationItem[] = [];
@@ -208,7 +217,11 @@ export function filterNavigationItems(
     if (seen.has(id) || !isNavigationItemId(id)) continue;
     seen.add(id);
     const item = getNavigationItem(id);
-    if (isNavigationItemVisible(item, context)) result.push(item);
+    if (
+      isNavigationItemVisible(item, context) &&
+      (options?.includeMenuHidden || !item.menuHidden)
+    )
+      result.push(item);
   }
   return result;
 }

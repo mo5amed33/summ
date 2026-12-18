@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppDirectoryCard } from "@/components/app-directory-card";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import {
   MessageBanner,
   StateCard,
@@ -249,6 +250,17 @@ export default function MinistryAppsPage() {
           </label>
         </div>
 
+        {(visibleMinistries.length > 1 || visibleCategories.length > 1) && (
+        <CollapsibleSection
+          title={tr("الفرز", "Filters")}
+          badge={
+            ministryFilter !== "all" || categoryFilter !== "all"
+              ? tr("مفعّل", "Active")
+              : undefined
+          }
+          className="!mt-0"
+        >
+        <div className="grid gap-3">
         {visibleMinistries.length > 1 && (
           <fieldset className="min-w-0">
             <legend className="mb-1.5 text-sm font-extrabold text-slate-600">
@@ -301,6 +313,9 @@ export default function MinistryAppsPage() {
               )}
             </div>
           </fieldset>
+        )}
+        </div>
+        </CollapsibleSection>
         )}
       </div>
 

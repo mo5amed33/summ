@@ -75,6 +75,10 @@ export type UniversityApp = {
   price_note: string | null;
   university_years: string[];
   faculties: string[];
+  /** Stage this helpful-app row belongs to (default university pre-migration). */
+  stage?: "youth" | "secondary" | "university" | null;
+  grades?: string[] | null;
+  tracks?: string[] | null;
   education_systems: string[];
   registration_steps: string[];
   requirements: string[];
@@ -117,9 +121,36 @@ export function universityAppMatchesProfile(
   app: UniversityApp,
   profile: Profile | null,
 ) {
-  if (!isUniversityProfile(profile) || app.status !== "published") {
+  if (
+    !profile?.onboarding_completed ||
+    !profile.stage ||
+    !profile.grade ||
+    app.status !== "published"
+  ) {
     return false;
   }
+  // Strict stage isolation: each row belongs to exactly one stage.
+  const appStage = app.stage ?? "university";
+  if (appStage !== profile.stage) return false;
+  if (appStage !== "university") {
+    const grades = Array.isArray(app.grades) ? app.grades : [];
+    const tracks = Array.isArray(app.tracks) ? app.tracks : [];
+    const systems = Array.isArray(app.education_systems)
+      ? app.education_systems
+      : [];
+    if (grades.length > 0 && !grades.includes(profile.grade)) return false;
+    if (
+      appStage === "secondary" &&
+      tracks.length > 0 &&
+      !tracks.includes(profile.track ?? "")
+    )
+      return false;
+    return (
+      systems.length === 0 ||
+      systems.includes(profile.education_system ?? "")
+    );
+  }
+  if (!isUniversityProfile(profile)) return false;
   const years = Array.isArray(app.university_years) ? app.university_years : [];
   const faculties = Array.isArray(app.faculties) ? app.faculties : [];
   const systems = Array.isArray(app.education_systems)

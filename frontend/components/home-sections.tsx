@@ -222,7 +222,7 @@ export function AssistantExample() {
   );
 }
 
-export function PlatformSections({ isUniversity = false }: { isUniversity?: boolean }) {
+export function PlatformSections({ hasStage = false }: { hasStage?: boolean }) {
   const { tr } = useLanguage();
   const sections = [
     {
@@ -252,7 +252,7 @@ export function PlatformSections({ isUniversity = false }: { isUniversity?: bool
         "See what is due today and this week, and plan for it.",
       ),
     },
-    ...(isUniversity
+    ...(hasStage
       ? [
           {
             href: "/university-apps",

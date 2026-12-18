@@ -42,7 +42,7 @@ export default function HomePage() {
   const { locale, tr } = useLanguage();
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [accountName, setAccountName] = useState("");
-  const [isUniversity, setIsUniversity] = useState(false);
+  const [hasStage, setHasStage] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export default function HomePage() {
             .trim();
           if (active) {
             setAccountName(name);
-            setIsUniversity(profile?.stage === "university");
+            setHasStage(Boolean(profile?.stage));
           }
         }
       } catch {
@@ -275,7 +275,7 @@ export default function HomePage() {
 
       <HowItWorks />
       <AssistantExample />
-      <PlatformSections isUniversity={isUniversity} />
+      <PlatformSections hasStage={hasStage} />
       <Faq />
       <FinalCta
         signedIn={signedIn}

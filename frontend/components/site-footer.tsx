@@ -14,7 +14,6 @@ import {
 } from "@/lib/site-settings";
 import { supabase } from "@/lib/supabase";
 import { SummLogo, SummPathStrip } from "@/components/summ-logo";
-import { ShareSummButton } from "@/components/share-summ-button";
 
 const socialGlyphs: Record<string, string> = {
   facebook: "f",
@@ -66,7 +65,7 @@ export function SiteFooter() {
   const { language, tr } = useLanguage();
   const [settings, setSettings] = useState<FooterSettings>(defaultFooterSettings);
   const [signedIn, setSignedIn] = useState(false);
-  const [isUniversity, setIsUniversity] = useState(false);
+  const [hasStage, setHasStage] = useState(false);
   const year = new Date().getFullYear();
 
   useEffect(() => {
@@ -91,7 +90,7 @@ export function SiteFooter() {
     }
     async function loadStage(userId: string | undefined) {
       if (!supabase || !userId) {
-        if (active) setIsUniversity(false);
+        if (active) setHasStage(false);
         return;
       }
       const { data } = await supabase
@@ -99,7 +98,7 @@ export function SiteFooter() {
         .select("stage")
         .eq("id", userId)
         .maybeSingle();
-      if (active) setIsUniversity(data?.stage === "university");
+      if (active) setHasStage(Boolean(data?.stage));
     }
     void supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
@@ -146,7 +145,7 @@ export function SiteFooter() {
       links: column.links.filter(
         (link) =>
           // University apps entry is university-stage only, even in footer.
-          (link.href !== "/university-apps" || isUniversity) &&
+          (link.href !== "/university-apps" || hasStage) &&
           (link.href !== "/stories" || signedIn) &&
           !(signedIn && ["/login", "/signup"].includes(link.href)) &&
           localizedFooterText(language, link.labelAr, link.labelEn) &&
@@ -181,7 +180,6 @@ export function SiteFooter() {
             )}
             <SummPathStrip className="mt-3 h-5 w-36 max-w-full sm:mt-4 sm:h-7 sm:w-44" />
             <div className="mt-3 sm:mt-4">
-              <ShareSummButton />
             </div>
 
             {socialLinks.length > 0 && (

@@ -132,9 +132,6 @@ export const defaultFooterSettings: FooterSettings = {
  * Must stay in sync with the catalog in `@/lib/navigation`. */
 export const HEADER_NAV_IDS = [
   "dashboard",
-  "assistant",
-  "search",
-  "calendar",
   "notes",
   "deadlines",
   "courses",
@@ -155,7 +152,7 @@ export type HeaderSettings = {
 };
 
 export const defaultHeaderSettings: HeaderSettings = {
-  items: ["dashboard", "assistant", "deadlines", "courses"],
+  items: ["dashboard", "deadlines", "courses"],
 };
 
 export function cloneHeaderSettings(settings: HeaderSettings): HeaderSettings {

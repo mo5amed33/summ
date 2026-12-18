@@ -32,6 +32,7 @@ import {
   type CourseTask,
 } from "@/lib/student-workspace";
 import { supabase } from "@/lib/supabase";
+import { ClosingCalendar } from "@/components/closing-calendar";
 import { useLanguage } from "@/lib/i18n";
 
 type Filter = "today" | "week" | "overdue" | "upcoming" | "completed" | "all";
@@ -62,6 +63,9 @@ function emptyForm(courseId = ""): TaskForm {
 function DeadlinesContent() {
   const searchParams = useSearchParams();
   const requestedCourse = searchParams.get("course") ?? "";
+  const [tab, setTab] = useState<"tasks" | "calendar">(
+    searchParams.get("tab") === "calendar" ? "calendar" : "tasks",
+  );
   const { profile, loadingProfile, profileError } = useWorkspaceProfile();
   const { language, locale, tr } = useLanguage();
   const [courses, setCourses] = useState<Course[]>([]);
@@ -266,6 +270,34 @@ function DeadlinesContent() {
         }
       />
       <MessageBanner message={message} tone={messageTone} />
+
+      <div className="mt-4 flex gap-2" role="tablist" aria-label={tr("مواعيدي والتقويم", "Deadlines and calendar")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "tasks"}
+          onClick={() => setTab("tasks")}
+          className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "tasks" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+        >
+          {tr("مواعيدي", "My deadlines")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "calendar"}
+          onClick={() => setTab("calendar")}
+          className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold ${tab === "calendar" ? "border-violet-700 bg-violet-700 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+        >
+          ⊞ {tr("تقويم إغلاق الفرص", "Closing calendar")}
+        </button>
+      </div>
+
+      {tab === "calendar" && profile ? (
+        <div className="mt-4">
+          <ClosingCalendar profile={profile} />
+        </div>
+      ) : (
+      <>
 
       <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
         {[
@@ -513,6 +545,8 @@ function DeadlinesContent() {
             );
           })}
         </div>
+      )}
+      </>
       )}
       <ConfirmDeleteModal
         open={pendingDelete !== null}

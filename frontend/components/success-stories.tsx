@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShareSummButton } from "@/components/share-summ-button";
 import { fetchSuccessStories, type SuccessStory } from "@/lib/engagement";
 import { useLanguage } from "@/lib/i18n";
 
@@ -55,7 +54,6 @@ export function SuccessStoriesSection() {
             )}
           </p>
           <div className="mt-3">
-            <ShareSummButton />
           </div>
         </div>
       ) : (

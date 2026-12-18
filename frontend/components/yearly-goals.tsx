@@ -20,7 +20,7 @@ import { friendlyWorkspaceError } from "@/lib/student-workspace";
  * Owner-only RLS (yearly_goals table). Until its SQL runs, shows the
  * honest database-activation message instead of failing silently.
  */
-export function YearlyGoals({ userId }: { userId: string }) {
+export function YearlyGoals({ userId, embedded = false }: { userId: string; embedded?: boolean }) {
   const { locale, tr } = useLanguage();
   const [goals, setGoals] = useState<YearlyGoal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,12 +134,14 @@ export function YearlyGoals({ userId }: { userId: string }) {
   }
 
   return (
-    <Card className="mt-4 p-4 sm:p-5">
+    <Card className={embedded ? "border-0 p-0 shadow-none" : "mt-4 p-4 sm:p-5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-extrabold">
-            {tr("أهداف السنة", "Yearly goals")}
-          </h2>
+          {!embedded && (
+            <h2 className="text-lg font-extrabold">
+              {tr("أهداف السنة", "Yearly goals")}
+            </h2>
+          )}
           <p className="mt-0.5 text-sm leading-6 text-slate-600">
             {tr(
               "حط أهدافك للسنة وتابع تقدمك خطوة بخطوة.",

@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogoutButton } from "@/components/logout-button";
-import { ShareSummButton } from "@/components/share-summ-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SummLogo, SummMark } from "@/components/summ-logo";
 import { supabase } from "@/lib/supabase";
@@ -169,6 +168,7 @@ export function AuthNav() {
       filterNavigationItems(
         { ...context, signedIn: true, isOnboarded: true, isUniversity: true },
         bottomNavigationItemIds,
+        { includeMenuHidden: true },
       ),
     [context],
   );
@@ -347,9 +347,6 @@ export function AuthNav() {
                 <nav aria-label={tr("أقسام حسابي", "My account sections")} className="mt-4 grid gap-2">
                   {drawerItems.map(drawerLink)}
                 </nav>
-                <div className="mt-4">
-                  <ShareSummButton />
-                </div>
                 {contactSection}
                 {languageSection}
                 <div className="mt-auto pt-6">
@@ -372,9 +369,6 @@ export function AuthNav() {
                     {tr("إنشاء حساب", "Create account")}
                   </Link>
                 </nav>
-                <div className="mt-4">
-                  <ShareSummButton />
-                </div>
                 {contactSection}
                 {languageSection}
               </>

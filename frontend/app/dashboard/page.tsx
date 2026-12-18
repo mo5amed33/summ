@@ -5,9 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { AchievementBadges } from "@/components/achievement-badges";
-import { ShareSummButton } from "@/components/share-summ-button";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { YearlyGoals } from "@/components/yearly-goals";
-import { SummMark, SummPathStrip } from "@/components/summ-logo";
+import { SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -240,54 +240,17 @@ export default function DashboardPage() {
         )}
       </h1>
 
-      {/* Identity path: opportunities → courses → deadlines → assistant.
-          Plain navigation chips, no invented numbers. */}
       <div className="mt-3 min-w-0">
         <SummPathStrip className="h-7 w-full" />
-        <nav
-          aria-label={tr("مسارك في SUMM", "Your SUMM path")}
-          className="mt-1 flex flex-wrap gap-2"
-        >
-          {[{ href: "/dashboard", label: tr("فرصي", "My opportunities") }].map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
-            >
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#00A99D]" />
-              {item.label}
-            </Link>
-          ))}
-          <Link
-            href="/assistant"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-violet-700 bg-white px-4 py-2 text-sm font-bold text-violet-800 transition hover:bg-violet-50"
-          >
-            <SummMark className="h-5 w-5" />
-            {tr("مساعد SUMM", "SUMM Assistant")}
-          </Link>
-          <Link
-            href="/search"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
-          >
-            {tr("بحث موحّد", "Unified search")}
-          </Link>
-          <Link
-            href="/calendar"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
-          >
-            {tr("تقويم إغلاق الفرص", "Closing calendar")}
-          </Link>
-          <ShareSummButton />
-        </nav>
       </div>
 
-      {profile?.stage === "university" && (
+      {profile && (
         <section aria-labelledby="university-apps-title" className="mt-4 rounded-[20px] border border-violet-200 bg-violet-50 p-4 shadow-sm">
           <h2 id="university-apps-title" className="text-lg font-extrabold text-violet-950">
             {tr("تطبيقات هتساعدك", "Apps that can help you")}
           </h2>
           <p className="mt-1 text-[15px] leading-6 text-violet-900">
-            {tr("دليل تطبيقات وخدمات الجامعة المناسبة لسنتك وكليتك، وخطوات التسجيل فيها.", "University apps and services matched to your year and faculty, with registration steps.")}
+            {tr("تطبيقات ومنصات مناسبة لمرحلتك وصفك، وخطوات التسجيل فيها.", "Apps and platforms matched to your stage and grade, with registration steps.")}
           </p>
           <Link href="/university-apps" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white">
             {tr("افتح تطبيقات هتساعدك", "Open Apps that can help you")}
@@ -295,8 +258,16 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {profile && <YearlyGoals userId={profile.id} />}
-      {profile && <AchievementBadges userId={profile.id} />}
+      {profile && (
+        <CollapsibleSection title={tr("أهداف السنة", "Yearly goals")}>
+          <YearlyGoals userId={profile.id} embedded />
+        </CollapsibleSection>
+      )}
+      {profile && (
+        <CollapsibleSection title={tr("شاراتك التحفيزية", "Your achievement badges")}>
+          <AchievementBadges userId={profile.id} embedded />
+        </CollapsibleSection>
+      )}
 
       {message && (
         <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -316,7 +287,12 @@ export default function DashboardPage() {
           placeholder={tr("ابحث في فرصك...", "Search your opportunities...")}
           className="min-h-11 w-full rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base"
         />
-        <div className="mt-3 flex flex-wrap gap-2">
+        <CollapsibleSection
+          title={tr("فرز حسب النوع", "Filter by type")}
+          badge={category ? categories.find((c) => c.value === category)?.label : undefined}
+          className="!mt-3"
+        >
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             aria-pressed={category === ""}
@@ -347,6 +323,7 @@ export default function DashboardPage() {
             </button>
           ))}
         </div>
+        </CollapsibleSection>
       </div>
 
       <section aria-labelledby="closing-soon-title" className="mt-8">

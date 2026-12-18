@@ -12,7 +12,6 @@ import {
 } from "@/components/workspace-ui";
 import {
   friendlyWorkspaceError,
-  isUniversityProfile,
   universityAppColumns,
   universityAppMatchesProfile,
   type UniversityApp,
@@ -42,7 +41,7 @@ export default function UniversityAppsPage() {
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
 
   const load = useCallback(async () => {
-    if (!profile || !supabase || !isUniversityProfile(profile)) {
+    if (!profile || !supabase) {
       setLoading(false);
       return;
     }
@@ -51,13 +50,20 @@ export default function UniversityAppsPage() {
     // management. Re-apply the viewer's own exact university year,
     // faculty/track, and education system before rendering so an admin in
     // year 1 never sees an app restricted to later years.
-    const [appsResult, savedResult] = await Promise.all([
-      supabase
+    const client = supabase;
+    const fetchApps = (columns: string) =>
+      client
         .from("university_apps")
-        .select(universityAppColumns)
+        .select(columns)
         .eq("status", "published")
         .order("sort_order", { ascending: true })
-        .order("name", { ascending: true }),
+        .order("name", { ascending: true });
+    let appsResult = await fetchApps(`${universityAppColumns},stage,grades,tracks`);
+    if (appsResult.error) {
+      // Pre-migration database (no stage/grades/tracks yet): university rows only.
+      appsResult = await fetchApps(universityAppColumns);
+    }
+    const [savedResult] = await Promise.all([
       supabase
         .from("saved_university_apps")
         .select("university_app_id")
@@ -65,10 +71,10 @@ export default function UniversityAppsPage() {
     ]);
     const error = appsResult.error ?? savedResult.error;
     if (error) {
-      setMessage(friendlyWorkspaceError(error, "تعذر تحميل دليل تطبيقات الجامعة الآن."));
+      setMessage(friendlyWorkspaceError(error, "تعذر تحميل دليل التطبيقات الآن."));
       setMessageTone("error");
     } else {
-      const matchedApps = ((appsResult.data ?? []) as UniversityApp[]).filter(
+      const matchedApps = ((appsResult.data ?? []) as unknown as UniversityApp[]).filter(
         (app) => universityAppMatchesProfile(app, profile),
       );
       const matchedIds = new Set(matchedApps.map((app) => app.id));
@@ -129,31 +135,14 @@ export default function UniversityAppsPage() {
   }
 
   if (loadingProfile) {
-    return <StateCard title={tr("جاري تحميل دليل التطبيقات...", "Loading the app directory...")} description={tr("بنراجع بياناتك الجامعية الأول.", "Checking your university profile first.")} />;
+    return <StateCard title={tr("جاري تحميل دليل التطبيقات...", "Loading the app directory...")} description={tr("بنراجع بياناتك الأول.", "Checking your profile first.")} />;
   }
   if (profileError) return <StateCard title={tr("تعذر فتح الدليل", "Could not open the directory")} description={profileError} />;
-  if (!isUniversityProfile(profile)) {
-    return (
-      <section className="py-4 sm:py-6">
-        <WorkspaceHeader
-          title={tr("تطبيقات هتساعدك", "Apps that can help you")}
-          description={tr("الدليل ده مخصص لطلاب الجامعة فقط، عشان كل مرحلة تشوف المحتوى المناسب لها من غير خلط.", "This directory is only for university students, keeping each stage separate.")}
-        />
-        <StateCard
-          title={tr("مش متاح لمرحلتك الحالية", "Not available for your stage")}
-          description="لو بياناتك اتغيرت وبقيت طالب جامعي، ابعت طلب تغيير المرحلة من فرصي وبعد اعتماده هيظهر لك الدليل المناسب لكليتك وسنتك."
-          actionHref="/dashboard"
-          actionLabel={tr("الرجوع لفرصي", "Back to My opportunities")}
-        />
-      </section>
-    );
-  }
-
   return (
     <section className="py-4 sm:py-6">
       <WorkspaceHeader
         title={tr("تطبيقات هتساعدك", "Apps that can help you")}
-        description={tr("تطبيقات وخدمات منشورة ومتوافقة مع سنتك وكليتك ونظام جامعتك، مع روابط وخطوات التسجيل.", "Published apps and services matching your year, faculty, and university system, with links and registration steps.")}
+        description={tr("تطبيقات ومنصات منشورة ومتوافقة مع مرحلتك وصفك بالظبط، مع روابط وخطوات التسجيل.", "Published apps and platforms matched exactly to your stage and grade, with links and registration steps.")}
       />
       {profile && (
         <p className="mt-3 break-words rounded-2xl bg-violet-50 p-4 font-bold leading-7 text-violet-900">
@@ -176,13 +165,13 @@ export default function UniversityAppsPage() {
       </div>
 
       {loading ? (
-        <StateCard title={tr("جاري تحميل التطبيقات...", "Loading apps...")} description={tr("بنطابق الدليل مع كليتك وسنتك.", "Matching apps to your faculty and year.")} />
+        <StateCard title={tr("جاري تحميل التطبيقات...", "Loading apps...")} description={tr("بنطابق الدليل مع مرحلتك وصفك.", "Matching apps to your stage and grade.")} />
       ) : visibleApps.length === 0 ? (
         <StateCard
           title={apps.length === 0 ? "الدليل لسه بيتبني" : "مفيش نتيجة مطابقة"}
           description={
             apps.length === 0
-              ? "لسه مفيش تطبيقات منشورة ومتحقق منها لكليتك وسنتك. أول ما الإدارة تضيف تطبيق مناسب هيظهر هنا."
+              ? "لسه مفيش تطبيقات منشورة ومتحقق منها لمرحلتك وصفك. أول ما الإدارة تضيف تطبيق مناسب هيظهر هنا."
               : "جرّب كلمة بحث مختلفة."
           }
         />

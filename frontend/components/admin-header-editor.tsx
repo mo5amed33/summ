@@ -200,7 +200,7 @@ export function AdminHeaderEditor({ adminId }: { adminId: string }) {
             role="group"
             aria-label={tr("عناصر الهيدر المتاحة", "Available header items")}
           >
-            {navigationItems.map((item) => {
+            {navigationItems.filter((item) => !item.menuHidden).map((item) => {
               const position = settings.items.indexOf(item.id);
               const selected = position >= 0;
               return (

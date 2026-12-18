@@ -10,7 +10,7 @@ import {
 import { useLanguage } from "@/lib/i18n";
 
 /** Motivational badges computed from the student's real workspace data. */
-export function AchievementBadges({ userId }: { userId: string }) {
+export function AchievementBadges({ userId, embedded = false }: { userId: string; embedded?: boolean }) {
   const { tr } = useLanguage();
   const [badges, setBadges] = useState<AchievementBadge[] | null>(null);
 
@@ -32,11 +32,13 @@ export function AchievementBadges({ userId }: { userId: string }) {
   const earned = badges.filter((badge) => badge.earned).length;
 
   return (
-    <Card className="mt-4 p-4 sm:p-5">
+    <Card className={embedded ? "border-0 p-0 shadow-none" : "mt-4 p-4 sm:p-5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-extrabold">
-          {tr("شاراتك التحفيزية", "Your achievement badges")}
-        </h2>
+        {!embedded && (
+          <h2 className="text-lg font-extrabold">
+            {tr("شاراتك التحفيزية", "Your achievement badges")}
+          </h2>
+        )}
         <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-bold text-violet-900">
           {earned.toLocaleString(tr("ar-EG", "en-US"))}/
           {badges.length.toLocaleString(tr("ar-EG", "en-US"))}
