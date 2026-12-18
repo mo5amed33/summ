@@ -218,18 +218,11 @@ export default function HomePage() {
               ) : (
                 <Link
                   href="/signup"
-                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+                  className="summ-register-cta inline-flex min-h-12 items-center justify-center rounded-full px-7 py-2.5 text-base"
                 >
                   {tr("سجّل الآن", "Register now")}
                 </Link>
               )}
-              <Link
-                href="/assistant"
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-              >
-                <SummMark className="me-1.5 h-5 w-5" />
-                {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
-              </Link>
             </div>
             <ul className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] font-bold text-slate-600">
               {[

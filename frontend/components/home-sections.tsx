@@ -477,7 +477,7 @@ export function FinalCta({
             <>
               <Link
                 href="/signup"
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+                className="summ-register-cta inline-flex min-h-12 items-center justify-center rounded-full px-7 py-2.5 text-base"
               >
                 {tr("سجّل الآن", "Register now")}
               </Link>

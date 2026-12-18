@@ -483,6 +483,39 @@ main [class*="rounded-[20px]"]:nth-of-type(4) {
   animation-delay: 105ms;
 }
 
+/* «سجّل الآن» — deliberately breaks from the violet/teal/navy palette with a
+   vivid amber-orange gradient so the eye lands on it first. Dark text on
+   amber keeps contrast well above WCAG AA at both gradient stops. */
+@keyframes summ-register-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 6px 18px rgb(255 122 0 / 0.45),
+      0 0 0 0 rgb(255 150 0 / 0.45);
+  }
+  50% {
+    box-shadow:
+      0 8px 24px rgb(255 122 0 / 0.55),
+      0 0 0 7px rgb(255 150 0 / 0);
+  }
+}
+
+.summ-register-cta {
+  background-image: linear-gradient(135deg, #ffd60a 0%, #ff9500 55%, #ff6a00 100%);
+  color: #231300;
+  font-weight: 800;
+  animation: summ-register-glow 2.2s ease-in-out infinite;
+}
+
+.summ-register-cta:hover {
+  filter: brightness(1.05);
+}
+
+.summ-register-cta:focus-visible {
+  outline: 3px solid #ff8a00;
+  outline-offset: 3px;
+}
+
 button,
 a {
   transition:
