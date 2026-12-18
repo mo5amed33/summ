@@ -124,7 +124,7 @@ export default function SignupPage() {
     setNeedsConfirmation(true);
     setResendCooldown(60);
     setMessage(
-      "تم إنشاء الحساب وبعتنا كود التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واكتب الكود المكون من 6 أرقام هنا. تقدر كمان تضغط رابط التأكيد في نفس الرسالة.",
+      "تم إنشاء الحساب وبعتنا كود التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واكتب الكود المكون من 8 أرقام هنا. تقدر كمان تضغط رابط التأكيد في نفس الرسالة.",
     );
   }
 
@@ -154,8 +154,8 @@ export default function SignupPage() {
     event.preventDefault();
     if (!supabase || verifyingCode) return;
     const token = confirmationCode.replace(/\D/g, "");
-    if (token.length !== 6) {
-      setMessage("اكتب كود التأكيد المكون من 6 أرقام زي ما وصلك في الإيميل.");
+    if (token.length !== 6 && token.length !== 8) {
+      setMessage("اكتب كود التأكيد المكون من 8 أرقام زي ما وصلك في الإيميل.");
       return;
     }
     setVerifyingCode(true);
@@ -278,18 +278,18 @@ export default function SignupPage() {
                 className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-center text-2xl font-black tracking-[0.35em]"
                 value={confirmationCode}
                 onChange={(event) =>
-                  setConfirmationCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  setConfirmationCode(event.target.value.replace(/\D/g, "").slice(0, 8))
                 }
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
+                pattern="[0-9]{6,8}"
+                maxLength={8}
                 dir="ltr"
-                placeholder="000000"
-                aria-label="كود تأكيد البريد المكون من 6 أرقام"
+                placeholder="00000000"
+                aria-label="كود تأكيد البريد المكون من 8 أرقام"
               />
             </label>
-            <Button className="mt-4 w-full" type="submit" disabled={verifyingCode || confirmationCode.length !== 6}>
+            <Button className="mt-4 w-full" type="submit" disabled={verifyingCode || (confirmationCode.length !== 6 && confirmationCode.length !== 8)}>
               {verifyingCode ? "جاري التأكيد..." : "تأكيد الكود"}
             </Button>
             <p className="mt-3 text-sm leading-6 text-slate-600">

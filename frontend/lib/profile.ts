@@ -186,7 +186,7 @@ export function friendlyAuthError(message: string, code?: string) {
     normalized.includes("invalid otp") ||
     code === "otp_invalid"
   ) {
-    return "كود التأكيد غير صحيح. راجع الـ6 أرقام من أحدث رسالة وحاول تاني، أو اضغط رابط التأكيد في الرسالة.";
+    return "كود التأكيد غير صحيح. راجع الـ8 أرقام من أحدث رسالة وحاول تاني، أو اضغط رابط التأكيد في الرسالة.";
   }
   if (normalized.includes("invalid login credentials")) {
     return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
