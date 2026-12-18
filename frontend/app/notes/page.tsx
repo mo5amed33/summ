@@ -283,7 +283,7 @@ export default function NotesPage() {
           {visibleNotes.map((note) => (
             <Card key={note.id} className="min-w-0 p-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <PastelIcon name="note" tone={note.is_pinned ? "amber" : "violet"} size="sm" />
+                <PastelIcon name="note" tone={note.is_pinned ? "amber" : "violet"} />
                 <h2 className="min-w-0 flex-1 break-words text-[15px] font-extrabold">{note.title}</h2>
                 {note.is_pinned && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">مثبتة</span>}
                 <button type="button" aria-expanded={expandedId === note.id} onClick={() => setExpandedId(expandedId === note.id ? null : note.id)} className="flex min-h-11 w-11 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === note.id ? "▴" : "▾"}</button>

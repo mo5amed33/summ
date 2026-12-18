@@ -49,7 +49,7 @@ export function CollapsibleSection({
         aria-controls={panelId}
         aria-label={`${title} — ${open ? tr("اطوِ القسم", "Collapse section") : tr("افتح القسم", "Expand section")}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-start"
+        className="flex min-h-11 w-full items-center justify-between gap-2.5 px-2.5 py-1.5 text-start"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           {icon && <PastelIcon name={icon} tone={tone} />}
@@ -68,7 +68,7 @@ export function CollapsibleSection({
         </span>
       </button>
       {open && (
-        <div id={panelId} className="px-3 pb-3">
+        <div id={panelId} className="px-2.5 pb-2.5">
           {children}
         </div>
       )}

@@ -427,8 +427,8 @@ function DeadlinesContent() {
               new Date(task.due_at) < new Date() && !["completed", "cancelled"].includes(task.status);
             const directUrl = task.task_url || task.courses?.course_url;
             return (
-              <Card key={task.id} className={`min-w-0 p-3 ${overdue ? "border-red-200" : ""}`}>
-                <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+              <Card key={task.id} className={`min-w-0 p-2.5 ${overdue ? "border-red-200" : ""}`}>
+                <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="clock" tone={overdue ? "rose" : "violet"} /><h2 className="min-w-0 break-words text-[15px] font-extrabold">{task.title}</h2></span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[12px] font-extrabold ${
@@ -439,10 +439,10 @@ function DeadlinesContent() {
                   </span>
                 </div>
                 {task.courses?.title && (
-                  <p className="mt-2 break-words font-bold text-violet-700">{task.courses.title}</p>
+                  <p className="mt-1 break-words text-[13px] font-bold text-violet-700">{task.courses.title}</p>
                 )}
-                <p className="mt-3 leading-7 text-slate-600">{tr("الموعد", "When")}: <strong className="text-slate-900">{formatDateTime(task.due_at, locale)}</strong></p>
-                <button type="button" aria-expanded={expandedId === task.id} onClick={() => setExpandedId(expandedId === task.id ? null : task.id)} className="mt-2 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === task.id ? "▴" : "▾"}</button>
+                <p className="mt-1 text-[13px] leading-5 text-slate-600">{tr("الموعد", "When")}: <strong className="text-slate-900">{formatDateTime(task.due_at, locale)}</strong></p>
+                <button type="button" aria-expanded={expandedId === task.id} onClick={() => setExpandedId(expandedId === task.id ? null : task.id)} className="mt-1 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === task.id ? "▴" : "▾"}</button>
                 {expandedId === task.id && (<>
                 {task.description && (
                   <p className="mt-3 break-words leading-7 text-slate-600">{task.description}</p>

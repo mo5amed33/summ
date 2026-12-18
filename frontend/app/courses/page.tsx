@@ -286,11 +286,10 @@ export default function CoursesPage() {
       ) : (
         <div className="mt-3 grid min-w-0 gap-2.5 md:grid-cols-2">
           {courses.map((course) => (
-            <Card key={course.id} className="min-w-0 p-3">
-              <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="book" tone="emerald" /><h2 className="min-w-0 break-words text-[15px] font-extrabold">{course.title}</h2></span>
-              {course.provider && <p className="mt-2 font-bold text-violet-700">{course.provider}</p>}
-              <p className="mt-3 text-sm leading-6 text-slate-500">{tr("تاريخ البداية", "Start date")}: {formatDate(course.starts_on, locale)}</p>
-              <button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="mt-2 flex min-h-11 w-full items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button>
+            <Card key={course.id} className="min-w-0 p-2.5">
+              <div className="flex min-h-11 min-w-0 items-center gap-2.5"><PastelIcon name="book" tone="emerald" /><h2 className="min-w-0 flex-1 break-words text-[15px] font-extrabold">{course.title}</h2><button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="flex min-h-11 w-11 shrink-0 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button></div>
+              {course.provider && <p className="mt-1 text-[13px] font-bold text-violet-700">{course.provider}</p>}
+              <p className="mt-1 text-[13px] leading-5 text-slate-500">{tr("تاريخ البداية", "Start date")}: {formatDate(course.starts_on, locale)}</p>
               {expandedId === course.id && (<>
               <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-800">{courseStatusLabels[course.status]}</span>
               {course.goal && <p className="mt-3 break-words leading-7 text-slate-600">{course.goal}</p>}

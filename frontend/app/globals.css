@@ -552,3 +552,10 @@ a:active {
 .summ-admin h3 { font-size: 13px !important; }
 .summ-admin input, .summ-admin select, .summ-admin textarea { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
 .summ-admin label { font-size: 13px; }
+
+/* Unified row scale — matches drawer tabs (الإدارة/فرصي/ملاحظاتي):
+   44px min row, 36px pastel icon, 15px bold title, 13px sub, 10/6 padding, 16px radius. */
+:root{--summ-row-h:44px;--summ-icon:36px;--summ-row-radius:16px;--summ-title:15px;--summ-sub:13px}
+.summ-row{display:flex;min-height:var(--summ-row-h);align-items:center;gap:10px;border-radius:var(--summ-row-radius);padding:6px 10px}
+.summ-row-title{font-size:var(--summ-title);font-weight:800;line-height:1.35}
+.summ-row-sub{font-size:var(--summ-sub);line-height:1.4}

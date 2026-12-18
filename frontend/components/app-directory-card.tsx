@@ -138,7 +138,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
   return (
     <>
       <div
-        className="summ-enter relative min-w-0 rounded-[20px] border border-slate-200 bg-white shadow-sm transition hover:border-violet-300"
+        className="summ-enter relative min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-violet-300"
         style={
           props.animationDelayMs
             ? { animationDelay: `${props.animationDelayMs}ms` }
@@ -149,7 +149,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`${props.detailsLabel}: ${props.name}`}
-          className="flex w-full min-w-0 items-start gap-2.5 rounded-[20px] p-3 text-start sm:p-3.5"
+          className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-2xl px-2.5 py-1.5 text-start"
         >
           {showLogo ? (
             // Admin-provided logos can live on arbitrary verified hosts.
@@ -158,13 +158,13 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               src={props.logoUrl as string}
               alt=""
               onError={() => setLogoFailed(true)}
-              className="h-10 w-10 shrink-0 rounded-xl border border-slate-100 object-contain"
+              className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
               loading="lazy"
             />
           ) : (
             <span
               aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-base font-extrabold text-violet-800"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-violet-100 text-[15px] font-extrabold text-violet-800"
             >
               {props.name.slice(0, 1)}
             </span>
@@ -173,14 +173,14 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
             <span className="block break-words text-[15px] font-extrabold leading-5">
               {props.name}
             </span>
-            <span className="mt-0.5 line-clamp-2 block break-words text-[12.5px] leading-4.5 text-slate-600">
+            <span className="mt-0.5 line-clamp-2 block break-words text-[13px] leading-4 text-slate-600">
               {props.brief}
             </span>
           </span>
         </button>
         <div className="absolute end-2 top-2 flex items-center gap-0.5">
           {saveButton(
-            `inline-flex min-h-10 min-w-10 items-center justify-center rounded-full transition disabled:opacity-50 ${
+            `inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition disabled:opacity-50 ${
               props.saved
                 ? "text-violet-700"
                 : "text-slate-400 hover:bg-violet-50 hover:text-violet-700"
@@ -190,7 +190,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
             type="button"
             onClick={() => setOpen(true)}
             aria-label={`${props.detailsLabel}: ${props.name}`}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full text-slate-400 transition hover:bg-violet-50 hover:text-violet-700"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-400 transition hover:bg-violet-50 hover:text-violet-700"
           >
             <DotsIcon />
           </button>
@@ -219,19 +219,19 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
                     src={props.logoUrl as string}
                     alt=""
                     onError={() => setLogoFailed(true)}
-                    className="h-11 w-11 shrink-0 rounded-2xl border border-slate-100 object-contain"
+                    className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
                     loading="lazy"
                   />
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-lg font-extrabold text-violet-800"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-violet-100 text-[15px] font-extrabold text-violet-800"
                   >
                     {props.name.slice(0, 1)}
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <h2 id={titleId} className="break-words text-lg font-extrabold leading-6">
+                  <h2 id={titleId} className="break-words text-[15px] font-extrabold leading-5">
                     {props.name}
                   </h2>
                   <p className="mt-0.5 break-words text-sm leading-5 text-slate-600">
