@@ -261,7 +261,7 @@ export default function HomePage() {
       </section>
 
       {/* Real stats only */}
-      <section aria-label={tr("أرقام حقيقية من المنصة", "Real numbers from the platform")}>
+      <section aria-label={tr("إحصائيات SUMM", "SUMM statistics")}>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {statItems.map((item) => (
             <div
@@ -277,12 +277,6 @@ export default function HomePage() {
             </div>
           ))}
         </div>
-        <p className="mt-2.5 text-[13px] leading-6 text-slate-600">
-          {tr(
-            "أرقام حقيقية من قاعدة بيانات SUMM كلها، وبتزيد تلقائيًا كل ما فرصة جديدة تتنشر أو مستخدم جديد يسجل. لو ظهرت «—» فالرقم مش متاح دلوقتي.",
-            "Real counts from the whole SUMM database, increasing automatically as new opportunities are published and new users register. A “—” means the number isn't available right now.",
-          )}
-        </p>
       </section>
 
       <HowItWorks />

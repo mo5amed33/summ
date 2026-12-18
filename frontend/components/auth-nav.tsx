@@ -9,6 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { SummLogo, SummMark } from "@/components/summ-logo";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
+import { normalizeFooterSettings } from "@/lib/site-settings";
 import {
   bottomNavigationItemIds,
   defaultHeaderItemIds,
@@ -28,6 +29,11 @@ export function AuthNav() {
   const [isUniversity, setIsUniversity] = useState(false);
   const [isOnboarded, setIsOnboarded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contact, setContact] = useState({
+    whatsapp: "https://wa.me/201024929170",
+    email: "mohamedawadallah563@gmail.com",
+  });
   const [mounted, setMounted] = useState(false);
   // Admin-chosen desktop header order (site_settings key "header"). Starts
   // from the bundled default so the header is correct before the fetch, and
@@ -52,6 +58,16 @@ export function AuthNav() {
         if (!active || error || !data) return;
         const normalized = normalizeHeaderItemIds(data.value);
         if (normalized) setHeaderItemIds(normalized);
+      });
+    supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", "footer")
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active || error || !data) return;
+        const footer = normalizeFooterSettings(data.value);
+        setContact({ whatsapp: footer.whatsapp, email: footer.email });
       });
     return () => {
       active = false;
@@ -184,6 +200,44 @@ export function AuthNav() {
     );
   }
 
+  const contactSection = (
+    <section aria-label={tr("تواصل معنا", "Contact us")} className="mt-5 border-t border-slate-100 pt-4">
+      <button
+        type="button"
+        aria-expanded={contactOpen}
+        onClick={() => setContactOpen((open) => !open)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-slate-50 px-3.5 py-2 text-[15px] font-bold text-slate-800 transition hover:bg-violet-50"
+      >
+        <span>{tr("تواصل معنا", "Contact us")}</span>
+        <span aria-hidden="true">{contactOpen ? "▴" : "▾"}</span>
+      </button>
+      {contactOpen && (
+        <div className="mt-2 grid gap-2">
+          {contact.whatsapp && (
+            <a
+              href={contact.whatsapp}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-11 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-[15px] font-bold text-emerald-900"
+            >
+              <span aria-hidden="true" className="w-6 text-center text-xl leading-none">☎</span>
+              {tr("واتساب", "WhatsApp")}
+            </a>
+          )}
+          {contact.email && (
+            <a
+              href={`mailto:${contact.email}`}
+              className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-full border border-violet-200 bg-violet-50 px-3.5 py-2 text-[15px] font-bold text-violet-900"
+            >
+              <span aria-hidden="true" className="w-6 shrink-0 text-center text-xl leading-none">✉</span>
+              <span className="min-w-0 break-all" dir="ltr">{contact.email}</span>
+            </a>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
   const languageSection = (
     <section aria-label="Language" className="mt-5 border-t border-slate-100 pt-4">
       <h2 className="px-1 text-sm font-extrabold text-slate-500">Language</h2>
@@ -292,6 +346,7 @@ export function AuthNav() {
                 <nav aria-label={tr("أقسام حسابي", "My account sections")} className="mt-4 grid gap-2">
                   {drawerItems.map(drawerLink)}
                 </nav>
+                {contactSection}
                 {languageSection}
                 <div className="mt-auto pt-6">
                   <div className="flex items-center gap-2 rounded-full border-2 border-red-300 bg-red-50 px-4">
@@ -313,6 +368,7 @@ export function AuthNav() {
                     {tr("إنشاء حساب", "Create account")}
                   </Link>
                 </nav>
+                {contactSection}
                 {languageSection}
               </>
             )}
@@ -322,6 +378,7 @@ export function AuthNav() {
         )}
 
       {mounted &&
+        signedIn === true &&
         createPortal(
           <nav
             aria-label={tr("التنقل السفلي", "Bottom navigation")}

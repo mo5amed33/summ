@@ -26,7 +26,7 @@ export type NavigationItem = {
   shortLabelAr?: string;
   shortLabelEn?: string;
   icon: string;
-  /** Visible to signed-out visitors too (dashboard / assistant entry points). */
+  /** Visible to signed-out visitors too. Dashboard/assistant are signed-in only. */
   guestVisible?: boolean;
   /** Only after onboarding is completed (stage is known). */
   onboardedOnly?: boolean;
@@ -51,7 +51,6 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "فرصي",
     labelEn: "My opportunities",
     icon: "◈",
-    guestVisible: true,
   },
   {
     id: "assistant",
@@ -59,7 +58,6 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "مساعد SUMM",
     labelEn: "SUMM Assistant",
     icon: "✦",
-    guestVisible: true,
   },
   {
     id: "notes",

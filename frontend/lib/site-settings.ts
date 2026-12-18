@@ -29,6 +29,16 @@ export type FooterSettings = {
   descriptionEn: string;
   email: string;
   phone: string;
+  /** WhatsApp contact link (https://wa.me/...). Empty hides it. */
+  whatsapp: string;
+  plusTitleAr: string;
+  plusTitleEn: string;
+  plusTextAr: string;
+  plusTextEn: string;
+  aboutTitleAr: string;
+  aboutTitleEn: string;
+  aboutTextAr: string;
+  aboutTextEn: string;
   addresses: FooterAddress[];
   socialLinks: FooterSocialLink[];
   columns: FooterColumn[];
@@ -45,26 +55,47 @@ export const defaultFooterSettings: FooterSettings = {
     "فرص ومنح وتدريبات مناسبة لمرحلتك وصفك، مع مساعد SUMM ومتابعة مواعيد تساعدك ما تضيعش فرصتك الجاية.",
   descriptionEn:
     "Opportunities, scholarships, and training matched to your stage and grade, with SUMM Assistant and deadline tracking so you do not miss what is next.",
-  email: "",
+  email: "mohamedawadallah563@gmail.com",
   phone: "",
+  whatsapp: "https://wa.me/201024929170",
+  plusTitleAr: "SUMM Plus",
+  plusTitleEn: "SUMM Plus",
+  plusTextAr:
+    "مزايا إضافية جاية قريب: تنبيهات أذكى، متابعة تقديمك على الفرص، وخطط مذاكرة مخصصة لهدفك.",
+  plusTextEn:
+    "More is coming soon: smarter alerts, application tracking, and study plans tailored to your goal.",
+  aboutTitleAr: "عنا / ماذا نقدم",
+  aboutTitleEn: "About us / What we offer",
+  aboutTextAr:
+    "SUMM منصة عربية بتجمع الفرص المجانية المناسبة لمرحلتك وصفك بالظبط، وبتساعدك تتابع مواعيدك وكورساتك من غير ما تضيع فرصة.",
+  aboutTextEn:
+    "SUMM is an Arabic platform that gathers free opportunities matched exactly to your stage and grade, and helps you track deadlines and courses so you never miss a chance.",
   addresses: [],
-  socialLinks: [],
+  socialLinks: [
+    { platform: "x", labelAr: "تويتر", labelEn: "Twitter / X", url: "" },
+    { platform: "facebook", labelAr: "فيسبوك", labelEn: "Facebook", url: "" },
+    { platform: "linkedin", labelAr: "لينكدإن", labelEn: "LinkedIn", url: "" },
+    { platform: "instagram", labelAr: "إنستجرام", labelEn: "Instagram", url: "" },
+    {
+      platform: "whatsapp",
+      labelAr: "واتساب",
+      labelEn: "WhatsApp",
+      url: "https://wa.me/201024929170",
+    },
+  ],
   columns: [
     {
-      titleAr: "المنصة",
-      titleEn: "Platform",
+      titleAr: "خدماتنا",
+      titleEn: "Our services",
       links: [
-        { labelAr: "فرصي", labelEn: "My opportunities", href: "/dashboard" },
+        {
+          labelAr: "فرص ومنح مناسبة لمرحلتك",
+          labelEn: "Opportunities and scholarships for your stage",
+          href: "/dashboard",
+        },
         { labelAr: "مساعد SUMM", labelEn: "SUMM Assistant", href: "/assistant" },
-        { labelAr: "متابعة المواعيد", labelEn: "Deadlines", href: "/deadlines" },
+        { labelAr: "متابعة المواعيد", labelEn: "Deadline tracking", href: "/deadlines" },
         { labelAr: "كورساتي", labelEn: "My courses", href: "/courses" },
-      ],
-    },
-    {
-      titleAr: "مساحتك",
-      titleEn: "Your space",
-      links: [
-        { labelAr: "ملاحظاتي", labelEn: "My notes", href: "/notes" },
         {
           labelAr: "تطبيقات هتساعدك",
           labelEn: "Apps that can help you",
@@ -75,21 +106,11 @@ export const defaultFooterSettings: FooterSettings = {
           labelEn: "Ministry apps",
           href: "/ministry-apps",
         },
-        { labelAr: "الإعدادات", labelEn: "Settings", href: "/settings" },
         {
-          labelAr: "طلب تغيير المرحلة",
-          labelEn: "Stage-change request",
-          href: "/stage-change-request",
+          labelAr: "تنبيهات قبل إغلاق الفرص",
+          labelEn: "Alerts before opportunities close",
+          href: "/settings",
         },
-      ],
-    },
-    {
-      titleAr: "SUMM",
-      titleEn: "SUMM",
-      links: [
-        { labelAr: "الرئيسية", labelEn: "Home", href: "/" },
-        { labelAr: "إنشاء حساب", labelEn: "Create account", href: "/signup" },
-        { labelAr: "تسجيل الدخول", labelEn: "Log in", href: "/login" },
       ],
     },
   ],
@@ -203,7 +224,7 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
         }))
     : [];
 
-  const socialLinks = Array.isArray(value.socialLinks)
+  const storedSocialLinks = Array.isArray(value.socialLinks)
     ? value.socialLinks
         .slice(0, 12)
         .filter(isRecord)
@@ -214,6 +235,17 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
           url: text(link.url, "", 1000).trim(),
         }))
     : [];
+  // Keep the five standard platforms present (empty URL = hidden) so the
+  // admin only has to paste links; stored entries win over defaults.
+  const socialLinks = [
+    ...fallback.socialLinks.map(
+      (def) =>
+        storedSocialLinks.find((link) => link.platform === def.platform) ?? def,
+    ),
+    ...storedSocialLinks.filter(
+      (link) => !fallback.socialLinks.some((def) => def.platform === link.platform),
+    ),
+  ];
 
   const columns = Array.isArray(value.columns)
     ? value.columns
@@ -233,16 +265,32 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
         }))
     : cloneFooterSettings(fallback).columns;
 
+  const isLegacyColumns =
+    columns.length > 0 &&
+    columns.every((column) =>
+      ["المنصة", "مساحتك", "SUMM"].includes(column.titleAr),
+    );
+
   return {
     brandNameAr: text(value.brandNameAr, fallback.brandNameAr, 80),
     brandNameEn: text(value.brandNameEn, fallback.brandNameEn, 80),
     descriptionAr: text(value.descriptionAr, fallback.descriptionAr, 600),
     descriptionEn: text(value.descriptionEn, fallback.descriptionEn, 600),
-    email: text(value.email, "", 200).trim(),
+    email: text(value.email, fallback.email, 200).trim() || fallback.email,
     phone: text(value.phone, "", 60).trim(),
+    whatsapp:
+      text(value.whatsapp, fallback.whatsapp, 1000).trim() || fallback.whatsapp,
+    plusTitleAr: text(value.plusTitleAr, fallback.plusTitleAr, 120),
+    plusTitleEn: text(value.plusTitleEn, fallback.plusTitleEn, 120),
+    plusTextAr: text(value.plusTextAr, fallback.plusTextAr, 600),
+    plusTextEn: text(value.plusTextEn, fallback.plusTextEn, 600),
+    aboutTitleAr: text(value.aboutTitleAr, fallback.aboutTitleAr, 120),
+    aboutTitleEn: text(value.aboutTitleEn, fallback.aboutTitleEn, 120),
+    aboutTextAr: text(value.aboutTextAr, fallback.aboutTextAr, 600),
+    aboutTextEn: text(value.aboutTextEn, fallback.aboutTextEn, 600),
     addresses,
     socialLinks,
-    columns,
+    columns: isLegacyColumns ? cloneFooterSettings(fallback).columns : columns,
     privacy: normalizeLink(value.privacy, fallback.privacy),
     terms: normalizeLink(value.terms, fallback.terms),
     copyrightAr: text(value.copyrightAr, fallback.copyrightAr, 300),
@@ -291,6 +339,10 @@ export function validateFooterSettings(settings: FooterSettings) {
     errors.push("راجع رقم الهاتف؛ استخدم أرقامًا ومسافات و+ أو - فقط.");
   }
 
+  if (settings.whatsapp.trim() && !isSafeExternalUrl(settings.whatsapp)) {
+    errors.push("رابط واتساب لازم يبدأ بـ https:// (مثال: https://wa.me/2010...).");
+  }
+
   settings.addresses.forEach((address, index) => {
     if (!address.ar.trim() && !address.en.trim()) {
       errors.push(`العنوان رقم ${index + 1} فاضي؛ اكتبه أو احذفه.`);
@@ -301,8 +353,8 @@ export function validateFooterSettings(settings: FooterSettings) {
     if (!link.labelAr.trim() && !link.labelEn.trim()) {
       errors.push(`رابط السوشيال رقم ${index + 1} محتاج اسمًا ظاهرًا.`);
     }
-    if (!isSafeExternalUrl(link.url)) {
-      errors.push(`رابط السوشيال رقم ${index + 1} لازم يبدأ بـ https:// أو http://.`);
+    if (link.url.trim() && !isSafeExternalUrl(link.url)) {
+      errors.push(`رابط السوشيال رقم ${index + 1} لازم يبدأ بـ https:// أو http://، أو سيبه فاضي عشان يختفي.`);
     }
   });
 

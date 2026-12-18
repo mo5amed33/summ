@@ -230,6 +230,17 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
                 />
               </label>
               <label className={labelClass}>
+                رابط واتساب (تواصل معنا)
+                <input
+                  className={inputClass}
+                  type="url"
+                  dir="ltr"
+                  placeholder="https://wa.me/2010..."
+                  value={settings.whatsapp}
+                  onChange={(event) => update({ whatsapp: event.target.value })}
+                />
+              </label>
+              <label className={labelClass}>
                 رقم الهاتف
                 <input
                   className={inputClass}
@@ -331,6 +342,40 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
 
           <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
             <summary className="min-h-10 cursor-pointer font-extrabold">
+              SUMM Plus وعنا / ماذا نقدم
+            </summary>
+            <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+              {(
+                [
+                  ["plusTitleAr", "plusTitleEn", "plusTextAr", "plusTextEn", "SUMM Plus"],
+                  ["aboutTitleAr", "aboutTitleEn", "aboutTextAr", "aboutTextEn", "عنا / ماذا نقدم"],
+                ] as const
+              ).map(([titleAr, titleEn, textAr, textEn, heading]) => (
+                <div key={heading} className="grid min-w-0 gap-2 rounded-2xl bg-slate-50 p-3">
+                  <h3 className="font-extrabold">{heading}</h3>
+                  <label className={labelClass}>
+                    العنوان بالعربي
+                    <input className={inputClass} value={settings[titleAr]} onChange={(e) => update({ [titleAr]: e.target.value })} />
+                  </label>
+                  <label className={labelClass}>
+                    Title in English
+                    <input className={inputClass} dir="ltr" value={settings[titleEn]} onChange={(e) => update({ [titleEn]: e.target.value })} />
+                  </label>
+                  <label className={labelClass}>
+                    النص بالعربي
+                    <textarea className={`${inputClass} min-h-24 resize-y`} value={settings[textAr]} onChange={(e) => update({ [textAr]: e.target.value })} />
+                  </label>
+                  <label className={labelClass}>
+                    Text in English
+                    <textarea className={`${inputClass} min-h-24 resize-y`} dir="ltr" value={settings[textEn]} onChange={(e) => update({ [textEn]: e.target.value })} />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </details>
+
+          <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
+            <summary className="min-h-10 cursor-pointer font-extrabold">
               روابط السوشيال ({settings.socialLinks.length})
             </summary>
             <div className="mt-3 grid gap-3">
@@ -367,7 +412,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
                       className={inputClass}
                       type="url"
                       dir="ltr"
-                      placeholder="https://..."
+                      placeholder="https://... (فاضي = مخفي)"
                       value={link.url}
                       onChange={(event) =>
                         update({

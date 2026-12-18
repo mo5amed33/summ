@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { SummMark } from "@/components/summ-logo";
+import { supabase } from "@/lib/supabase";
 
 /**
  * Small floating SUMM Assistant logo button. Sits just above the mobile
@@ -17,6 +18,24 @@ export function AssistantFab() {
   const pathname = usePathname();
   const { tr } = useLanguage();
   const [heroVisible, setHeroVisible] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active) setSignedIn(Boolean(data.session));
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSignedIn(Boolean(session));
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const hero = document.querySelector("[data-summ-hero-video]");
@@ -32,6 +51,7 @@ export function AssistantFab() {
     return () => observer.disconnect();
   }, [pathname]);
 
+  if (!signedIn) return null;
   if (pathname === "/assistant" || pathname.startsWith("/assistant/")) {
     return null;
   }

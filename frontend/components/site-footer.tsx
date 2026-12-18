@@ -133,7 +133,7 @@ export function SiteFooter() {
   const addresses = settings.addresses
     .map((address) => localizedFooterText(language, address.ar, address.en))
     .filter(Boolean);
-  const hasContact = Boolean(settings.email || settings.phone || addresses.length);
+  const hasContact = Boolean(settings.email || settings.phone || settings.whatsapp || addresses.length);
   const socialLinks = settings.socialLinks.filter(
     (link) =>
       isSafeExternalUrl(link.url) &&
@@ -207,7 +207,30 @@ export function SiteFooter() {
             )}
           </div>
 
-          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:flex-1 lg:grid-cols-3 lg:gap-x-8">
+          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:flex-1 lg:grid-cols-4 lg:gap-x-8">
+            {[
+              {
+                title: localizedFooterText(language, settings.plusTitleAr, settings.plusTitleEn),
+                text: localizedFooterText(language, settings.plusTextAr, settings.plusTextEn),
+              },
+              {
+                title: localizedFooterText(language, settings.aboutTitleAr, settings.aboutTitleEn),
+                text: localizedFooterText(language, settings.aboutTextAr, settings.aboutTextEn),
+              },
+            ]
+              .filter((section) => section.title || section.text)
+              .map((section) => (
+                <div key={section.title} className="min-w-0">
+                  <h2 className="break-words text-[15px] font-extrabold text-white">
+                    {section.title}
+                  </h2>
+                  {section.text && (
+                    <p className="mt-2.5 break-words text-sm leading-6 text-slate-300">
+                      {section.text}
+                    </p>
+                  )}
+                </div>
+              ))}
             {columns.map((column, columnIndex) => {
               const title = localizedFooterText(
                 language,
@@ -243,6 +266,16 @@ export function SiteFooter() {
                   {tr("تواصل معنا", "Contact us")}
                 </h2>
                 <div className="mt-2.5 grid gap-1 text-sm leading-6 text-slate-300">
+                  {settings.whatsapp && isSafeExternalUrl(settings.whatsapp) && (
+                    <a
+                      href={settings.whatsapp}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-10 items-center break-words py-1 transition hover:text-white"
+                    >
+                      {tr("واتساب", "WhatsApp")}
+                    </a>
+                  )}
                   {settings.email && (
                     <a
                       href={`mailto:${settings.email}`}
