@@ -26,10 +26,15 @@ from app.services.discovery import (
     MemoryDiscoveryStore,
     RawItem,
     build_candidate,
+    candidate_rank,
     classify,
+    clean_candidate_title,
+    dedupe_raw_items,
     extract_deadline,
     find_duplicate,
     host_allowed,
+    is_closed_event_announcement,
+    is_generic_title,
     make_fingerprint,
     merge_gemini_payload,
     normalize_url,
@@ -686,6 +691,180 @@ def test_interactive_caps_are_smaller_than_scheduled_caps():
     assert scheduled.limits["max_pages"] == 60
     assert scheduled.limits["max_candidates_per_source"] == 25
 
+
+
+# ------------------------------------------------------------- quality gates
+
+MAHARA_SOURCE = DiscoverySource(
+    id="44444444-4444-4444-4444-444444444444",
+    slug="mahara-tech-courses",
+    name_ar="مهارة-تك",
+    name_en="Mahara-Tech",
+    provider="ITI Mahara-Tech",
+    url="https://maharatech.gov.eg/course/index.php?categoryid=254&lang=ar",
+    allowed_domains=["maharatech.gov.eg"],
+    enabled=True,
+    frequency_hours=72,
+)
+
+MAHARA_LISTING_HTML = """
+<html><head><title>Mahara-Tech: كل المقررات الدراسية | Mahara-Tech</title></head>
+<body>
+  <div class="course-card">
+    <a href="/course/view.php?id=1247">استعراض الدورة التدريبية</a>
+    <h5><a href="/course/view.php?id=1247">الحوسبة الكمية</a></h5>
+    <a href="/course/view.php?id=1247"><img alt="الحوسبة الكمية"></a>
+  </div>
+  <div class="course-card">
+    <a href="/course/view.php?id=1246">استعراض الدورة التدريبية</a>
+    <h5><a href="/course/view.php?id=1246">الذكاء الاصطناعي</a></h5>
+  </div>
+  <div class="course-card">
+    <a href="/course/view.php?id=1246">استعراض الدورة التدريبية</a>
+  </div>
+</body></html>
+"""
+
+MAHARA_DETAIL_HTML = """
+<html><head>
+<title>Course: Quantum Computing | Mahara-Tech</title>
+<meta property="og:title" content="Course: Quantum Computing | Mahara-Tech">
+</head><body>
+<nav class="breadcrumb"><a href="/">الرئيسية</a> &gt;
+<a href="/course/index.php?categoryid=254">المقررات</a> &gt;
+<span>الحوسبة الكمية</span></nav>
+<h1 class="coursename">الحوسبة الكمية</h1>
+<p>دورة تدريبية في الحوسبة الكمية وتطبيقاتها.</p>
+</body></html>
+"""
+
+
+def test_mahara_listing_prefers_real_course_name_over_generic_button():
+    items = parse_html_listing(
+        MAHARA_LISTING_HTML,
+        "https://maharatech.gov.eg/course/index.php?categoryid=254&lang=ar",
+    )
+    assert [(item.title, item.url) for item in items] == [
+        ("الحوسبة الكمية", "https://maharatech.gov.eg/course/view.php?id=1247"),
+        ("الذكاء الاصطناعي", "https://maharatech.gov.eg/course/view.php?id=1246"),
+    ]
+
+
+def test_mahara_detail_title_cleaning_and_generic_fallback():
+    assert clean_candidate_title(
+        "Course: Quantum Computing | Mahara-Tech", provider="ITI Mahara-Tech"
+    ) == "Quantum Computing"
+    assert is_generic_title("استعراض الدورة التدريبية")
+    assert is_generic_title("View course")
+
+    generic_item = RawItem(
+        title="استعراض الدورة التدريبية",
+        url="https://maharatech.gov.eg/course/view.php?id=1247",
+    )
+    page = parse_html_page(MAHARA_DETAIL_HTML, generic_item.url)
+    draft = build_candidate(
+        source=MAHARA_SOURCE, item=generic_item, page=page,
+        today=date(2026, 12, 18),
+    )
+    assert draft.title == "الحوسبة الكمية"
+    assert draft.evidence["title_source"] == "detail_course_name"
+    assert "generic_title_unresolved" not in draft.warnings
+
+    unresolved = build_candidate(
+        source=MAHARA_SOURCE, item=generic_item, page=None,
+        today=date(2026, 12, 18),
+    )
+    assert unresolved.status == "needs_review"
+    assert "generic_title_unresolved" in unresolved.warnings
+    assert unresolved.evidence["generic_title"] is True
+
+
+def test_closed_event_news_excluded_unless_future_open_call():
+    title = (
+        "The National Telecommunication Institute (NTI) concludes the third "
+        "and final phase of the Afro-Asian Forum competitions"
+    )
+    assert is_closed_event_announcement(
+        title, "Winners were honoured at the closing ceremony.",
+        today=date(2026, 12, 18),
+    )
+    assert is_closed_event_announcement(
+        "اختتام مسابقة البرمجة وتكريم الفائزين", "",
+        today=date(2026, 12, 18),
+    )
+    # A genuinely reopened call with a future explicit deadline survives.
+    assert not is_closed_event_announcement(
+        "After last year concludes, applications open for the new competition",
+        "Apply now. The deadline for applications is December 25, 2099.",
+        deadline=date(2099, 12, 25), today=date(2026, 12, 18),
+    )
+
+
+def test_within_run_dedupe_by_url_course_id_and_title():
+    items = [
+        RawItem("الحوسبة الكمية", "https://maharatech.gov.eg/course/view.php?id=1247&utm_source=x"),
+        RawItem("استعراض الدورة التدريبية", "https://maharatech.gov.eg/course/view.php?id=1247"),
+        RawItem("الحوسبة الكمية", "https://maharatech.gov.eg/course/view.php?id=9999"),
+        RawItem("الذكاء الاصطناعي", "https://maharatech.gov.eg/course/view.php?id=1246"),
+    ]
+    unique = dedupe_raw_items(items)
+    assert [item.title for item in unique] == ["الحوسبة الكمية", "الذكاء الاصطناعي"]
+
+
+def test_run_filters_closed_and_generic_without_counting_duplicates():
+    listing = """
+    <html><body>
+      <a href="https://maharatech.gov.eg/course/view.php?id=1247">استعراض الدورة التدريبية</a>
+      <h5><a href="https://maharatech.gov.eg/course/view.php?id=1247">الحوسبة الكمية</a></h5>
+      <a href="https://maharatech.gov.eg/course/view.php?id=1247">استعراض الدورة التدريبية</a>
+      <a href="https://maharatech.gov.eg/course/view.php?id=1246">استعراض الدورة التدريبية</a>
+      <a href="https://maharatech.gov.eg/news/closing">NTI concludes the final phase of competitions and announces winners</a>
+    </body></html>
+    """
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/course/index.php":
+            return httpx.Response(200, text=listing)
+        if request.url.path == "/course/view.php" and request.url.params.get("id") == "1247":
+            return httpx.Response(200, text=MAHARA_DETAIL_HTML)
+        if request.url.path == "/course/view.php":
+            return httpx.Response(
+                200,
+                text="<html><head><title>View course | Mahara-Tech</title></head>"
+                     "<body><h1>View course</h1></body></html>",
+            )
+        return httpx.Response(404)
+
+    store = MemoryDiscoveryStore(sources=[MAHARA_SOURCE])
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(handler), dry_run=True,
+    ))
+    assert summary.candidates_found == 1
+    assert summary.candidates_created == 1
+    assert summary.duplicates == 0
+    assert summary.filtered_closed == 1
+    assert summary.filtered_generic_title == 1
+    assert [c["title"] for c in summary.candidates] == ["الحوسبة الكمية"]
+    assert store.candidates == {}
+
+
+def test_candidate_rank_prefers_open_course_over_general_news():
+    course = RawItem(
+        title="دورة الذكاء الاصطناعي — التسجيل مفتوح",
+        url="https://maharatech.gov.eg/course/view.php?id=1246",
+        description="آخر موعد للتقديم 25 ديسمبر 2099",
+    )
+    news = RawItem(
+        title="وزير الاتصالات يلتقي قيادات المعهد لبحث التعاون",
+        url="https://maharatech.gov.eg/news/meeting",
+        description="اجتماع رسمي عن التدريب",
+    )
+    assert candidate_rank(course, today=date(2026, 12, 18)) > candidate_rank(
+        news, today=date(2026, 12, 18)
+    )
 
 
 # ---------------------------------------------------------------- endpoint

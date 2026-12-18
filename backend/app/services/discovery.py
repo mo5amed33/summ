@@ -281,6 +281,9 @@ class RunSummary:
     candidates_updated: int = 0
     duplicates: int = 0
     preserved: int = 0
+    filtered_within_run: int = 0
+    filtered_closed: int = 0
+    filtered_generic_title: int = 0
     errors: int = 0
     error_summary: str | None = None
     source_errors: list[dict[str, str]] = field(default_factory=list)
@@ -374,6 +377,135 @@ def host_allowed(url: str, allowed_domains: list[str]) -> bool:
         for domain in allowed_domains
         if domain
     )
+
+
+GENERIC_TITLES = {
+    "استعراض الدوره التدريبيه", "استعراض الدورة التدريبية",
+    "عرض الدوره", "عرض الدورة", "الدوره التدريبيه", "الدورة التدريبية",
+    "view course", "course view", "view the course", "course details",
+    "تفاصيل الدوره", "تفاصيل الدورة", "المقرر الدراسي", "course",
+    "اقرا المزيد", "اقرأ المزيد", "read more", "learn more",
+    "التسجيل", "register", "apply", "قدم الان", "قدّم الآن",
+}
+
+_TITLE_PREFIXES = (
+    "course:", "course -", "مقرر:", "المقرر:", "الدورة التدريبية:",
+    "دورة تدريبية:", "كورس:",
+)
+_TITLE_SUFFIX_HINTS = (
+    "mahara-tech", "maharatech", "مهارة-تك", "مهاره تك", "moodle",
+    "iti mahara-tech",
+)
+
+
+def clean_candidate_title(
+    value: str | None, *, provider: str | None = None
+) -> str:
+    """Remove Moodle/site chrome without truncating a real announcement."""
+    title = re.sub(r"\s+", " ", value or "").strip(" \t\r\n-|–—")
+    lowered = title.casefold()
+    for prefix in _TITLE_PREFIXES:
+        if lowered.startswith(prefix.casefold()):
+            title = title[len(prefix):].strip(" \t\r\n-|–—:")
+            lowered = title.casefold()
+            break
+    # Only split a suffix when it is recognizably site/provider chrome.
+    # A dash inside an announcement headline is otherwise preserved.
+    suffix_hints = list(_TITLE_SUFFIX_HINTS)
+    if provider:
+        suffix_hints.append(provider.casefold())
+    for separator in (" | ", " - ", " – ", " — "):
+        if separator not in title:
+            continue
+        head, tail = title.rsplit(separator, 1)
+        tail_norm = normalize_text(tail)
+        if head.strip() and any(
+            normalize_text(hint) and normalize_text(hint) in tail_norm
+            for hint in suffix_hints
+        ):
+            title = head.strip()
+            break
+    return re.sub(r"\s+", " ", title).strip()
+
+
+def is_generic_title(value: str | None) -> bool:
+    cleaned = clean_candidate_title(value)
+    normalized = normalize_text(cleaned)
+    if not normalized:
+        return True
+    if normalized in {normalize_text(title) for title in GENERIC_TITLES}:
+        return True
+    # Very short navigation labels are not usable opportunity titles.
+    return len(cleaned) < 4
+
+
+OPEN_CALL_CUES = (
+    "فتح باب التقديم", "فتح باب التسجيل", "باب التقديم مفتوح",
+    "التسجيل مفتوح", "دعوة للتقديم", "قدّم الآن", "قدم الآن",
+    "سجل الآن", "سجّل الآن", "applications open", "apply now",
+    "call for applications", "registration open", "now accepting",
+    "opens applications", "invites applications",
+)
+
+CLOSED_EVENT_CUES = (
+    "اختتام", "اختتم", "اختتمت", "انتهاء فعاليات", "انتهت فعاليات",
+    "حفل ختام", "الحفل الختامي", "تكريم الفائزين", "توزيع الجوائز",
+    "إعلان الفائزين", "اعلان الفائزين", "الفائزين في", "concludes",
+    "concluded", "concluding", "closing ceremony", "closing session",
+    "winners announced", "announces winners", "award ceremony",
+    "awards ceremony", "final phase of", "wraps up", "wrapped up",
+)
+
+GENERAL_NEWS_CUES = (
+    "وزير يلتقي", "اجتماع", "يتفقد", "زيارة", "مؤتمر صحفي",
+    "minister attends", "minister meets", "official visit", "meeting about",
+)
+
+
+def _cue_hits(text: str, cues: tuple[str, ...]) -> list[str]:
+    normalized = normalize_text(text)
+    return [cue for cue in cues if normalize_text(cue) in normalized]
+
+
+def closed_event_hits(title: str, text: str = "") -> list[str]:
+    return _cue_hits(f"{title}\n{text}", CLOSED_EVENT_CUES)
+
+
+def open_call_hits(title: str, text: str = "") -> list[str]:
+    return _cue_hits(f"{title}\n{text}", OPEN_CALL_CUES)
+
+
+def is_closed_event_announcement(
+    title: str,
+    text: str = "",
+    *,
+    deadline: date | None = None,
+    today: date | None = None,
+) -> bool:
+    """Closed-event news is excluded unless a future open call is explicit."""
+    if not closed_event_hits(title, text):
+        return False
+    current = today or date.today()
+    return not (
+        deadline is not None
+        and deadline >= current
+        and open_call_hits(title, text)
+    )
+
+
+def course_identity(url: str | None) -> str | None:
+    """Stable Moodle/course identity, independent of tracking parameters."""
+    normalized = normalize_url(url)
+    if not normalized:
+        return None
+    parts = urlsplit(normalized)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    course_id = query.get("id") or query.get("courseid") or query.get("course_id")
+    if course_id and (
+        "/course/" in parts.path or "course" in parts.path.casefold()
+    ):
+        return f"{parts.hostname}{parts.path}?id={course_id}"
+    return None
 
 
 def make_fingerprint(
@@ -516,6 +648,8 @@ RELEVANCE_KEYWORDS: dict[str, int] = {
     "برنامج تدريبي": 3, "معسكر": 2, "camp": 2, "bootcamp": 3,
     "فتح باب التقديم": 4, "باب التقديم": 3, "apply now": 3,
     "applications open": 4, "call for applications": 4, "دعوة للتقديم": 4,
+    "التقديم": 2, "التسجيل": 2, "سجل الآن": 3, "registration": 2,
+    "register now": 3, "آخر موعد": 2, "deadline": 2, "موعد نهائي": 2,
     "تبادل": 2, "exchange program": 3, "شهادة معتمدة": 2, "certificate": 1,
     "مبادرة": 1, "initiative": 1, "فرصة": 2, "opportunity": 2,
     "دعم مشروعات": 3, "تمويل": 2, "funding": 2, "internship": 3,
@@ -536,6 +670,25 @@ def relevance_score(title: str, text: str = "") -> tuple[int, list[str]]:
         elif needle and needle in text_norm:
             score += weight
             hits.append(keyword)
+    # Open calls outrank generic announcements; closed-event and general
+    # ministry news are pushed below the relevance threshold unless the
+    # same item also carries an explicit future application deadline
+    # (that exception is applied when the candidate is built).
+    if open_call_hits(title):
+        score += 4
+        hits.append("open_call_title")
+    elif open_call_hits("", text):
+        score += 2
+        hits.append("open_call_text")
+    if closed_event_hits(title):
+        score -= 12
+        hits.append("closed_event_title")
+    elif closed_event_hits("", text):
+        score -= 6
+        hits.append("closed_event_text")
+    if _cue_hits(title, GENERAL_NEWS_CUES):
+        score -= 5
+        hits.append("general_news_title")
     return score, hits
 
 
@@ -865,41 +1018,104 @@ def parse_sitemap(content: bytes | str, base_url: str) -> list[RawItem]:
 
 
 class _HTMLCollector(HTMLParser):
+    """Collect page title signals and anchors, including Moodle chrome.
+
+    Mahara-Tech/Moodle listing cards link to the same course several
+    times: an image (alt = course name), a heading (course name), and a
+    generic button ("استعراض الدورة التدريبية"). Keeping every anchor
+    variant lets the listing parser choose the real course name instead
+    of whichever generic button happened to appear first.
+    """
+
+    _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+             "link", "meta", "param", "source", "track", "wbr"}
+    _COURSE_CLASS_HINTS = (
+        "coursename", "course-name", "course_name", "course-title",
+        "card-title", "fullname", "coursefullname",
+    )
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.title_parts: list[str] = []
         self.meta_description = ""
+        self.og_title = ""
         self.text_parts: list[str] = []
         self.anchors: list[tuple[str, str]] = []
+        self.headings: list[tuple[str, str]] = []  # (tag, text)
+        self.breadcrumb_parts: list[str] = []
+        self.course_title_parts: list[str] = []
         self._skip_depth = 0
         self._in_title = False
         self._anchor_href: str | None = None
         self._anchor_parts: list[str] = []
+        self._anchor_label = ""
+        # Stack of (tag, classes/id, text parts) for headings/breadcrumb/
+        # course-name elements currently open.
+        self._stack: list[dict[str, Any]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {k.lower(): (v or "") for k, v in attrs}
         if tag in {"script", "style", "noscript", "svg"}:
             self._skip_depth += 1
-        elif tag == "title":
+            return
+        if self._skip_depth:
+            return
+        if tag == "title":
             self._in_title = True
         elif tag == "meta":
             name = (attr.get("name") or attr.get("property") or "").lower()
             if name in {"description", "og:description"} and attr.get("content"):
                 self.meta_description = attr["content"].strip()
+            elif name in {"og:title", "twitter:title"} and attr.get("content"):
+                self.og_title = attr["content"].strip()
         elif tag == "a" and attr.get("href"):
             self._anchor_href = attr["href"].strip()
             self._anchor_parts = []
+            self._anchor_label = (
+                attr.get("title") or attr.get("aria-label") or ""
+            ).strip()
+        elif tag == "img" and self._anchor_href is not None:
+            alt = (attr.get("alt") or "").strip()
+            if alt:
+                self._anchor_parts.append(alt)
+        if tag not in self._VOID:
+            marker = f"{attr.get('class', '')} {attr.get('id', '')}".lower()
+            self._stack.append({"tag": tag, "marker": marker, "parts": []})
 
     def handle_endtag(self, tag: str) -> None:
         if tag in {"script", "style", "noscript", "svg"} and self._skip_depth:
             self._skip_depth -= 1
-        elif tag == "title":
+            return
+        if self._skip_depth:
+            return
+        if tag == "title":
             self._in_title = False
         elif tag == "a" and self._anchor_href is not None:
             text = re.sub(r"\s+", " ", " ".join(self._anchor_parts)).strip()
-            self.anchors.append((self._anchor_href, text))
+            # Prefer visible text; fall back to title/aria-label, and keep
+            # a meaningful label as an extra variant for title selection.
+            if text:
+                self.anchors.append((self._anchor_href, text))
+            if self._anchor_label and self._anchor_label != text:
+                self.anchors.append((self._anchor_href, self._anchor_label))
             self._anchor_href = None
             self._anchor_parts = []
+            self._anchor_label = ""
+        # Pop the matching open element (tolerating malformed nesting).
+        for index in range(len(self._stack) - 1, -1, -1):
+            if self._stack[index]["tag"] != tag:
+                continue
+            entry = self._stack.pop(index)
+            text = re.sub(r"\s+", " ", " ".join(entry["parts"])).strip()
+            if text:
+                if tag in {"h1", "h2", "h3", "h4", "h5"}:
+                    self.headings.append((tag, text))
+                if "breadcrumb" in entry["marker"]:
+                    self.breadcrumb_parts.append(text)
+                if any(hint in entry["marker"]
+                       for hint in self._COURSE_CLASS_HINTS):
+                    self.course_title_parts.append(text)
+            break
 
     def handle_data(self, data: str) -> None:
         if self._skip_depth:
@@ -912,6 +1128,8 @@ class _HTMLCollector(HTMLParser):
         self.text_parts.append(text)
         if self._anchor_href is not None:
             self._anchor_parts.append(text)
+        for entry in self._stack:
+            entry["parts"].append(text)
 
 
 @dataclass
@@ -920,6 +1138,10 @@ class HTMLPage:
     description: str
     text: str
     anchors: list[tuple[str, str]]  # (absolute_url, anchor_text)
+    headings: list[tuple[str, str]] = field(default_factory=list)
+    og_title: str = ""
+    breadcrumb: list[str] = field(default_factory=list)
+    course_title: str = ""
 
 
 def parse_html_page(content: bytes | str, base_url: str) -> HTMLPage:
@@ -936,27 +1158,71 @@ def parse_html_page(content: bytes | str, base_url: str) -> HTMLPage:
         absolute = urljoin(base_url, href)
         if normalize_url(absolute):
             anchors.append((absolute, text))
+    breadcrumb: list[str] = []
+    for part in collector.breadcrumb_parts:
+        # A breadcrumb container repeats its items; keep the leaf items.
+        for piece in re.split(r"\s*[>/»]\s*", part):
+            piece = piece.strip()
+            if piece and piece not in breadcrumb:
+                breadcrumb.append(piece)
+    course_title = ""
+    for part in collector.course_title_parts:
+        cleaned = clean_candidate_title(part)
+        if cleaned and not is_generic_title(cleaned):
+            course_title = cleaned
+            break
     return HTMLPage(
         title=re.sub(r"\s+", " ", " ".join(collector.title_parts)).strip(),
         description=collector.meta_description,
         text=re.sub(r"\s+", " ", " ".join(collector.text_parts)).strip(),
         anchors=anchors,
+        headings=collector.headings,
+        og_title=collector.og_title,
+        breadcrumb=breadcrumb,
+        course_title=course_title,
+    )
+
+
+def _anchor_title_quality(text: str) -> tuple[int, int, int]:
+    cleaned = clean_candidate_title(text)
+    return (
+        0 if is_generic_title(cleaned) else 1,
+        relevance_score(cleaned)[0],
+        min(len(cleaned), 160),
     )
 
 
 def parse_html_listing(content: bytes | str, base_url: str) -> list[RawItem]:
     page = parse_html_page(content, base_url)
-    items: list[RawItem] = []
-    seen: set[str] = set()
     base_normalized = normalize_url(base_url)
+    # Group every anchor variant per URL first: Moodle cards repeat the
+    # course URL with a generic button and a real heading; the heading
+    # must win regardless of document order.
+    grouped: dict[str, tuple[str, str]] = {}
+    order: list[str] = []
     for url, text in page.anchors:
         normalized = normalize_url(url)
-        if not normalized or normalized == base_normalized or normalized in seen:
+        if not normalized or normalized == base_normalized:
             continue
-        if len(text) < 8:  # navigation/icon links are not announcements
+        if len(text) < 4:  # navigation/icon links are not announcements
             continue
-        seen.add(normalized)
-        items.append(RawItem(title=text, url=url))
+        if normalized not in grouped:
+            grouped[normalized] = (url, text)
+            order.append(normalized)
+        elif _anchor_title_quality(text) > _anchor_title_quality(
+            grouped[normalized][1]
+        ):
+            grouped[normalized] = (url, text)
+    items: list[RawItem] = []
+    for normalized in order:
+        url, text = grouped[normalized]
+        title = clean_candidate_title(text)
+        # A generic course button with no better anchor variant stays in
+        # the list so the detail page can supply the real course name;
+        # build_candidate/run filtering rejects it if that also fails.
+        if len(title) < 8 and not course_identity(url):
+            continue
+        items.append(RawItem(title=title, url=url))
     return items
 
 
@@ -981,6 +1247,84 @@ def find_application_url(page: HTMLPage, allowed_domains: list[str]) -> str | No
 # --------------------------------------------------------------------------
 
 
+def choose_candidate_title(
+    *,
+    source: DiscoverySource,
+    item: RawItem,
+    page: HTMLPage | None = None,
+) -> tuple[str, str]:
+    """Pick a real title; generic Moodle buttons never win.
+
+    Preference: a meaningful listing title (often the Arabic course name
+    on Mahara-Tech cards), then detail-page course name / h1 / og:title /
+    breadcrumb leaf / cleaned <title>. Returns (title, title_source).
+    """
+    provider = source.provider or None
+    listing_title = clean_candidate_title(item.title, provider=provider)
+    if listing_title and not is_generic_title(listing_title):
+        # A meaningful listing headline is usually cleaner and in the
+        # listing language; detail chrome only replaces generic text.
+        return listing_title, "listing"
+    if page is not None:
+        heading = next(
+            (text for tag, text in page.headings if tag == "h1"), ""
+        )
+        breadcrumb_leaf = page.breadcrumb[-1] if page.breadcrumb else ""
+        for raw, origin in (
+            (page.course_title, "detail_course_name"),
+            (heading, "detail_h1"),
+            (page.og_title, "detail_og_title"),
+            (breadcrumb_leaf, "detail_breadcrumb"),
+            (page.title, "detail_title"),
+        ):
+            cleaned = clean_candidate_title(raw, provider=provider)
+            if cleaned and not is_generic_title(cleaned):
+                return cleaned, origin
+    return listing_title, "listing_generic"
+
+
+def candidate_rank(item: RawItem, *, today: date | None = None) -> int:
+    """Ordering score: open calls/courses/deadlines first, news last."""
+    score, _ = relevance_score(item.title, item.description)
+    path = urlsplit(item.url).path.casefold()
+    if course_identity(item.url) or "/course/" in path:
+        score += 4
+    if any(cue in path for cue in ("apply", "register", "application")):
+        score += 4
+    deadline, _ = extract_deadline(f"{item.title}\n{item.description}")
+    if deadline is not None and deadline >= (today or date.today()):
+        score += 5
+    if is_generic_title(item.title) and not course_identity(item.url):
+        score -= 4
+    return score
+
+
+def dedupe_raw_items(items: list[RawItem]) -> list[RawItem]:
+    """Within-run listing dedupe by URL/course id/meaningful title.
+
+    Generic titles do not dedupe distinct course IDs here; those are
+    resolved (or filtered) after the detail page supplies a real name.
+    """
+    seen: set[str] = set()
+    unique: list[RawItem] = []
+    for item in items:
+        keys = []
+        normalized = normalize_url(item.url)
+        if normalized:
+            keys.append(f"url:{normalized}")
+        identity = course_identity(item.url)
+        if identity:
+            keys.append(f"course:{identity}")
+        cleaned = clean_candidate_title(item.title)
+        if cleaned and not is_generic_title(cleaned):
+            keys.append(f"title:{normalize_text(cleaned)}")
+        if keys and any(key in seen for key in keys):
+            continue
+        seen.update(keys)
+        unique.append(item)
+    return unique
+
+
 def build_candidate(
     *,
     source: DiscoverySource,
@@ -989,10 +1333,9 @@ def build_candidate(
     today: date | None = None,
 ) -> CandidateDraft:
     """Deterministic candidate from a listing item + optional detail page."""
-    title = re.sub(r"\s+", " ", (page.title if page and page.title else item.title)).strip()
-    # Listing anchor text is often cleaner than a site-wide <title> suffix.
-    if page and item.title and len(item.title) >= 12:
-        title = re.sub(r"\s+", " ", item.title).strip()
+    title, title_source = choose_candidate_title(
+        source=source, item=item, page=page
+    )
     description = (page.description if page else "") or item.description or None
     body = page.text if page else item.description
     excerpt_source = f"{title}\n{description or ''}\n{body}"
@@ -1013,6 +1356,16 @@ def build_candidate(
         warnings.append("description_missing")
     if relevance < 3:
         warnings.append("low_relevance")
+    generic_title = is_generic_title(title)
+    if generic_title:
+        warnings.append("generic_title_unresolved")
+    current_day = today or date.today()
+    closed_hits = closed_event_hits(title, body)
+    closed_event = is_closed_event_announcement(
+        title, body, deadline=deadline, today=current_day
+    )
+    if closed_event:
+        warnings.append("closed_event_announcement")
 
     confidence, confidence_parts = score_confidence(
         relevance=relevance,
@@ -1024,16 +1377,24 @@ def build_candidate(
         description=description,
         official_domain=host_allowed(item.url, allowed),
     )
+    if generic_title:
+        confidence_parts["generic_title_penalty"] = -25
+        confidence = max(0, confidence - 25)
+    if closed_event:
+        confidence_parts["closed_event_penalty"] = -40
+        confidence = max(0, confidence - 40)
 
-    current_day = today or date.today()
     if deadline is not None and deadline < current_day:
         status = "expired"
         warnings.append("deadline_passed")
+    elif closed_event:
+        status = "expired"
     elif any(
         w in warnings
         for w in (
             "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
             "grades_not_explicit", "category_not_explicit", "low_relevance",
+            "generic_title_unresolved",
         )
     ):
         status = "needs_review"
@@ -1064,6 +1425,11 @@ def build_candidate(
             "classification_signals": classification.signals,
             "deadline_evidence": deadline_evidence,
             "confidence_parts": confidence_parts,
+            "title_source": title_source,
+            "generic_title": generic_title,
+            "closed_event_hits": closed_hits,
+            "open_call_hits": open_call_hits(title, body),
+            "course_identity": course_identity(item.url),
         },
         warnings=sorted(set(warnings)),
         confidence=confidence,
@@ -2242,7 +2608,7 @@ async def run_discovery(
     if not dry_run:
         run_id = await call_store(store.create_run, summary, initiated_by)
 
-    seen_fingerprints: set[str] = set()
+    seen_run_keys: set[str] = set()
     state_lock = asyncio.Lock()
     source_semaphore = asyncio.Semaphore(worker_cap)
     pages_reserved = 0
@@ -2308,12 +2674,29 @@ async def run_discovery(
                     )
                 fetched = await fetch_page(source.url, allowed)
                 summary.pages_fetched += 1
-                items = _parse_listing(source, fetched)
-                relevant = [
-                    item for item in items
+                items = dedupe_raw_items(_parse_listing(source, fetched))
+                summary.filtered_closed += sum(
+                    1 for item in items
                     if host_allowed(item.url, allowed)
-                    and is_relevant(item.title, item.description)
-                ][:candidate_cap]
+                    and is_closed_event_announcement(
+                        item.title, item.description
+                    )
+                )
+                relevant = sorted(
+                    (
+                        item for item in items
+                        if host_allowed(item.url, allowed)
+                        and (
+                            is_relevant(item.title, item.description)
+                            or course_identity(item.url)
+                        )
+                        and not is_closed_event_announcement(
+                            item.title, item.description
+                        )
+                    ),
+                    key=lambda item: candidate_rank(item),
+                    reverse=True,
+                )[:candidate_cap]
 
                 for item in relevant:
                     if remaining() <= 0:
@@ -2350,16 +2733,34 @@ async def run_discovery(
                                 })
                     draft = build_candidate(source=source, item=item, page=page)
 
+                    # Quality gates and within-run dedupe happen before
+                    # counting: closed-event news, unresolved generic
+                    # titles, and repeats inside this run are filtered,
+                    # not reported as found/duplicate candidates.
+                    run_keys = {
+                        f"url:{normalize_url(draft.source_url)}",
+                        f"fingerprint:{draft.fingerprint}",
+                    }
+                    identity = course_identity(draft.source_url)
+                    if identity:
+                        run_keys.add(f"course:{identity}")
+                    if not is_generic_title(draft.title):
+                        run_keys.add(
+                            "title_provider:"
+                            f"{normalize_text(draft.title)}|"
+                            f"{normalize_text(draft.provider)}"
+                        )
                     async with state_lock:
-                        if draft.fingerprint in seen_fingerprints:
-                            summary.candidates_found += 1
-                            summary.duplicates += 1
-                            if len(summary.candidates) < 100:
-                                preview = draft.preview()
-                                preview["action"] = "duplicate"
-                                summary.candidates.append(preview)
+                        if "closed_event_announcement" in draft.warnings:
+                            summary.filtered_closed += 1
                             continue
-                        seen_fingerprints.add(draft.fingerprint)
+                        if "generic_title_unresolved" in draft.warnings:
+                            summary.filtered_generic_title += 1
+                            continue
+                        if run_keys & seen_run_keys:
+                            summary.filtered_within_run += 1
+                            continue
+                        seen_run_keys.update(run_keys)
                         use_gemini = (
                             enricher is not None
                             and gemini_remaining > 0
@@ -2368,7 +2769,6 @@ async def run_discovery(
                         if use_gemini:
                             gemini_remaining -= 1
                     summary.candidates_found += 1
-                    initial_fingerprint = draft.fingerprint
 
                     if use_gemini and enricher is not None:
                         budget = remaining()
@@ -2384,15 +2784,6 @@ async def run_discovery(
                                 ] = "discovery_deadline"
 
                     async with state_lock:
-                        if draft.fingerprint != initial_fingerprint:
-                            if draft.fingerprint in seen_fingerprints:
-                                summary.duplicates += 1
-                                if len(summary.candidates) < 100:
-                                    preview = draft.preview()
-                                    preview["action"] = "duplicate"
-                                    summary.candidates.append(preview)
-                                continue
-                            seen_fingerprints.add(draft.fingerprint)
                         duplicate_of = find_duplicate(
                             draft,
                             candidates=existing_candidates,

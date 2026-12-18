@@ -539,6 +539,9 @@ export function AdminDiscovery({
         ["candidates_created", "جديدة", "created"],
         ["candidates_updated", "اتحدّثت", "updated"],
         ["duplicates", "مكررة", "duplicates"],
+        ["filtered_within_run", "تكرارات داخل التشغيل اتفلترت", "within-run repeats filtered"],
+        ["filtered_closed", "أخبار منتهية اتفلترت", "closed-event news filtered"],
+        ["filtered_generic_title", "عناوين عامة اتفلترت", "generic titles filtered"],
         ["sources_timed_out", "مصادر بطيئة اتجاوزت", "slow sources skipped"],
         ["elapsed_seconds", "المدة بالثواني", "elapsed seconds"],
       ];
