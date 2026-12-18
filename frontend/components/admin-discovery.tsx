@@ -461,6 +461,7 @@ export function AdminDiscovery({
   const visibleCandidates = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return candidates.filter((candidate) => {
+      if (statusFilter === "all" && (candidate.status === "rejected" || candidate.status === "duplicate")) return false;
       if (statusFilter !== "all" && candidate.status !== statusFilter) return false;
       if (stageFilter === "none" && candidate.stage) return false;
       if (stageFilter !== "all" && stageFilter !== "none" && candidate.stage !== stageFilter) {
@@ -654,7 +655,7 @@ export function AdminDiscovery({
         [
           dryRun
             ? tr("التجربة الجافة خلصت من غير حفظ مرشحات جديدة.", "Dry run finished; no new candidates were saved.")
-            : tr("تشغيل الاكتشاف خلص. المرشحات الجديدة تحتاج مراجعتك قبل أي نشر.", "Discovery run finished. New candidates need your review before anything is published."),
+            : tr("خلص البحث. الفرص الجديدة مستنية قرارك قبل أي نشر.", "Search finished. New finds await your decision."),
           status
             ? `${tr("الحالة", "Status")}: ${bilingualLabel(runStatusLabels, status, language)}`
             : "",
@@ -679,7 +680,7 @@ export function AdminDiscovery({
           .join(" "),
       );
       showMessage(
-        tr("اتحدّثت قوائم المرشحات والمصادر والتشغيلات.", "Candidates, sources, and runs were refreshed."),
+        tr("اتحدّثت القائمة.", "List refreshed."),
         "success",
       );
     } catch (error) {
@@ -799,6 +800,17 @@ export function AdminDiscovery({
           ),
       errors.length === 0 ? "success" : "info",
     );
+  }
+
+  async function deleteCandidate(candidate: OpportunityCandidate) {
+    if (!supabase || busyId) return;
+    setBusyId(candidate.id); setMessage("");
+    const { error } = await supabase.from("opportunity_candidates").delete().eq("id", candidate.id).is("approved_opportunity_id", null);
+    setBusyId(null); setConfirmAction(null);
+    if (error) { showMessage(tr("تعذر حذف الفرصة. حاول تاني.", "Could not delete. Try again."), "error"); return; }
+    setCandidates((c) => c.filter((i) => i.id !== candidate.id));
+    setOpenId(null); setDraft(null);
+    showMessage(tr("اترفضت واتحذفت نهائيًا.", "Rejected and permanently deleted."), "success");
   }
 
   async function approveCandidate(
@@ -1248,7 +1260,7 @@ export function AdminDiscovery({
               {confirmAction === "publish"
                 ? tr("متأكد إنك عاوز تعتمد وتنشر الفرصة دي دلوقتي للطلاب المطابقين؟", "Are you sure you want to approve and publish this opportunity now for matching students?")
                 : confirmAction === "rejected"
-                  ? tr("متأكد إنك عاوز ترفض المرشحة دي؟", "Are you sure you want to reject this candidate?")
+                  ? tr("متأكد؟ هتترفض وتتحذف نهائيًا ومش هتظهر تاني.", "Sure? It will be rejected and permanently deleted.")
                   : tr("متأكد إنك عاوز تعلّم المرشحة دي كمكررة؟", "Are you sure you want to mark this candidate as a duplicate?")}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1269,6 +1281,8 @@ export function AdminDiscovery({
                 onClick={() => {
                   if (confirmAction === "publish") {
                     void approveCandidate(candidate, "published");
+                  } else if (confirmAction === "rejected") {
+                    void deleteCandidate(candidate);
                   } else {
                     void setCandidateStatus(candidate, confirmAction);
                   }
@@ -1338,34 +1352,10 @@ export function AdminDiscovery({
           <button
             type="button"
             disabled={busy || alreadyApproved}
-            onClick={() => void setCandidateStatus(candidate, "needs_review")}
-            className={secondaryButtonClass}
-          >
-            {tr("محتاجة مراجعة", "Needs review")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || alreadyApproved}
-            onClick={() => void setCandidateStatus(candidate, "pending")}
-            className={secondaryButtonClass}
-          >
-            {tr("رجوع لجديدة", "Back to pending")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || alreadyApproved}
-            onClick={() => setConfirmAction("duplicate")}
-            className={secondaryButtonClass}
-          >
-            {tr("تعليم كمكررة", "Mark duplicate")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || alreadyApproved}
             onClick={() => setConfirmAction("rejected")}
             className={dangerButtonClass}
           >
-            {tr("رفض", "Reject")}
+            {tr("رفض وحذف نهائي", "Reject & delete")}
           </button>
         </div>
       </div>
@@ -2126,7 +2116,7 @@ export function AdminDiscovery({
     if (runs.length === 0) {
       return (
         <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-6 text-slate-600">
-          {tr("مفيش تشغيلات اكتشاف لسه. جرّب «تجربة جافة» الأول عشان تشوف النتيجة من غير حفظ.", "No discovery runs yet. Try a dry run first to preview results without saving.")}
+          {tr("لسه ما دورناش. اضغط «دور على فرص جديدة».", "No searches yet.")}
         </p>
       );
     }
@@ -2186,7 +2176,7 @@ export function AdminDiscovery({
                 {run.trigger_type
                   ? bilingualLabel(triggerTypeLabels, run.trigger_type, language)
                   : tr("تشغيل", "Run")}
-                {run.dry_run ? ` • ${tr("تجربة جافة", "Dry run")}` : ""}
+                {run.dry_run ? ` • ${tr("بحث تجريبي", "Preview")}` : ""}
                 {run.finished_at
                   ? ` • ${tr("خلص", "finished")} ${formatDateTime(run.finished_at)}`
                   : ""}
@@ -2272,12 +2262,10 @@ export function AdminDiscovery({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-extrabold leading-6 sm:text-xl">
-            {tr("اكتشاف الفرص ومراجعتها", "Opportunity discovery & review")}
+            {tr("فرص جديدة للمراجعة", "New opportunities to review")}
           </h2>
           <p className="mt-0.5 text-xs font-bold text-slate-500">
-            {pendingCount} {tr("محتاجة مراجعة", "awaiting review")} • {candidates.length}{" "}
-            {tr("مرشحة", "candidates")} • {sources.filter((s) => s.enabled).length}/
-            {sources.length} {tr("مصدر مفعّل", "sources enabled")}
+            {pendingCount} {tr("فرصة مستنية قرارك — مش هتتنشر غير لما توافق", "awaiting your decision — nothing publishes without you")}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -2285,24 +2273,8 @@ export function AdminDiscovery({
             disabled={Boolean(runBusy) || missingTables || loading}
             onClick={() => void runDiscovery(false)}
           >
-            {runBusy === "run" ? tr("جاري التشغيل...", "Running...") : tr("تشغيل الاكتشاف دلوقتي", "Run discovery now")}
+            {runBusy === "run" ? tr("جاري البحث...", "Searching...") : tr("دور على فرص جديدة", "Find new opportunities")}
           </Button>
-          <button
-            type="button"
-            disabled={Boolean(runBusy) || missingTables || loading}
-            onClick={() => void runDiscovery(true)}
-            className={secondaryButtonClass}
-          >
-            {runBusy === "dry" ? tr("جاري التجربة...", "Dry running...") : tr("تجربة جافة", "Dry run")}
-          </button>
-          <button
-            type="button"
-            disabled={loading || Boolean(runBusy)}
-            onClick={() => void load()}
-            className={secondaryButtonClass}
-          >
-            {tr("تحديث", "Refresh")}
-          </button>
         </div>
       </div>
 
@@ -2398,9 +2370,9 @@ export function AdminDiscovery({
       <div className="mt-3 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(
           [
-            ["candidates", `${tr("المرشحات", "Candidates")} (${candidates.length})`],
-            ["sources", `${tr("المصادر", "Sources")} (${sources.length})`],
-            ["runs", `${tr("التشغيلات", "Runs")} (${runs.length})`],
+            ["candidates", `${tr("الفرص الجديدة", "New")} (${pendingCount})`],
+            ["sources", `${tr("المواقع اللي بندور فيها", "Sites we check")} (${sources.length})`],
+            ["runs", `${tr("مرات البحث", "Search history")} (${runs.length})`],
           ] as Array<[View, string]>
         ).map(([value, label]) => (
           <button
@@ -2426,7 +2398,7 @@ export function AdminDiscovery({
       ) : (
         <div className="mt-3 grid min-w-0 gap-2">
           <label className={labelClass}>
-            {tr("ابحث في المرشحات", "Search candidates")}
+            {tr("ابحث", "Search")}
             <input
               className={inputClass}
               type="search"
@@ -2445,52 +2417,6 @@ export function AdminDiscovery({
                 value: option.value,
                 label: `${language === "ar" ? option.labelAr : option.labelEn} (${candidates.filter((c) => c.status === option.value).length})`,
               })),
-            ]}
-          />
-          <FilterRow
-            label={tr("المرحلة", "Stage")}
-            value={stageFilter}
-            onChange={(value) => setStageFilter(value as "all" | Stage | "none")}
-            options={[
-              { value: "all", label: tr("كل المراحل", "All stages") },
-              ...(Object.keys(stageLabels) as Stage[]).map((stage) => ({
-                value: stage,
-                label: stageLabels[stage][language],
-              })),
-              { value: "none", label: tr("غير محددة", "Not set") },
-            ]}
-          />
-          <FilterRow
-            label={tr("التصنيف", "Category")}
-            value={categoryFilter}
-            onChange={setCategoryFilter}
-            options={categoryFilterOptions}
-          />
-          <FilterRow
-            label={tr("درجة الثقة", "Confidence")}
-            value={confidenceFilter}
-            onChange={(value) => setConfidenceFilter(value as "all" | ConfidenceBand)}
-            options={[
-              { value: "all", label: tr("كل درجات الثقة", "All confidence") },
-              ...confidenceBandOptions.map((option) => ({
-                value: option.value,
-                label: language === "ar" ? option.labelAr : option.labelEn,
-              })),
-            ]}
-          />
-          <FilterRow
-            label={tr("المصدر", "Source")}
-            value={sourceFilter}
-            onChange={setSourceFilter}
-            options={[
-              { value: "all", label: tr("كل المصادر", "All sources") },
-              ...sources.map((source) => ({
-                value: source.id,
-                label: sourceDisplayName(source, language),
-              })),
-              ...(candidates.some((candidate) => !candidate.source_id)
-                ? [{ value: "none", label: tr("بدون مصدر", "No source") }]
-                : []),
             ]}
           />
 

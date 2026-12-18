@@ -21,6 +21,7 @@ import {
   type Course,
   type Note,
 } from "@/lib/student-workspace";
+import { PastelIcon } from "@/components/pastel-icon";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
@@ -46,6 +47,7 @@ export default function NotesPage() {
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
   const [formOpen, setFormOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -178,7 +180,7 @@ export default function NotesPage() {
     <section className="py-4 sm:py-6">
       <WorkspaceHeader
         title={tr("ملاحظاتي", "My notes")}
-        description={tr("اكتب ملاحظاتك واربطها بكورس لو حابب. الملاحظات خاصة بحسابك ومش بتظهر لحد تاني.", "Write private notes and optionally link them to a course.")}
+        description=""
         action={
           <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
             {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة ملاحظة", "Add a note")}
@@ -277,37 +279,25 @@ export default function NotesPage() {
           }
         />
       ) : (
-        <div className="mt-4 grid min-w-0 gap-3.5 md:grid-cols-2">
+        <div className="mt-3 grid min-w-0 gap-2">
           {visibleNotes.map((note) => (
-            <Card key={note.id} className="min-w-0 p-4">
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                <h2 className="min-w-0 break-words text-lg font-extrabold sm:text-xl">{note.title}</h2>
-                {note.is_pinned && (
-                  <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-bold text-amber-800">
-                    مثبتة
-                  </span>
-                )}
+            <Card key={note.id} className="min-w-0 p-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <PastelIcon name="note" tone={note.is_pinned ? "amber" : "violet"} size="sm" />
+                <h2 className="min-w-0 flex-1 break-words text-[15px] font-extrabold">{note.title}</h2>
+                {note.is_pinned && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">مثبتة</span>}
+                <button type="button" aria-expanded={expandedId === note.id} onClick={() => setExpandedId(expandedId === note.id ? null : note.id)} className="flex min-h-11 w-11 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === note.id ? "▴" : "▾"}</button>
               </div>
-              {note.courses?.title && (
-                <p className="mt-2 break-words font-bold text-violet-700">{note.courses.title}</p>
-              )}
-              {note.body && (
-                <p className="mt-3 whitespace-pre-wrap break-words leading-7 text-slate-600">{note.body}</p>
-              )}
-              <p className="mt-3 text-sm text-slate-500">
-                آخر تعديل: {new Date(note.updated_at).toLocaleDateString(locale)}
-              </p>
-              <div className="mt-5 grid grid-cols-3 gap-2">
-                <button type="button" className={`${secondaryButtonClass} px-2 text-sm`} onClick={() => void togglePin(note)}>
-                  {note.is_pinned ? "إلغاء التثبيت" : "تثبيت"}
-                </button>
-                <button type="button" className={`${secondaryButtonClass} px-2 text-sm`} onClick={() => edit(note)}>
-                  تعديل
-                </button>
-                <button type="button" className={`${dangerButtonClass} px-2 text-sm`} onClick={() => setPendingDelete(note)}>
-                  {tr("حذف", "Delete")}
-                </button>
-              </div>
+              {expandedId === note.id && (<div className="mt-1 border-t border-slate-100 pt-2">
+                {note.courses?.title && <p className="break-words text-[13px] font-bold text-violet-700">{note.courses.title}</p>}
+                {note.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">{note.body}</p>}
+                <p className="mt-1 text-xs text-slate-500">آخر تعديل: {new Date(note.updated_at).toLocaleDateString(locale)}</p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <button type="button" className={`${secondaryButtonClass} px-2 text-sm`} onClick={() => void togglePin(note)}>{note.is_pinned ? "إلغاء التثبيت" : "تثبيت"}</button>
+                  <button type="button" className={`${secondaryButtonClass} px-2 text-sm`} onClick={() => edit(note)}>تعديل</button>
+                  <button type="button" className={`${dangerButtonClass} px-2 text-sm`} onClick={() => setPendingDelete(note)}>{tr("حذف", "Delete")}</button>
+                </div>
+              </div>)}
             </Card>
           ))}
         </div>
