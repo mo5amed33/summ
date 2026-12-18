@@ -85,20 +85,20 @@ export const navigationItems: readonly NavigationItem[] = [
     icon: "▦",
   },
   {
+    id: "university-apps",
+    href: "/university-apps",
+    labelAr: "تطبيقات هتساعدك",
+    labelEn: "Apps that can help you",
+    icon: "⌂",
+    universityOnly: true,
+  },
+  {
     id: "ministry-apps",
     href: "/ministry-apps",
     labelAr: "تطبيقات الوزارات",
     labelEn: "Ministry apps",
     icon: "▣",
     onboardedOnly: true,
-  },
-  {
-    id: "university-apps",
-    href: "/university-apps",
-    labelAr: "دليل تطبيقات الجامعة",
-    labelEn: "University apps guide",
-    icon: "⌂",
-    universityOnly: true,
   },
   {
     id: "settings",

@@ -170,6 +170,9 @@ export function ministryAppMatchesProfile(
   profile: Profile | null,
 ) {
   if (!profile || !isCompleteStudentProfile(profile)) return false;
+  // Ministry trainings/grants are opportunities: they reach students only
+  // through discovery/admin review in فرصي, never as ministry-app rows.
+  if (app.category === "training") return false;
   if (app.status !== "published" || app.stage !== profile.stage) return false;
   if (app.grades.length > 0 && !app.grades.includes(profile.grade ?? "")) {
     return false;

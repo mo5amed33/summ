@@ -274,7 +274,7 @@ export default function DashboardPage() {
             {tr("دليل تطبيقات وخدمات الجامعة المناسبة لسنتك وكليتك، وخطوات التسجيل فيها.", "University apps and services matched to your year and faculty, with registration steps.")}
           </p>
           <Link href="/university-apps" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white">
-            {tr("افتح دليل تطبيقات الجامعة", "Open the university apps guide")}
+            {tr("افتح تطبيقات هتساعدك", "Open Apps that can help you")}
           </Link>
         </section>
       )}

@@ -65,6 +65,7 @@ export function SiteFooter() {
   const { language, tr } = useLanguage();
   const [settings, setSettings] = useState<FooterSettings>(defaultFooterSettings);
   const [signedIn, setSignedIn] = useState(false);
+  const [isUniversity, setIsUniversity] = useState(false);
   const year = new Date().getFullYear();
 
   useEffect(() => {
@@ -87,13 +88,29 @@ export function SiteFooter() {
         active = false;
       };
     }
+    async function loadStage(userId: string | undefined) {
+      if (!supabase || !userId) {
+        if (active) setIsUniversity(false);
+        return;
+      }
+      const { data } = await supabase
+        .from("profiles")
+        .select("stage")
+        .eq("id", userId)
+        .maybeSingle();
+      if (active) setIsUniversity(data?.stage === "university");
+    }
     void supabase.auth.getSession().then(({ data }) => {
-      if (active) setSignedIn(Boolean(data.session));
+      if (!active) return;
+      setSignedIn(Boolean(data.session));
+      void loadStage(data.session?.user.id);
     });
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) setSignedIn(Boolean(session));
+      if (!active) return;
+      setSignedIn(Boolean(session));
+      void loadStage(session?.user.id);
     });
     return () => {
       active = false;
@@ -127,6 +144,8 @@ export function SiteFooter() {
       ...column,
       links: column.links.filter(
         (link) =>
+          // University apps entry is university-stage only, even in footer.
+          (link.href !== "/university-apps" || isUniversity) &&
           !(signedIn && ["/login", "/signup"].includes(link.href)) &&
           localizedFooterText(language, link.labelAr, link.labelEn) &&
           isSafeFooterHref(link.href),

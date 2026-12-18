@@ -88,13 +88,14 @@ drawer, not on the admin page.
 - `/deadlines` — task/deadline CRUD, today/week/overdue filters, and a
   deterministic weekly plan from stored due dates and priorities.
 - `/notes` — private notes, optional course link, pinning, and search.
-- `/ministry-apps` — ministry directory for every onboarded stage, with search, ministry/category filters derived only from visible entries, and saved apps.
-- `/university-apps` — university-only directory and saved apps.
+- `/ministry-apps` — official Egyptian government/ministry apps and services only (e.g. Digital Egypt, Egypt Pass, My NTRA), for every onboarded stage, with search, ministry/category filters derived only from visible entries, and saved apps. Ministry trainings/grants are never listed here; they reach فرصي only through discovery candidates and admin review.
+- `/university-apps` — «تطبيقات هتساعدك», the university-only apps directory and saved apps; listed before `/ministry-apps` in the drawer for university students and hidden from youth/secondary.
 - `/settings` — WhatsApp number/opt-in, reminder mode, study time, quiet
   hours, timezone, and daily-digest preference.
 
 The drawer contains فرصي، مساعد SUMM، ملاحظاتي، متابعة المواعيد، كورساتي،
-دليل تطبيقات الجامعة (university profiles only), الإعدادات, and logout.
+تطبيقات هتساعدك (university profiles only), تطبيقات الوزارات, الإعدادات,
+طلب تغيير المرحلة, and logout.
 The mobile bottom navigation contains فرصي، مساعد SUMM، مواعيدي، كورساتي and
 respects the device safe area.
 

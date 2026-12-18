@@ -66,14 +66,14 @@ export const defaultFooterSettings: FooterSettings = {
       links: [
         { labelAr: "ملاحظاتي", labelEn: "My notes", href: "/notes" },
         {
+          labelAr: "تطبيقات هتساعدك",
+          labelEn: "Apps that can help you",
+          href: "/university-apps",
+        },
+        {
           labelAr: "تطبيقات الوزارات",
           labelEn: "Ministry apps",
           href: "/ministry-apps",
-        },
-        {
-          labelAr: "دليل تطبيقات الجامعة",
-          labelEn: "University apps",
-          href: "/university-apps",
         },
         { labelAr: "الإعدادات", labelEn: "Settings", href: "/settings" },
         {
@@ -115,8 +115,8 @@ export const HEADER_NAV_IDS = [
   "notes",
   "deadlines",
   "courses",
-  "ministry-apps",
   "university-apps",
+  "ministry-apps",
   "settings",
   "stage-change",
   "admin",

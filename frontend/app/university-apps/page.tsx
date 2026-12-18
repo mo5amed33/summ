@@ -139,7 +139,7 @@ export default function UniversityAppsPage() {
     return (
       <section className="py-4 sm:py-6">
         <WorkspaceHeader
-          title={tr("دليل تطبيقات الجامعة", "University apps")}
+          title={tr("تطبيقات هتساعدك", "Apps that can help you")}
           description={tr("الدليل ده مخصص لطلاب الجامعة فقط، عشان كل مرحلة تشوف المحتوى المناسب لها من غير خلط.", "This directory is only for university students, keeping each stage separate.")}
         />
         <StateCard
@@ -155,7 +155,7 @@ export default function UniversityAppsPage() {
   return (
     <section className="py-4 sm:py-6">
       <WorkspaceHeader
-        title={tr("دليل تطبيقات الجامعة", "University apps")}
+        title={tr("تطبيقات هتساعدك", "Apps that can help you")}
         description={tr("تطبيقات وخدمات منشورة ومتوافقة مع سنتك وكليتك ونظام جامعتك، مع روابط وخطوات التسجيل.", "Published apps and services matching your year, faculty, and university system, with links and registration steps.")}
       />
       {profile && (

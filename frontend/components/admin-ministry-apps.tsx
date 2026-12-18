@@ -591,8 +591,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
         <div className="min-w-0">
           <h2 className="text-xl font-extrabold sm:text-2xl">تطبيقات الوزارات</h2>
           <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            كل عنصر لمرحلة واحدة فقط. ترك الصفوف أو الأنظمة أو المسارات فاضية
-            يعني الكل داخل المرحلة دي بس، ومش بيفتح أي مرحلة تانية.
+            تطبيقات وخدمات حكومية رسمية بس، وكل عنصر لمرحلة واحدة فقط. التدريبات والمنح ما تتحطش هنا؛ مكانها اكتشاف الفرص ومراجعتها ثم فرصي. ترك الصفوف أو الأنظمة أو المسارات فاضية يعني الكل داخل المرحلة دي بس، ومش بيفتح أي مرحلة تانية.
           </p>
           <p className="mt-1 text-sm font-bold text-slate-500">
             {apps.length} عنصر إجمالًا •{" "}
@@ -627,7 +626,9 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             />
             <ChipPicker
               label="التصنيف"
-              options={ministryCategoryOptions.map((option) => ({
+              options={ministryCategoryOptions
+                .filter((option) => option.value !== "training")
+                .map((option) => ({
                 value: option.value,
                 label: option.labelAr,
               }))}

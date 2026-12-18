@@ -222,7 +222,7 @@ export function AssistantExample() {
   );
 }
 
-export function PlatformSections() {
+export function PlatformSections({ isUniversity = false }: { isUniversity?: boolean }) {
   const { tr } = useLanguage();
   const sections = [
     {
@@ -252,6 +252,19 @@ export function PlatformSections() {
         "See what is due today and this week, and plan for it.",
       ),
     },
+    ...(isUniversity
+      ? [
+          {
+            href: "/university-apps",
+            icon: icons.cap,
+            title: tr("تطبيقات هتساعدك", "Apps that can help you"),
+            text: tr(
+              "تطبيقات وخدمات تفيدك خلال سنين دراستك.",
+              "Apps and services that help throughout your study years.",
+            ),
+          },
+        ]
+      : []),
     {
       href: "/ministry-apps",
       icon: icons.landmark,
@@ -259,15 +272,6 @@ export function PlatformSections() {
       text: tr(
         "خدمات وتطبيقات رسمية مناسبة لبياناتك، بروابط وخطوات تسجيل.",
         "Official services and apps that fit your profile, with links and signup steps.",
-      ),
-    },
-    {
-      href: "/university-apps",
-      icon: icons.cap,
-      title: tr("دليل تطبيقات الجامعة", "University apps guide"),
-      text: tr(
-        "تطبيقات وخدمات تفيدك خلال سنين دراستك.",
-        "Apps and services that help throughout your study years.",
       ),
     },
     {

@@ -26,10 +26,8 @@ import {
   type MinistryCategory,
   type MinistryCode,
 } from "@/lib/ministry-apps";
-import { profileSegment } from "@/lib/profile";
 import { friendlyWorkspaceError } from "@/lib/student-workspace";
 import { supabase } from "@/lib/supabase";
-import { segmentLabels } from "@/lib/taxonomy";
 
 const pricingLabels: Record<
   MinistryApp["pricing_model"],
@@ -118,8 +116,10 @@ export default function MinistryAppsPage() {
   );
   const visibleCategories = useMemo(
     () =>
-      ministryCategoryOptions.filter((option) =>
-        apps.some((app) => app.category === option.value),
+      ministryCategoryOptions.filter(
+        (option) =>
+          option.value !== "training" &&
+          apps.some((app) => app.category === option.value),
       ),
     [apps],
   );
@@ -237,16 +237,10 @@ export default function MinistryAppsPage() {
       <WorkspaceHeader
         title={tr("تطبيقات الوزارات", "Ministry apps")}
         description={tr(
-          "منصات وخدمات وزارية منشورة ومتحقق منها، مضبوطة على مرحلتك وصفك ونظامك ومسارك فقط.",
-          "Published, verified ministry platforms and services matched only to your stage, grade, system, and track.",
+          "تطبيقات وخدمات رسمية من الوزارات والجهات الحكومية المصرية، بروابطها الرسمية. التدريبات والمنح مكانها فرصي بعد مراجعتها ونشرها.",
+          "Official apps and services from Egyptian ministries and government bodies, with their official links. Trainings and grants belong in My opportunities after review and publishing.",
         )}
       />
-      {profile && (
-        <p className="mt-3 break-words rounded-2xl bg-violet-50 px-3.5 py-3 text-[15px] font-bold leading-6 text-violet-900">
-          {tr("العرض الحالي مضبوط على:", "Showing apps for:")}{" "}
-          {segmentLabels(profileSegment(profile)).join(" • ")}
-        </p>
-      )}
       <MessageBanner message={message} tone={messageTone} />
 
       <div className="mt-4 grid min-w-0 gap-3">
