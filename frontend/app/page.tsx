@@ -283,13 +283,15 @@ export default function HomePage() {
       <HowItWorks />
       <AssistantExample />
       <PlatformSections isUniversity={isUniversity} />
-      {signedIn && <SuccessStoriesSection />}
       <Faq />
       <FinalCta
         signedIn={signedIn}
         accountName={accountName}
         loading={authState === "loading"}
       />
+      {/* حكايات SUMM: visible to everyone on the homepage, below the
+          login/register box. Drawer entry stays signed-in only. */}
+      <SuccessStoriesSection />
     </div>
   );
 }
