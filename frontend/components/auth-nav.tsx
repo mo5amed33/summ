@@ -126,7 +126,7 @@ export function AuthNav() {
         <nav aria-label={tr("التنقل الرئيسي", "Main navigation")} className="hidden items-center gap-1 font-bold lg:flex">
           {signedIn ? (
             <>
-              {visibleItems.slice(0, 6).map((item) => (
+              {visibleItems.slice(0, 4).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -161,7 +161,7 @@ export function AuthNav() {
           aria-expanded={drawerOpen}
           aria-controls="summ-mobile-drawer"
           onClick={() => setDrawerOpen(true)}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-violet-200 bg-white text-violet-900 shadow-sm transition hover:bg-violet-50 lg:hidden"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-violet-200 bg-white text-violet-900 shadow-sm transition hover:bg-violet-50"
         >
           <span aria-hidden="true" className="grid gap-1.5">
             <span className="block h-0.5 w-6 rounded bg-current" />
@@ -172,7 +172,7 @@ export function AuthNav() {
       </div>
 
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="presentation">
+        <div className="fixed inset-0 z-50" role="presentation">
           <button
             type="button"
             aria-label={tr("إغلاق القائمة", "Close menu")}

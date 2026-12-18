@@ -63,6 +63,7 @@ function FooterAnchor({
 export function SiteFooter() {
   const { language, tr } = useLanguage();
   const [settings, setSettings] = useState<FooterSettings>(defaultFooterSettings);
+  const [signedIn, setSignedIn] = useState(false);
   const year = new Date().getFullYear();
 
   useEffect(() => {
@@ -80,8 +81,22 @@ export function SiteFooter() {
       setSettings(normalizeFooterSettings(data.value));
     }
     void loadSettings();
+    if (!supabase) {
+      return () => {
+        active = false;
+      };
+    }
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active) setSignedIn(Boolean(data.session));
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setSignedIn(Boolean(session));
+    });
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
   }, []);
 
@@ -106,21 +121,27 @@ export function SiteFooter() {
       isSafeExternalUrl(link.url) &&
       localizedFooterText(language, link.labelAr, link.labelEn),
   );
-  const columns = settings.columns.filter(
-    (column) =>
-      localizedFooterText(language, column.titleAr, column.titleEn) &&
-      column.links.some(
+  const columns = settings.columns
+    .map((column) => ({
+      ...column,
+      links: column.links.filter(
         (link) =>
+          !(signedIn && ["/login", "/signup"].includes(link.href)) &&
           localizedFooterText(language, link.labelAr, link.labelEn) &&
           isSafeFooterHref(link.href),
       ),
-  );
+    }))
+    .filter(
+      (column) =>
+        localizedFooterText(language, column.titleAr, column.titleEn) &&
+        column.links.length > 0,
+    );
 
   return (
     <footer className="mt-10 overflow-hidden bg-[#0b1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,75,219,0.35),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(45,212,191,0.16),transparent_30%)]">
       <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
-        <div className="grid min-w-0 gap-7 lg:grid-cols-[1.35fr_repeat(auto-fit,minmax(145px,1fr))]">
-          <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-7 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
+          <div className="min-w-0 lg:max-w-sm lg:shrink-0">
             <Link
               href="/"
               className="inline-flex min-h-11 items-center gap-2 text-lg font-extrabold text-white sm:text-xl"
@@ -172,7 +193,7 @@ export function SiteFooter() {
             )}
           </div>
 
-          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:contents">
+          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:flex-1 lg:grid-cols-3 lg:gap-x-8">
             {columns.map((column, columnIndex) => {
               const title = localizedFooterText(
                 language,
