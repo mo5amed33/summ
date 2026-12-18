@@ -25,6 +25,7 @@ export default function AssistantPage() {
   const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState("");
   const [answerKind, setAnswerKind] = useState<AnswerKind>(null);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const [aiState, setAiState] = useState<AiState>("unknown");
   const [loading, setLoading] = useState(false);
 
@@ -54,12 +55,43 @@ export default function AssistantPage() {
     };
   }, []);
 
+  function unavailableReasonLabel(reason: string): string {
+    const httpStatus = /^provider_http_(\d{3})$/.exec(reason)?.[1];
+    if (httpStatus) {
+      const status = Number(httpStatus);
+      if (status === 400) return tr("طلب غير صالح لمزوّد Gemini", "Invalid request to the Gemini provider");
+      if (status === 401 || status === 403) return tr("مشكلة صلاحية أو مفتاح Gemini", "Gemini permission or API-key problem");
+      if (status === 404) return tr("نموذج Gemini غير متاح", "Gemini model unavailable");
+      if (status === 429) return tr("تم بلوغ حد استخدام Gemini مؤقتًا", "Gemini usage limit reached temporarily");
+      if (status >= 500) return tr("عطل مؤقت عند مزوّد Gemini", "Temporary Gemini provider outage");
+      return tr("رفض مزوّد Gemini الطلب", "The Gemini provider rejected the request");
+    }
+    switch (reason) {
+      case "not_configured":
+        return tr("Gemini غير مهيأ على الخادم", "Gemini is not configured on the server");
+      case "empty_response":
+        return tr("رجع رد فارغ من Gemini", "Gemini returned an empty response");
+      case "timeout":
+        return tr("انتهت مهلة انتظار Gemini", "Gemini timed out");
+      case "network_error":
+        return tr("تعذر الاتصال بـGemini", "Could not connect to Gemini");
+      case "invalid_response":
+      case "invalid_json":
+        return tr("رجع رد غير صالح من Gemini", "Gemini returned an invalid response");
+      case "provider_error":
+        return tr("حدث خطأ عند مزوّد Gemini", "A Gemini provider error occurred");
+      default:
+        return tr("Gemini غير متاح مؤقتًا", "Gemini is temporarily unavailable");
+    }
+  }
+
   async function ask() {
     const question = message.trim();
     if (!question || loading) return;
     setLoading(true);
     setAnswer("");
     setAnswerKind(null);
+    setUnavailableReason(null);
     try {
       const response = await fetch(`${apiUrl}/api/v1/ai/chat`, {
         method: "POST",
@@ -78,7 +110,16 @@ export default function AssistantPage() {
       const data = (await response.json().catch(() => ({}))) as {
         answer?: string;
         provider?: string;
+        fallback_used?: boolean;
+        unavailable_reason?: unknown;
       };
+      // Only display short machine-readable reason codes from the backend;
+      // never render arbitrary provider text that could contain secrets.
+      const reasonCode =
+        typeof data.unavailable_reason === "string" &&
+        /^[a-z][a-z0-9_]{0,63}$/.test(data.unavailable_reason)
+          ? data.unavailable_reason
+          : null;
       if (response.status === 401) {
         setAnswerKind("notice");
         setAnswer(tr("لازم تسجل دخولك الأول عشان مساعد SUMM يقدر يشوف الفرص المناسبة لبياناتك.", "Log in first so SUMM Assistant can see opportunities matching your profile."));
@@ -91,7 +132,7 @@ export default function AssistantPage() {
       } else if (!response.ok) {
         setAnswerKind("notice");
         setAnswer(tr("مساعد SUMM غير متاح حاليًا. جرّب تاني بعد شوية.", "SUMM Assistant is unavailable right now. Try again shortly."));
-      } else if (data.provider === "gemini") {
+      } else if (data.provider === "gemini" && !data.fallback_used) {
         setAiState("on");
         setAnswerKind("ai");
         setAnswer(data.answer ?? tr("تعذر الحصول على رد.", "Could not get a reply."));
@@ -100,6 +141,7 @@ export default function AssistantPage() {
         // useful reply, labeled honestly as non-AI.
         setAiState("off");
         setAnswerKind("fallback");
+        setUnavailableReason(reasonCode);
         setAnswer(
           data.answer ??
             tr(
@@ -199,6 +241,15 @@ export default function AssistantPage() {
                   "رد احتياطي من غير Gemini — مبني على فرصك الظاهرة",
                   "Fallback reply without Gemini — built from your visible opportunities",
                 )}
+              </p>
+            )}
+            {answerKind === "fallback" && unavailableReason && (
+              <p className="mb-2 break-words text-[13px] font-bold leading-5 text-amber-900">
+                {tr("سبب عدم توفر Gemini:", "Why Gemini was unavailable:")}{" "}
+                {unavailableReasonLabel(unavailableReason)}{" "}
+                <code dir="ltr" className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[12px] font-bold">
+                  {unavailableReason}
+                </code>
               </p>
             )}
             {answerKind === "ai" && (
