@@ -382,7 +382,7 @@ async def ai_chat(
     repository: Repository = Depends(get_repository),
     current_settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    if profile.role == Role.student and not profile.onboarding_completed:
+    if profile.role in {Role.student, Role.admin} and not profile.onboarding_completed:
         raise HTTPException(status_code=409, detail="Complete onboarding before using Bousala")
     if payload.conversation_id:
         owned_conversation(payload.conversation_id, profile, repository)

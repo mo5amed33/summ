@@ -93,8 +93,10 @@ def test_supabase_repository_isolation_query_and_recheck(monkeypatch):
         SUPABASE_SERVICE_ROLE_KEY="test-server-key",
     )
     repository = SupabaseRepository(settings, transport=httpx.MockTransport(handler))
+    # Regression: an admin who also has a student profile must not bypass
+    # exact segment isolation in student-facing opportunity/Bousala views.
     profile = Profile(
-        id="33333333-3333-4333-8333-333333333333", role=Role.student,
+        id="33333333-3333-4333-8333-333333333333", role=Role.admin,
         stage=Stage.secondary, grade="secondary_1", education_system="general",
         track="general_science", onboarding_completed=True,
     )

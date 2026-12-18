@@ -108,7 +108,9 @@ def _opportunity_from_row(row: dict[str, Any]) -> Opportunity:
 def opportunity_matches_student(item: Opportunity, profile: Profile) -> bool:
     """Defense-in-depth segment check, also used by the memory adapter."""
     return bool(
-        profile.role == Role.student
+        # Student-facing visibility is segment-based even for an admin who
+        # also has a student profile; admin management uses separate routes.
+        profile.role in {Role.student, Role.admin}
         and profile.onboarding_completed
         and item.status == "published"
         and item.deadline >= date.today()
@@ -188,8 +190,6 @@ class InMemoryRepository:
             return stored
 
     def visible_opportunities(self, profile: Profile) -> list[Opportunity]:
-        if profile.role == Role.admin:
-            return sorted(self.opportunities.values(), key=lambda item: item.deadline)
         if profile.role in {Role.provider, Role.support} and profile.organization_id:
             return sorted(
                 [item for item in self.opportunities.values() if item.organization_id == profile.organization_id],
@@ -429,9 +429,7 @@ class SupabaseRepository:
 
     def visible_opportunities(self, profile: Profile) -> list[Opportunity]:
         params: dict[str, str] = {"select": "*", "order": "deadline.asc"}
-        if profile.role == Role.admin:
-            pass
-        elif profile.role in {Role.provider, Role.support}:
+        if profile.role in {Role.provider, Role.support}:
             if not profile.organization_id:
                 return []
             params["organization_id"] = f"eq.{profile.organization_id}"
@@ -456,7 +454,7 @@ class SupabaseRepository:
             # PostgREST, and no non-matching row is returned to the caller.
         rows = self._rows(self._request("GET", "opportunities", params=params))
         items = [_opportunity_from_row(row) for row in rows]
-        if profile.role == Role.student:
+        if profile.role in {Role.student, Role.admin}:
             items = [item for item in items if opportunity_matches_student(item, profile)]
         return sorted(items, key=lambda item: item.deadline)
 
