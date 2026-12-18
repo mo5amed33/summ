@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { LogoutButton } from "@/components/logout-button";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
@@ -54,6 +55,11 @@ export function AuthNav() {
   const [isUniversity, setIsUniversity] = useState(false);
   const [isOnboarded, setIsOnboarded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -183,8 +189,10 @@ export function AuthNav() {
         </button>
       </div>
 
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50" role="presentation">
+      {mounted &&
+        drawerOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50" role="presentation">
           <button
             type="button"
             aria-label={tr("إغلاق القائمة", "Close menu")}
@@ -271,11 +279,14 @@ export function AuthNav() {
               </div>
             </section>
           </aside>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
-      <nav
-        aria-label={tr("التنقل السفلي", "Bottom navigation")}
+      {mounted &&
+        createPortal(
+          <nav
+            aria-label={tr("التنقل السفلي", "Bottom navigation")}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden [padding-bottom:env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto grid max-w-xl grid-cols-4 px-1">
@@ -302,8 +313,10 @@ export function AuthNav() {
               <span className="max-w-full break-words">{tr(item.labelAr, item.labelEn)}</span>
             </Link>
           ))}
-        </div>
-      </nav>
+            </div>
+          </nav>,
+          document.body,
+        )}
     </>
   );
 }
