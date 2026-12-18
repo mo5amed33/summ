@@ -66,6 +66,11 @@ export const defaultFooterSettings: FooterSettings = {
       links: [
         { labelAr: "ملاحظاتي", labelEn: "My notes", href: "/notes" },
         {
+          labelAr: "تطبيقات الوزارات",
+          labelEn: "Ministry apps",
+          href: "/ministry-apps",
+        },
+        {
           labelAr: "دليل تطبيقات الجامعة",
           labelEn: "University apps",
           href: "/university-apps",

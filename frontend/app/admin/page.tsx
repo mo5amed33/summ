@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AdminFooterEditor } from "@/components/admin-footer-editor";
 import { AdminOpportunityForm } from "@/components/admin-opportunity-form";
+import { AdminMinistryApps } from "@/components/admin-ministry-apps";
 import { AdminUniversityApps } from "@/components/admin-university-apps";
 import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
@@ -370,8 +371,8 @@ export default function AdminPage() {
         <div className="min-w-0">
           <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
           <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص ودليل تطبيقات
-            الجامعة والفوتر وطلبات تغيير المرحلة.
+            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص وتطبيقات
+            الوزارات وتطبيقات الجامعة والفوتر وطلبات تغيير المرحلة.
           </p>
         </div>
         <LogoutButton className="min-h-11 rounded-full border border-violet-700 px-4 py-2" />
@@ -383,6 +384,7 @@ export default function AdminPage() {
       >
         {[
           ["#opportunities-admin", "الفرص"],
+          ["#ministry-apps-admin", "تطبيقات الوزارات"],
           ["#university-apps-admin", "تطبيقات الجامعة"],
           ["#footer-editor", "الفوتر"],
           ["#stage-requests-admin", "طلبات المرحلة"],
@@ -587,6 +589,7 @@ export default function AdminPage() {
         )}
       </Card>
 
+      <AdminMinistryApps adminId={admin.id} />
       <AdminUniversityApps adminId={admin.id} />
       <AdminFooterEditor adminId={admin.id} />
 

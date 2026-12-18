@@ -2,7 +2,7 @@
 
 This update adds the mobile-first student workspace: hamburger drawer,
 bottom navigation, notes, courses, deadline tracking, reminder settings,
-and the university-only applications directory.
+the university-only applications directory, and the stage-isolated ministry applications directory.
 
 ## Database
 
@@ -22,6 +22,8 @@ It creates:
 - `notification_deliveries`
 - `university_apps`
 - `saved_university_apps`
+- `ministry_apps`
+- `saved_ministry_apps`
 - `site_settings`
 
 Personal rows are owner-only through RLS. Notification jobs and deliveries
@@ -30,6 +32,30 @@ only to an onboarded university profile whose exact year (`grade`),
 faculty/track, and education system match the app's eligibility arrays. An
 empty eligibility array means unrestricted within that dimension; it never
 makes the directory visible to youth or secondary profiles.
+
+The ministry directory (`ministry_apps`) is separate from the university-only
+directory so non-ministry university services keep their own eligibility model.
+Each ministry row belongs to exactly one stage; initiatives spanning youth and
+secondary (Digital Egypt Cubs) are seeded as separate youth and secondary rows.
+RLS requires an onboarded profile in the row's stage with exact grade,
+education-system, and track matches (youth has no track). Empty eligibility
+arrays mean unrestricted only within that row's stage. Saving requires current
+exact-segment visibility. Admins manage all rows through `/admin`, but the
+student page re-applies the admin's own exact segment before rendering, so
+management access does not leak other stages into the student view.
+
+The migration seeds 12 published, verified ministry entries checked against
+official ministry pages on 2026-12-18: Ministry of Education learning materials
+(youth + secondary rows) and secondary curricula/books; Digital Egypt Marvels
+(primary 4–6); Digital Egypt Cubs (preparatory + secondary 1–2 rows);
+electronic university admissions (secondary grade 3, general/STEM/technical/
+international); Youth and Sports Subscribe portal (secondary + university
+rows); Microsoft 365 for Egyptian universities (years 1–6, excluding
+graduates); Mahara-Tech and Digital Egypt (university/graduate). Periodic
+registration (Marvels/Cubs/admissions) is described without claiming a cohort
+or phase is currently open. Egyptian Knowledge Bank was not seeded because a
+current official registration flow and unambiguous ministry ownership were not
+verified from an authoritative source during implementation.
 
 No university applications are seeded. The admin page now provides full
 create/edit/delete/publish/archive CRUD for the directory, including exact
@@ -51,6 +77,7 @@ migration is applied, the frontend renders bundled defaults.
 - `/deadlines` — task/deadline CRUD, today/week/overdue filters, and a
   deterministic weekly plan from stored due dates and priorities.
 - `/notes` — private notes, optional course link, pinning, and search.
+- `/ministry-apps` — ministry directory for every onboarded stage, with search, ministry/category filters derived only from visible entries, and saved apps.
 - `/university-apps` — university-only directory and saved apps.
 - `/settings` — WhatsApp number/opt-in, reminder mode, study time, quiet
   hours, timezone, and daily-digest preference.

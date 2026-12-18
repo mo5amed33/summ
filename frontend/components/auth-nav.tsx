@@ -13,6 +13,7 @@ type NavItem = {
   labelEn: string;
   icon: string;
   universityOnly?: boolean;
+  onboardedOnly?: boolean;
   adminOnly?: boolean;
 };
 
@@ -22,6 +23,12 @@ const signedInItems: NavItem[] = [
   { href: "/notes", labelAr: "ملاحظاتي", labelEn: "My notes", icon: "▤" },
   { href: "/deadlines", labelAr: "متابعة المواعيد", labelEn: "Deadlines", icon: "◷" },
   { href: "/courses", labelAr: "كورساتي", labelEn: "My courses", icon: "▦" },
+  {
+    href: "/ministry-apps",
+    labelAr: "تطبيقات الوزارات", labelEn: "Ministry apps",
+    icon: "▦",
+    onboardedOnly: true,
+  },
   {
     href: "/university-apps",
     labelAr: "دليل تطبيقات الجامعة", labelEn: "University apps",
@@ -45,6 +52,7 @@ export function AuthNav() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isUniversity, setIsUniversity] = useState(false);
+  const [isOnboarded, setIsOnboarded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -59,6 +67,7 @@ export function AuthNav() {
         if (active) {
           setIsAdmin(false);
           setIsUniversity(false);
+          setIsOnboarded(false);
         }
         return;
       }
@@ -70,6 +79,7 @@ export function AuthNav() {
       if (!active) return;
       setIsAdmin(data?.role === "admin");
       setIsUniversity(Boolean(data?.onboarding_completed && data?.stage === "university"));
+      setIsOnboarded(Boolean(data?.onboarding_completed && data?.stage));
     }
 
     supabase.auth.getSession().then(({ data }) => {
@@ -111,9 +121,11 @@ export function AuthNav() {
     () =>
       signedInItems.filter(
         (item) =>
-          (!item.universityOnly || isUniversity) && (!item.adminOnly || isAdmin),
+          (!item.universityOnly || isUniversity) &&
+          (!item.onboardedOnly || isOnboarded) &&
+          (!item.adminOnly || isAdmin),
       ),
-    [isAdmin, isUniversity],
+    [isAdmin, isOnboarded, isUniversity],
   );
 
   function isActive(href: string) {

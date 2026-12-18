@@ -1,10 +1,12 @@
 -- SUMM student workspace: courses, deadlines, notes, reminders, and the
--- university-only applications directory.
+-- university-only applications directory, plus the stage-isolated ministry
+-- applications directory.
 --
 -- Apply once in Supabase SQL Editor (or with `supabase db push`) AFTER
 -- 202612170001_summ_foundation.sql. This migration is intentionally
--- defensive/idempotent where PostgreSQL allows it, but it does not seed any
--- unverified university applications.
+-- defensive/idempotent where PostgreSQL allows it. It does not seed any
+-- unverified university applications; ministry seed rows are published only
+-- where eligibility/links were verified against official ministry pages.
 --
 -- Security model:
 -- * Personal workspace rows are owner-only through RLS.
@@ -14,6 +16,10 @@
 --   profile whose exact year, education system, and faculty/track match the
 --   app eligibility arrays (an empty array means unrestricted within that
 --   dimension). Admins can manage the directory through separate admin UI.
+-- * Ministry applications each belong to exactly one stage and are visible
+--   only to an onboarded profile in that stage whose exact grade, education
+--   system, and track (where the stage has one) match. Empty arrays mean
+--   unrestricted only within that row's stage.
 -- * Site settings (currently the editable footer) are publicly readable so
 --   signed-out visitors see the same footer; only admins may write them.
 
@@ -213,6 +219,368 @@ create table if not exists public.saved_university_apps (
   primary key (user_id, university_app_id)
 );
 
+
+-- Ministry applications directory. Each row belongs to exactly one SUMM
+-- stage. Separate rows are used when an initiative spans youth and
+-- secondary, so an empty eligibility dimension can only mean "all values
+-- within this row's stage" and can never expose another stage.
+create table if not exists public.ministry_apps (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  ministry_code text not null check (
+    ministry_code in (
+      'education', 'higher_education', 'communications', 'youth_sports',
+      'health', 'manpower', 'culture', 'other_government'
+    )
+  ),
+  name_ar text not null check (char_length(btrim(name_ar)) between 1 and 160),
+  name_en text check (name_en is null or char_length(name_en) <= 160),
+  provider_ar text check (provider_ar is null or char_length(provider_ar) <= 160),
+  provider_en text check (provider_en is null or char_length(provider_en) <= 160),
+  summary_ar text not null check (char_length(btrim(summary_ar)) between 1 and 500),
+  summary_en text check (summary_en is null or char_length(summary_en) <= 500),
+  description_ar text check (description_ar is null or char_length(description_ar) <= 5000),
+  description_en text check (description_en is null or char_length(description_en) <= 5000),
+  category text not null default 'student_service' check (
+    category in (
+      'learning', 'student_service', 'admissions', 'training',
+      'government_service', 'youth_programs', 'research', 'career', 'other'
+    )
+  ),
+  logo_url text check (logo_url is null or logo_url ~* '^https?://'),
+  website_url text check (website_url is null or website_url ~* '^https?://'),
+  registration_url text check (registration_url is null or registration_url ~* '^https?://'),
+  android_url text check (android_url is null or android_url ~* '^https?://'),
+  ios_url text check (ios_url is null or ios_url ~* '^https?://'),
+  pricing_model text not null default 'unknown'
+    check (pricing_model in ('free', 'freemium', 'paid', 'student_discount', 'unknown')),
+  price_note_ar text check (price_note_ar is null or char_length(price_note_ar) <= 500),
+  price_note_en text check (price_note_en is null or char_length(price_note_en) <= 500),
+  stage text not null check (stage in ('youth', 'secondary', 'university')),
+  grades text[] not null default '{}',
+  education_systems text[] not null default '{}',
+  tracks text[] not null default '{}',
+  registration_steps_ar jsonb not null default '[]'::jsonb
+    check (jsonb_typeof(registration_steps_ar) = 'array'),
+  registration_steps_en jsonb not null default '[]'::jsonb
+    check (jsonb_typeof(registration_steps_en) = 'array'),
+  requirements_ar text[] not null default '{}',
+  requirements_en text[] not null default '{}',
+  source_url text check (source_url is null or source_url ~* '^https?://'),
+  verified boolean not null default false,
+  last_verified_at timestamptz,
+  status text not null default 'draft'
+    check (status in ('draft', 'published', 'archived')),
+  sort_order integer not null default 0,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint ministry_apps_has_link check (
+    website_url is not null or registration_url is not null
+    or android_url is not null or ios_url is not null
+  ),
+  constraint ministry_apps_verified_source check (
+    not verified or (source_url is not null and last_verified_at is not null)
+  ),
+  constraint ministry_apps_published_verified check (
+    status <> 'published'
+    or (verified and source_url is not null and last_verified_at is not null)
+  ),
+  constraint ministry_apps_youth_has_no_track check (
+    stage <> 'youth' or cardinality(tracks) = 0
+  )
+);
+
+create table if not exists public.saved_ministry_apps (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  ministry_app_id uuid not null references public.ministry_apps(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, ministry_app_id)
+);
+
+-- Published seed verified against official ministry pages on 2026-12-18.
+-- Registration for DEMI/DECI/Tansik is periodic; copy deliberately does not
+-- claim that a cohort/phase is currently open and does not invent deadlines.
+insert into public.ministry_apps (
+  slug, ministry_code, name_ar, name_en, provider_ar, provider_en,
+  summary_ar, summary_en, description_ar, description_en, category,
+  website_url, registration_url, pricing_model, price_note_ar, price_note_en,
+  stage, grades, education_systems, tracks,
+  registration_steps_ar, registration_steps_en, requirements_ar, requirements_en,
+  source_url, verified, last_verified_at, status, sort_order
+) values
+(
+  'moe-elearning-youth', 'education',
+  'المواد التعليمية والتدريبية للتربية والتعليم',
+  'Ministry of Education learning and training materials',
+  'وزارة التربية والتعليم والتعليم الفني',
+  'Ministry of Education and Technical Education',
+  'مواد تعليمية وتدريبية رسمية في مواد الدراسة من الصف الرابع الابتدائي حتى الثالث الإعدادي في هذا العرض.',
+  'Official learning and training materials from primary grade 4 through preparatory grade 3 in this view.',
+  'أعلنت الوزارة إتاحة محتوى تعليمي يشرح المفاهيم الأساسية ويتضمن أسئلة للتدريب والتقييم الذاتي.',
+  'The ministry announced learning content explaining core concepts, with questions for practice and self-assessment.',
+  'learning',
+  'https://moe.gov.eg/ar/elearningenterypage/e-learning',
+  'https://moe.gov.eg/ar/elearningenterypage/e-learning',
+  'free', 'المواد التعليمية والتدريبية معلنة للإتاحة عبر موقع الوزارة.',
+  'The learning and training materials are announced as available through the ministry website.',
+  'youth',
+  array['primary_4','primary_5','primary_6','preparatory_1','preparatory_2','preparatory_3'],
+  array['government_arabic','official_languages','distinguished_official_languages','private_arabic','private_languages','national_arabic','national_languages','egyptian_japanese'],
+  '{}',
+  '["افتح رابط المواد التعليمية الرسمي", "اختر صفك الدراسي", "اختر المادة والوحدة المطلوبة"]'::jsonb,
+  '["Open the official learning-materials link", "Choose your grade", "Choose the subject and unit you need"]'::jsonb,
+  array['لا توجد متطلبات تسجيل مذكورة في إعلان الوزارة'],
+  array['No registration requirements are stated in the ministry announcement'],
+  'https://moe.gov.eg/en/what-s-on/news/on-its-website/',
+  true, '2026-12-18T12:00:00Z', 'published', 10
+),
+(
+  'digital-egypt-marvels-youth', 'communications',
+  'مبادرة براعم مصر الرقمية', 'Digital Egypt Marvels Initiative',
+  'وزارة الاتصالات وتكنولوجيا المعلومات',
+  'Ministry of Communications and Information Technology',
+  'برنامج ممول بالكامل لتعريف طلاب الصفوف الرابع والخامس والسادس الابتدائي بعالم تكنولوجيا المعلومات.',
+  'A fully funded program introducing primary grades 4–6 to information technology.',
+  'يشمل طلاب المدارس الحكومية والخاصة والتجريبية والأزهرية والدولية في جميع المحافظات. التسجيل دوري حسب إعلانات المبادرة، فتابع الصفحة الرسمية قبل التقديم.',
+  'It covers public, private, experimental, Azharite, and international schools in all governorates. Registration is periodic; check official announcements before applying.',
+  'training',
+  'https://mcit.gov.eg/ar/Human_Capacity/MCIT/Digital_Egypt_Marvels_Initiative',
+  null,
+  'free', 'برنامج ممول بالكامل حسب صفحة وزارة الاتصالات.',
+  'Fully funded according to the MCIT page.',
+  'youth',
+  array['primary_4','primary_5','primary_6'],
+  '{}', '{}',
+  '["تابع إعلانات التسجيل على صفحة المبادرة الرسمية", "عند فتح باب التقديم، سجّل من الرابط المعلن في الإعلان الرسمي", "جهّز المستندات المطلوبة قبل إرسال الطلب"]'::jsonb,
+  '["Follow registration announcements on the official initiative page", "When applications open, register through the link in the official announcement", "Prepare the required documents before submitting"]'::jsonb,
+  array['جنسية مصرية وعمر من 9 إلى 11 سنة', 'مقيد بالصف الرابع أو الخامس أو السادس الابتدائي في مدرسة داخل مصر', 'حساب على office365.emis.gov.eg، ويُعفى طلاب المدارس الأزهرية', 'شهادة ميلاد مميكنة', 'بيان نجاح رسمي مختوم ومعتمد', 'خطاب قيد مختوم ومعتمد وموجه لوزارة الاتصالات', 'صورة بطاقة الرقم القومي لولي الأمر وجهان', 'إقرار موقع من ولي الأمر مع صورة شخصية 4×6 بخلفية بيضاء'],
+  array['Egyptian nationality and age 9–11', 'Enrolled in primary grade 4, 5, or 6 at a school in Egypt', 'An office365.emis.gov.eg account; Azharite school students are exempt', 'Computerized birth certificate', 'Stamped official academic success statement', 'Stamped enrollment letter addressed to MCIT', 'Front and back of the parent/guardian national ID', 'Signed parental consent with a 4×6 photo on a white background'],
+  'https://mcit.gov.eg/ar/Human_Capacity/MCIT/Digital_Egypt_Marvels_Initiative',
+  true, '2026-12-18T12:00:00Z', 'published', 20
+),
+(
+  'digital-egypt-cubs-youth', 'communications',
+  'مبادرة أشبال مصر الرقمية', 'Digital Egypt Cubs Initiative',
+  'وزارة الاتصالات وتكنولوجيا المعلومات',
+  'Ministry of Communications and Information Technology',
+  'منحة دراسية مجانية لتنمية مهارات تكنولوجيا المعلومات، وتظهر هنا لطلاب الصفوف الإعدادية فقط.',
+  'A free scholarship developing IT skills; shown here only for preparatory grades.',
+  'تضم برامج أساسية وصيفية وتعلمًا ذاتيًا، مع مستويات تدريبية ومسارات تقنية ومهارات شخصية وقيادية. التسجيل دوري حسب إعلانات المبادرة.',
+  'It includes core, summer, and self-learning programs with progressive technical tracks and personal/leadership skills. Registration is periodic.',
+  'training',
+  'https://deci.gov.eg/', 'https://deci.gov.eg/',
+  'free', 'منحة دراسية مجانية بالكامل حسب صفحة وزارة الاتصالات.',
+  'A fully free scholarship according to the MCIT page.',
+  'youth',
+  array['preparatory_1','preparatory_2','preparatory_3'],
+  array['government_arabic','official_languages','distinguished_official_languages','private_arabic','private_languages','national_arabic','national_languages','egyptian_japanese','nile_schools','government_international_ips','government_international_eis','ig','american','ib','french','german','italian','canadian_other_international'],
+  '{}',
+  '["افتح موقع المبادرة الرسمي", "راجع شروط الدفعة أو البرنامج المعلن", "سجّل عند فتح باب التقديم من موقع المبادرة"]'::jsonb,
+  '["Open the official initiative website", "Review the announced cohort/program conditions", "Register on the initiative website when applications open"]'::jsonb,
+  array['جنسية مصرية وعمر من 12 إلى 17 سنة', 'مقيد بمدرسة حكومية أو خاصة أو تجريبية أو دولية داخل مصر', 'مجموع لا يقل عن 90% في الرياضيات والعلوم واللغة الإنجليزية', 'مهارات أساسية في استخدام الحاسب والقدرة على التعلم الإلكتروني'],
+  array['Egyptian nationality and age 12–17', 'Enrolled in a public, private, experimental, or international school in Egypt', 'At least 90% across mathematics, science, and English', 'Basic computer skills and ability to learn online'],
+  'https://mcit.gov.eg/ar/Human_Capacity/MCIT/Digital_Egypt_Cubs_Initiative',
+  true, '2026-12-18T12:00:00Z', 'published', 30
+),
+(
+  'moe-elearning-secondary', 'education',
+  'المواد التعليمية والتدريبية للثانوي',
+  'Secondary learning and training materials',
+  'وزارة التربية والتعليم والتعليم الفني',
+  'Ministry of Education and Technical Education',
+  'مواد تعليمية وتدريبية رسمية في مواد الدراسة للمرحلة الثانوية.',
+  'Official learning and training materials for secondary-school subjects.',
+  'أعلنت الوزارة إتاحة محتوى يشرح المفاهيم الأساسية ويتضمن أسئلة للتدريب والتقييم الذاتي حتى الصف الثالث الثانوي.',
+  'The ministry announced content explaining core concepts, with practice and self-assessment questions through secondary grade 3.',
+  'learning',
+  'https://moe.gov.eg/ar/elearningenterypage/e-learning',
+  'https://moe.gov.eg/ar/elearningenterypage/e-learning',
+  'free', 'المواد التعليمية والتدريبية معلنة للإتاحة عبر موقع الوزارة.',
+  'The learning and training materials are announced as available through the ministry website.',
+  'secondary', '{}',
+  array['general','egyptian_baccalaureate'], '{}',
+  '["افتح رابط المواد التعليمية الرسمي", "اختر صفك الدراسي", "اختر المادة والوحدة المطلوبة"]'::jsonb,
+  '["Open the official learning-materials link", "Choose your grade", "Choose the subject and unit you need"]'::jsonb,
+  array['لا توجد متطلبات تسجيل مذكورة في إعلان الوزارة'],
+  array['No registration requirements are stated in the ministry announcement'],
+  'https://moe.gov.eg/en/what-s-on/news/on-its-website/',
+  true, '2026-12-18T12:00:00Z', 'published', 10
+),
+(
+  'moe-student-books-secondary', 'education',
+  'مناهج وكتب المرحلة الثانوية', 'Secondary curricula and student books',
+  'وزارة التربية والتعليم والتعليم الفني',
+  'Ministry of Education and Technical Education',
+  'الموقع الرسمي الذي أعلنت الوزارة إتاحة كافة مناهج المواد الدراسية للمرحلة الثانوية من خلاله.',
+  'The official site through which the ministry announced all secondary-school subject curricula.',
+  null, null,
+  'learning',
+  'https://studentbooks.moe.gov.eg/', 'https://studentbooks.moe.gov.eg/',
+  'unknown', null, null,
+  'secondary', '{}',
+  array['general','egyptian_baccalaureate'], '{}',
+  '["افتح موقع المناهج الرسمي", "اختر صفك ونظامك الدراسي", "اختر المادة المطلوبة"]'::jsonb,
+  '["Open the official curricula site", "Choose your grade and education system", "Choose the subject you need"]'::jsonb,
+  array['لا توجد متطلبات تسجيل مذكورة في إعلان الوزارة'],
+  array['No registration requirements are stated in the ministry announcement'],
+  'https://moe.gov.eg/ar/what-s-on/news/9-9-25/',
+  true, '2026-12-18T12:00:00Z', 'published', 20
+),
+(
+  'digital-egypt-cubs-secondary', 'communications',
+  'مبادرة أشبال مصر الرقمية', 'Digital Egypt Cubs Initiative',
+  'وزارة الاتصالات وتكنولوجيا المعلومات',
+  'Ministry of Communications and Information Technology',
+  'منحة دراسية مجانية لتنمية مهارات تكنولوجيا المعلومات، وتظهر هنا للصفين الأول والثاني الثانوي فقط.',
+  'A free scholarship developing IT skills; shown here only for secondary grades 1–2.',
+  'تضم برامج أساسية وصيفية وتعلمًا ذاتيًا، مع مستويات تدريبية ومسارات تقنية ومهارات شخصية وقيادية. التسجيل دوري حسب إعلانات المبادرة.',
+  'It includes core, summer, and self-learning programs with progressive technical tracks and personal/leadership skills. Registration is periodic.',
+  'training',
+  'https://deci.gov.eg/', 'https://deci.gov.eg/',
+  'free', 'منحة دراسية مجانية بالكامل حسب صفحة وزارة الاتصالات.',
+  'A fully free scholarship according to the MCIT page.',
+  'secondary',
+  array['secondary_1','secondary_2'],
+  array['general','egyptian_baccalaureate','stem','international','nile_schools'],
+  '{}',
+  '["افتح موقع المبادرة الرسمي", "راجع شروط الدفعة أو البرنامج المعلن", "سجّل عند فتح باب التقديم من موقع المبادرة"]'::jsonb,
+  '["Open the official initiative website", "Review the announced cohort/program conditions", "Register on the initiative website when applications open"]'::jsonb,
+  array['جنسية مصرية وعمر من 12 إلى 17 سنة', 'مقيد بمدرسة حكومية أو خاصة أو تجريبية أو دولية داخل مصر', 'مجموع لا يقل عن 90% في الرياضيات والعلوم واللغة الإنجليزية', 'مهارات أساسية في استخدام الحاسب والقدرة على التعلم الإلكتروني'],
+  array['Egyptian nationality and age 12–17', 'Enrolled in a public, private, experimental, or international school in Egypt', 'At least 90% across mathematics, science, and English', 'Basic computer skills and ability to learn online'],
+  'https://mcit.gov.eg/ar/Human_Capacity/MCIT/Digital_Egypt_Cubs_Initiative',
+  true, '2026-12-18T12:00:00Z', 'published', 30
+),
+(
+  'university-admissions-tansik-secondary', 'higher_education',
+  'التنسيق الإلكتروني للقبول بالجامعات والمعاهد',
+  'Electronic university and institute admissions',
+  'وزارة التعليم العالي والبحث العلمي — مكتب التنسيق',
+  'Ministry of Higher Education and Scientific Research — Admissions Office',
+  'الموقع الرسمي لتنسيق القبول بالجامعات الحكومية والمعاهد وتسجيل الرغبات في المراحل المعلنة.',
+  'The official admissions site for public universities and institutes and for recording preferences during announced phases.',
+  'يتم التنسيق إلكترونيًا لشهادة الثانوية العامة المصرية والشهادات المعادلة ومدارس المتفوقين والشهادات الفنية، عبر مراحل تعلن رسميًا. لا تسجل خارج المرحلة المعلنة لشهادتك.',
+  'Admissions are electronic for the Egyptian general secondary certificate, equivalent certificates, STEM schools, and technical certificates, in officially announced phases. Do not register outside the phase announced for your certificate.',
+  'admissions',
+  'https://tansik.digital.gov.eg/', 'https://tansik.digital.gov.eg/',
+  'unknown', null, null,
+  'secondary',
+  array['secondary_3'],
+  array['general','stem','technical','international'],
+  '{}',
+  '["تابع بيان مكتب التنسيق لمعرفة مرحلة شهادتك", "افتح موقع التنسيق الرسمي عند فتح مرحلتك", "سجّل رغباتك بدقة وراجعها قبل الحفظ النهائي"]'::jsonb,
+  '["Follow Admissions Office announcements for your certificate phase", "Open the official admissions site when your phase opens", "Record and carefully review your preferences before final submission"]'::jsonb,
+  array['شهادة ثانوية عامة مصرية أو معادلة أو STEM أو فنية ضمن الفئات المعلنة', 'الالتزام بمرحلة التنسيق المعلنة رسميًا لشهادتك'],
+  array['An Egyptian general secondary, equivalent, STEM, or technical certificate within the announced categories', 'Register only in the officially announced phase for your certificate'],
+  'https://mohesr.gov.eg/ar/allnews/%D8%A7%D9%84%D8%AA%D8%B9%D9%84%D9%8A%D9%85-%D8%A7%D9%84%D8%B9%D8%A7%D9%84%D9%8A-%D8%AA%D9%86%D8%B4%D8%B1-%D8%AF%D9%84%D9%8A%D9%84%D9%8B%D8%A7-%D8%AA%D9%88%D8%B6%D9%8A%D8%AD%D9%8A%D9%8B%D8%A7-%D9%84%D9%84%D8%AA%D8%B9%D8%A7%D9%85%D9%84-%D9%85%D8%B9-%D8%A7%D9%84%D8%A3%D8%AE%D8%B7%D8%A7%D8%A1-%D8%A7%D9%84%D8%B4%D8%A7%D8%A6%D8%B9%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84%D8%AA%D9%86%D8%B3%D9%8A%D9%82-%D8%A7%D9%84%D8%A5%D9%84%D9%83%D8%AA%D8%B1%D9%88%D9%86%D9%8A',
+  true, '2026-12-18T12:00:00Z', 'published', 40
+),
+(
+  'youth-sports-portal-secondary', 'youth_sports',
+  'بوابة اشترك — وزارة الشباب والرياضة', 'Youth and Sports “Subscribe” portal',
+  'وزارة الشباب والرياضة', 'Ministry of Youth and Sports',
+  'بوابة الخدمات والبرامج المنشورة للتسجيل من وزارة الشباب والرياضة.',
+  'The Ministry of Youth and Sports portal for published services and programs open for registration.',
+  'لكل برنامج أو خدمة شروطها الخاصة؛ راجع صفحة البرنامج قبل التسجيل ولا تعتبر ظهور البوابة هنا قبولًا تلقائيًا في أي برنامج.',
+  'Each program or service has its own conditions; review its page before registering. Listing this portal does not guarantee acceptance into any program.',
+  'youth_programs',
+  'https://www.emys.gov.eg/ar/services', 'https://apps.emys.gov.eg/youth/',
+  'unknown', null, null,
+  'secondary', '{}', '{}', '{}',
+  '["افتح بوابة اشترك الرسمية", "اختر البرنامج أو الخدمة المناسبة", "راجع الشروط ثم أكمل التسجيل من صفحة البرنامج"]'::jsonb,
+  '["Open the official Subscribe portal", "Choose the suitable program or service", "Review its conditions, then complete registration on the program page"]'::jsonb,
+  array['تختلف المتطلبات حسب البرنامج أو الخدمة المختارة'],
+  array['Requirements vary by the selected program or service'],
+  'https://www.emys.gov.eg/ar/services',
+  true, '2026-12-18T12:00:00Z', 'published', 50
+),
+(
+  'microsoft-365-egyptian-universities', 'higher_education',
+  'خدمات Microsoft 365 للجامعات المصرية',
+  'Microsoft 365 services for Egyptian universities',
+  'وزارة التعليم العالي والبحث العلمي',
+  'Ministry of Higher Education and Scientific Research',
+  'صفحة الوزارة لتفعيل البريد الجامعي والاستفادة من خدمات Microsoft المقدمة لطلاب الجامعات المصرية.',
+  'The ministry page for activating university email and using Microsoft services provided to Egyptian university students.',
+  'توضح الصفحة أن تفعيل البريد الجامعي يتم بالتواصل مع إدارة تكنولوجيا المعلومات بالكلية.',
+  'The page states that university email activation is handled through the faculty IT administration.',
+  'student_service',
+  'https://edu365.mohesr.gov.eg/index-ar.html', null,
+  'unknown', null, null,
+  'university',
+  array['year_1','year_2','year_3','year_4','year_5','year_6'],
+  array['public_university','private_university','national_university','technological_university','azhar_university','foreign_branch'],
+  '{}',
+  '["افتح صفحة خدمات Microsoft 365 الرسمية", "تواصل مع إدارة تكنولوجيا المعلومات بكليتك لتفعيل بريدك الجامعي", "بعد التفعيل سجّل دخولك بخدمات Microsoft بحسابك الجامعي"]'::jsonb,
+  '["Open the official Microsoft 365 services page", "Contact your faculty IT administration to activate your university email", "After activation, sign in to Microsoft services with your university account"]'::jsonb,
+  array['طالب مقيد بجامعة مصرية', 'تفعيل البريد الجامعي من إدارة تكنولوجيا المعلومات بالكلية'],
+  array['Enrolled at an Egyptian university', 'University email activation through the faculty IT administration'],
+  'https://edu365.mohesr.gov.eg/index-ar.html',
+  true, '2026-12-18T12:00:00Z', 'published', 10
+),
+(
+  'mahara-tech-university', 'communications',
+  'منصة مهارة-تك', 'Mahara-Tech platform',
+  'وزارة الاتصالات وتكنولوجيا المعلومات — معهد تكنولوجيا المعلومات',
+  'Ministry of Communications and Information Technology — Information Technology Institute',
+  'منصة تعليمية لبرامج تدريبية في تكنولوجيا المعلومات لدعم الشباب في بدء حياتهم المهنية.',
+  'A learning platform offering IT training programs that support young people starting technology careers.',
+  'توفر دورات بالعربية والإنجليزية ودورات بلغة الإشارة، وبرامج للتعلم المستمر والعمل الحر.',
+  'It offers courses in Arabic and English, sign-language courses, and programs for continuous learning and freelancing.',
+  'training',
+  'https://maharatech.gov.eg/', 'https://maharatech.gov.eg/',
+  'unknown', null, null,
+  'university', '{}', '{}', '{}',
+  '["افتح منصة مهارة-تك الرسمية", "تصفح البرامج التدريبية المناسبة لهدفك", "سجّل في البرنامج المختار من المنصة وراجع شروطه"]'::jsonb,
+  '["Open the official Mahara-Tech platform", "Browse training programs matching your goal", "Register for the selected program on the platform and review its conditions"]'::jsonb,
+  array['اهتمام بمجال تكنولوجيا المعلومات', 'مراجعة شروط كل برنامج قبل التسجيل'],
+  array['Interest in information technology', 'Review each program’s conditions before registering'],
+  'https://mcit.gov.eg/ar/Human_Capacity/ITI/Mahara_Tech',
+  true, '2026-12-18T12:00:00Z', 'published', 20
+),
+(
+  'digital-egypt-university', 'communications',
+  'منصة مصر الرقمية', 'Digital Egypt platform',
+  'وزارة الاتصالات وتكنولوجيا المعلومات',
+  'Ministry of Communications and Information Technology',
+  'موقع وتطبيق لتسهيل وصول المواطنين إلى الخدمات الحكومية الرقمية.',
+  'A website and mobile app facilitating citizen access to digital government services.',
+  'إنشاء الحساب مجاني، وبعض الخدمات مجانية وأخرى لها رسوم تختلف حسب الخدمة وتظهر في الشروط والأحكام قبل بدء الطلب.',
+  'Account creation is free. Some services are free and others charge fees that vary by service and are shown in the terms before starting a request.',
+  'government_service',
+  'https://digital.gov.eg/', 'https://digital.gov.eg/',
+  'freemium',
+  'إنشاء الحساب مجاني؛ رسوم الخدمات تختلف حسب الخدمة.',
+  'Account creation is free; service fees vary by service.',
+  'university', '{}', '{}', '{}',
+  '["افتح منصة مصر الرقمية الرسمية", "أنشئ حسابك أو سجّل دخولك", "ابحث عن الخدمة أو تصفح دليل الخدمات حسب الفئة", "راجع الشروط والأحكام والرسوم قبل بدء الطلب"]'::jsonb,
+  '["Open the official Digital Egypt platform", "Create an account or sign in", "Search for a service or browse the service directory by category", "Review the terms and any fee before starting the request"]'::jsonb,
+  array['بيانات بطاقة الرقم القومي عند إنشاء الحساب', 'كتابة اسم الأم بالكامل ورقم المصنع كما هو مدون بالبطاقة عند طلبهما', 'مراجعة مستندات ورسوم كل خدمة على حدة'],
+  array['National ID details when creating an account', 'Mother’s full name and factory number as printed on the ID when requested', 'Review documents and fees separately for each service'],
+  'https://mcit.gov.eg/Ar/Media_Center/Latest_News/News/53097',
+  true, '2026-12-18T12:00:00Z', 'published', 30
+),
+(
+  'youth-sports-portal-university', 'youth_sports',
+  'بوابة اشترك — وزارة الشباب والرياضة', 'Youth and Sports “Subscribe” portal',
+  'وزارة الشباب والرياضة', 'Ministry of Youth and Sports',
+  'بوابة الخدمات والبرامج المنشورة للتسجيل من وزارة الشباب والرياضة.',
+  'The Ministry of Youth and Sports portal for published services and programs open for registration.',
+  'لكل برنامج أو خدمة شروطها الخاصة؛ راجع صفحة البرنامج قبل التسجيل ولا تعتبر ظهور البوابة هنا قبولًا تلقائيًا في أي برنامج.',
+  'Each program or service has its own conditions; review its page before registering. Listing this portal does not guarantee acceptance into any program.',
+  'youth_programs',
+  'https://www.emys.gov.eg/ar/services', 'https://apps.emys.gov.eg/youth/',
+  'unknown', null, null,
+  'university', '{}', '{}', '{}',
+  '["افتح بوابة اشترك الرسمية", "اختر البرنامج أو الخدمة المناسبة", "راجع الشروط ثم أكمل التسجيل من صفحة البرنامج"]'::jsonb,
+  '["Open the official Subscribe portal", "Choose the suitable program or service", "Review its conditions, then complete registration on the program page"]'::jsonb,
+  array['تختلف المتطلبات حسب البرنامج أو الخدمة المختارة'],
+  array['Requirements vary by the selected program or service'],
+  'https://www.emys.gov.eg/ar/services',
+  true, '2026-12-18T12:00:00Z', 'published', 40
+)
+on conflict (slug) do nothing;
+
 -- Public, admin-editable site configuration. The footer is stored as one
 -- structured JSON document so Mohamed can edit bilingual copy, contact
 -- details, social links, and ordered link columns from the admin UI without
@@ -257,6 +625,7 @@ values (
         "titleEn": "Your space",
         "links": [
           {"labelAr": "ملاحظاتي", "labelEn": "My notes", "href": "/notes"},
+          {"labelAr": "تطبيقات الوزارات", "labelEn": "Ministry apps", "href": "/ministry-apps"},
           {"labelAr": "دليل تطبيقات الجامعة", "labelEn": "University apps", "href": "/university-apps"},
           {"labelAr": "الإعدادات", "labelEn": "Settings", "href": "/settings"},
           {"labelAr": "طلب تغيير المرحلة", "labelEn": "Stage-change request", "href": "/stage-change-request"}
@@ -314,6 +683,20 @@ create index if not exists university_apps_systems_gin_idx
   on public.university_apps using gin(education_systems);
 create index if not exists saved_university_apps_user_idx
   on public.saved_university_apps(user_id, created_at desc);
+create index if not exists ministry_apps_published_stage_idx
+  on public.ministry_apps(stage, sort_order, name_ar)
+  where status = 'published';
+create index if not exists ministry_apps_ministry_category_idx
+  on public.ministry_apps(ministry_code, category)
+  where status = 'published';
+create index if not exists ministry_apps_grades_gin_idx
+  on public.ministry_apps using gin(grades);
+create index if not exists ministry_apps_systems_gin_idx
+  on public.ministry_apps using gin(education_systems);
+create index if not exists ministry_apps_tracks_gin_idx
+  on public.ministry_apps using gin(tracks);
+create index if not exists saved_ministry_apps_user_idx
+  on public.saved_ministry_apps(user_id, created_at desc);
 
 drop trigger if exists courses_set_updated_at on public.courses;
 create trigger courses_set_updated_at
@@ -350,6 +733,11 @@ create trigger university_apps_set_updated_at
 before update on public.university_apps
 for each row execute function public.set_updated_at();
 
+drop trigger if exists ministry_apps_set_updated_at on public.ministry_apps;
+create trigger ministry_apps_set_updated_at
+before update on public.ministry_apps
+for each row execute function public.set_updated_at();
+
 drop trigger if exists site_settings_set_updated_at on public.site_settings;
 create trigger site_settings_set_updated_at
 before update on public.site_settings
@@ -379,6 +767,40 @@ as $$
     );
 $$;
 
+create or replace function public.ministry_app_visible_to_me(target public.ministry_apps)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select target.status = 'published'
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('student', 'admin')
+        and p.onboarding_completed
+        and p.stage = target.stage
+        and p.grade is not null
+        and p.education_system is not null
+        and (
+          target.stage = 'youth'
+          or p.track is not null
+        )
+        and (cardinality(target.grades) = 0 or p.grade = any(target.grades))
+        and (
+          cardinality(target.education_systems) = 0
+          or p.education_system = any(target.education_systems)
+        )
+        and (
+          target.stage = 'youth'
+          or cardinality(target.tracks) = 0
+          or p.track = any(target.tracks)
+        )
+    );
+$$;
+
 alter table public.courses enable row level security;
 alter table public.course_tasks enable row level security;
 alter table public.notes enable row level security;
@@ -387,6 +809,8 @@ alter table public.notification_jobs enable row level security;
 alter table public.notification_deliveries enable row level security;
 alter table public.university_apps enable row level security;
 alter table public.saved_university_apps enable row level security;
+alter table public.ministry_apps enable row level security;
+alter table public.saved_ministry_apps enable row level security;
 alter table public.site_settings enable row level security;
 
 drop policy if exists courses_own on public.courses;
@@ -457,6 +881,41 @@ drop policy if exists saved_university_apps_delete_own on public.saved_universit
 create policy saved_university_apps_delete_own on public.saved_university_apps
 for delete using (user_id = auth.uid());
 
+drop policy if exists ministry_apps_read_visible_or_admin on public.ministry_apps;
+create policy ministry_apps_read_visible_or_admin on public.ministry_apps
+for select using (public.is_admin() or public.ministry_app_visible_to_me(ministry_apps));
+
+drop policy if exists ministry_apps_admin_insert on public.ministry_apps;
+create policy ministry_apps_admin_insert on public.ministry_apps
+for insert with check (public.is_admin());
+
+drop policy if exists ministry_apps_admin_update on public.ministry_apps;
+create policy ministry_apps_admin_update on public.ministry_apps
+for update using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists ministry_apps_admin_delete on public.ministry_apps;
+create policy ministry_apps_admin_delete on public.ministry_apps
+for delete using (public.is_admin());
+
+drop policy if exists saved_ministry_apps_read_own on public.saved_ministry_apps;
+create policy saved_ministry_apps_read_own on public.saved_ministry_apps
+for select using (user_id = auth.uid());
+
+drop policy if exists saved_ministry_apps_insert_visible on public.saved_ministry_apps;
+create policy saved_ministry_apps_insert_visible on public.saved_ministry_apps
+for insert with check (
+  user_id = auth.uid()
+  and exists (
+    select 1 from public.ministry_apps a
+    where a.id = ministry_app_id
+      and public.ministry_app_visible_to_me(a)
+  )
+);
+
+drop policy if exists saved_ministry_apps_delete_own on public.saved_ministry_apps;
+create policy saved_ministry_apps_delete_own on public.saved_ministry_apps
+for delete using (user_id = auth.uid());
+
 -- The footer must render for signed-out visitors too. Writes remain
 -- admin-only even though authenticated users receive table privileges below.
 drop policy if exists site_settings_public_read on public.site_settings;
@@ -483,7 +942,9 @@ revoke all on
   public.notification_jobs,
   public.notification_deliveries,
   public.university_apps,
-  public.saved_university_apps
+  public.saved_university_apps,
+  public.ministry_apps,
+  public.saved_ministry_apps
 from anon;
 
 grant select, insert, update, delete on
@@ -491,13 +952,17 @@ grant select, insert, update, delete on
   public.course_tasks,
   public.notes,
   public.study_reminder_preferences,
-  public.saved_university_apps
+  public.saved_university_apps,
+  public.saved_ministry_apps
 to authenticated;
 
 -- Insert/update/delete are granted so an admin can manage the directory;
 -- RLS restricts those operations to admins. Students only pass SELECT when
 -- the exact university segment matches.
 grant select, insert, update, delete on public.university_apps to authenticated;
+-- Same pattern for ministry apps: table privileges allow admin CRUD, while
+-- RLS restricts writes to admins and student reads to the exact segment.
+grant select, insert, update, delete on public.ministry_apps to authenticated;
 grant select on public.notification_jobs, public.notification_deliveries to authenticated;
 
 revoke all on public.site_settings from anon, authenticated;
@@ -514,12 +979,17 @@ grant all on
   public.notification_deliveries,
   public.university_apps,
   public.saved_university_apps,
+  public.ministry_apps,
+  public.saved_ministry_apps,
   public.site_settings
 to service_role;
 
 revoke execute on function public.set_updated_at() from public, anon, authenticated;
 revoke execute on function public.university_app_visible_to_me(public.university_apps) from public, anon;
 grant execute on function public.university_app_visible_to_me(public.university_apps)
+  to authenticated, service_role;
+revoke execute on function public.ministry_app_visible_to_me(public.ministry_apps) from public, anon;
+grant execute on function public.ministry_app_visible_to_me(public.ministry_apps)
   to authenticated, service_role;
 
 comment on table public.courses is 'Owner-only personal courses for SUMM deadline tracking.';
@@ -530,6 +1000,8 @@ comment on table public.notification_jobs is 'Idempotent reminder jobs written o
 comment on table public.notification_deliveries is 'Meta WhatsApp delivery ledger; owner-readable, backend-written.';
 comment on table public.university_apps is 'University-only applications directory with exact year/faculty/system eligibility.';
 comment on table public.saved_university_apps is 'Saved university applications; insert requires current exact-segment visibility.';
+comment on table public.ministry_apps is 'Stage-isolated ministry applications directory; each row belongs to one stage and empty eligibility arrays are unrestricted only within that stage.';
+comment on table public.saved_ministry_apps is 'Saved ministry applications; insert requires current exact-segment visibility.';
 comment on table public.site_settings is 'Publicly readable, admin-editable site configuration; key=footer stores the bilingual editable footer.';
 
 commit;
