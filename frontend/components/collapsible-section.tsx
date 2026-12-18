@@ -37,17 +37,17 @@ export function CollapsibleSection({
   };
   const panelId = useId();
   return (
-    <section id={id} className={`mt-3 scroll-mt-20 rounded-[20px] border border-slate-200 bg-white shadow-sm ${className}`}>
+    <section id={id} className={`mt-2 scroll-mt-20 rounded-2xl border border-slate-200 bg-white shadow-sm ${className}`}>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={`${title} — ${open ? tr("اطوِ القسم", "Collapse section") : tr("افتح القسم", "Expand section")}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-2.5 text-start"
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-start"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-base font-extrabold">{title}</span>
+          <span className="truncate text-[15px] font-extrabold">{title}</span>
           {badge && (
             <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-0.5 text-[13px] font-bold text-violet-900">
               {badge}
@@ -62,7 +62,7 @@ export function CollapsibleSection({
         </span>
       </button>
       {open && (
-        <div id={panelId} className="px-4 pb-4">
+        <div id={panelId} className="px-3 pb-3">
           {children}
         </div>
       )}

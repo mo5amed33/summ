@@ -216,15 +216,16 @@ export default function SettingsPage() {
       <MessageBanner message={message} tone={messageTone} />
 
       <CollapsibleSection title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
-        <ProfileSegmentSummary profile={profile} />
+        <ProfileSegmentSummary profile={profile} compact />
       </CollapsibleSection>
 
       <CollapsibleSection id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
-        <form className="grid min-w-0 gap-4" onSubmit={submit}>
-          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4">
-            <p className="font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
-            <p className="mt-1 text-sm leading-6 text-violet-900">{tr("اختار وسيلة إضافية واحدة للتنبيهات.", "Choose one extra alert channel.")}</p>
+        <form className="grid min-w-0 gap-3" onSubmit={submit}>
+          <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2">
+            <p className="text-sm font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
+            <p className="text-[13px] leading-5 text-violet-900">{tr("اختار وسيلة إضافية واحدة للتنبيهات.", "Choose one extra alert channel.")}</p>
           </div>
+          <p className="text-[13px] font-black text-slate-500">الوسيلة</p>
           <ChoiceCards
             label={tr("الوسيلة الإضافية", "Extra channel")}
             value={form.extra_channel}
@@ -258,7 +259,7 @@ export default function SettingsPage() {
           )}
 
           {form.extra_channel === "whatsapp" && (<>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
             <input
               type="checkbox"
               className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
@@ -273,7 +274,7 @@ export default function SettingsPage() {
             />
             تفعيل تذكيرات WhatsApp للمهام والديدلاين
           </label>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
             <input
               type="checkbox"
               className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
@@ -285,6 +286,7 @@ export default function SettingsPage() {
           </label>
           </>)}
 
+          <p className="mt-1 border-t border-slate-100 pt-3 text-[13px] font-black text-slate-500">التوقيت</p>
           <ChoiceCards
             label={tr("إمتى نفكرك؟", "When should we remind you?")}
             value={form.reminder_mode}
@@ -296,7 +298,7 @@ export default function SettingsPage() {
             ]}
           />
 
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-2 gap-2">
             <label className={labelClass}>
               {tr("التذكير قبل الموعد بكام ساعة؟", "Remind me how many hours before?")}
               <input
@@ -320,7 +322,8 @@ export default function SettingsPage() {
             </label>
           </div>
 
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <p className="mt-1 border-t border-slate-100 pt-3 text-[13px] font-black text-slate-500">الهدوء والملخص</p>
+          <div className="grid min-w-0 grid-cols-2 gap-2">
             <label className={labelClass}>
               {tr("بداية ساعات الهدوء", "Quiet hours start")}
               <input
@@ -354,7 +357,7 @@ export default function SettingsPage() {
             ]}
           />
 
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
             <input
               type="checkbox"
               className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
@@ -375,7 +378,7 @@ export default function SettingsPage() {
             </label>
           )}
 
-          <Button type="submit" disabled={saving} className="w-full min-[430px]:w-auto">
+          <Button type="submit" disabled={saving} className="min-h-10 w-full px-4 py-1.5 text-sm min-[430px]:w-auto">
             {saving ? tr("جاري الحفظ...", "Saving...") : tr("حفظ الإعدادات", "Save settings")}
           </Button>
         </form>

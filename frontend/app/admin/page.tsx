@@ -108,6 +108,7 @@ export default function AdminPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [openSection, setOpenSection] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const tabsRef = useRef<HTMLElement | null>(null);
   const [tabsCanScroll, setTabsCanScroll] = useState(false);
   const [tabsAtEnd, setTabsAtEnd] = useState(false);
@@ -403,7 +404,7 @@ export default function AdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-slate-600">{opportunities.filter((item) => item.status === "published").length} منشورة</p>
           {!showForm && (
-            <Button
+            <Button className="min-h-9 px-3 py-1 text-sm"
               onClick={() => {
                 setEditing(null);
                 setShowForm(true);
@@ -440,7 +441,7 @@ export default function AdminPage() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setStatusFilter(option.value)}
-                      className={`rounded-full border px-4 py-2 font-bold transition ${
+                      className={`rounded-full border px-3 py-1 text-sm font-bold transition ${
                         selected
                           ? "border-violet-700 bg-violet-700 text-white"
                           : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
@@ -459,27 +460,18 @@ export default function AdminPage() {
                 وبعد مراجعة الاستهداف والمصدر انشرها.
               </p>
             ) : (
-              <div className="mt-6 grid gap-4">
+              <div className="mt-3 grid gap-2">
                 {visibleOpportunities.map((opportunity) => {
                   const risk = deadlineRisk(opportunity);
                   return (
-                  <article
-                    key={opportunity.id}
-                    className="rounded-3xl border border-slate-200 p-5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-bold text-violet-700">
-                          {opportunity.provider} •{" "}
-                          {categoryLabel(opportunity.stage, opportunity.category)}
-                        </p>
-                        <h3 className="mt-1 text-2xl font-black">{opportunity.title}</h3>
-                      </div>
-                      <span className="rounded-full bg-violet-50 px-3 py-1 font-bold text-violet-900">
-                        {opportunityStatusLabel(opportunity.status)}
-                      </span>
-                    </div>
-                    <p className="mt-3 leading-7 text-slate-600">
+                  <article key={opportunity.id} className="rounded-2xl border border-slate-200 px-3 py-2">
+                    <button type="button" aria-expanded={expandedId===opportunity.id} onClick={()=>setExpandedId(expandedId===opportunity.id?null:opportunity.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-start">
+                      <span className="min-w-0 truncate text-[15px] font-extrabold">{opportunity.title}</span>
+                      <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-900">{opportunityStatusLabel(opportunity.status)}</span><span aria-hidden className={expandedId===opportunity.id?"rotate-180 transition":"transition"}>▾</span></span>
+                    </button>
+                    {expandedId===opportunity.id && (<div className="pb-2">
+                    <p className="text-sm font-bold text-violet-700">{opportunity.provider} • {categoryLabel(opportunity.stage, opportunity.category)}</p>
+                    <p className="mt-2 text-sm leading-6 text-slate-600">
                       {opportunity.description}
                     </p>
                     <dl className="mt-4 grid gap-2 leading-7 text-slate-700">
@@ -548,7 +540,7 @@ export default function AdminPage() {
                             type="button"
                             disabled={busyId === opportunity.id}
                             onClick={() => deleteOpportunity(opportunity)}
-                            className="rounded-xl bg-red-700 px-5 py-3 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
+                            className="rounded-full bg-red-700 px-3 py-1.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                           >
                             {busyId === opportunity.id
                               ? "جاري الحذف..."
@@ -558,7 +550,7 @@ export default function AdminPage() {
                             type="button"
                             disabled={busyId === opportunity.id}
                             onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
+                            className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
                           >
                             إلغاء
                           </button>
@@ -578,12 +570,13 @@ export default function AdminPage() {
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(opportunity.id)}
-                          className="rounded-xl border border-red-300 px-5 py-3 font-bold text-red-700"
+                          className="rounded-full border border-red-300 px-3 py-1.5 text-sm font-bold text-red-700"
                         >
                           حذف
                         </button>
                       </div>
                     )}
+                    </div>)}
                   </article>
                   );
                 })}
@@ -617,7 +610,7 @@ export default function AdminPage() {
             مفيش طلبات تغيير مرحلة قيد المراجعة دلوقتي.
           </p>
         ) : (
-          <div className="mt-6 grid gap-4">
+          <div className="mt-3 grid gap-2">
             {requests.map((request) => {
               const student = studentProfiles[request.user_id];
               const currentSegment: Segment = student
@@ -636,15 +629,12 @@ export default function AdminPage() {
               };
               const busy = busyId === request.id;
               return (
-                <article
-                  key={request.id}
-                  className="rounded-3xl border border-slate-200 p-5"
-                >
-                  <h3 className="text-2xl font-black">
-                    {student
-                      ? `${student.first_name} ${student.last_name}`.trim() || "طالب SUMM"
-                      : "طالب SUMM"}
-                  </h3>
+                <article key={request.id} className="rounded-2xl border border-slate-200 px-3 py-2">
+                  <button type="button" aria-expanded={expandedId===request.id} onClick={()=>setExpandedId(expandedId===request.id?null:request.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-start">
+                    <span className="min-w-0 truncate text-[15px] font-extrabold">{student ? `${student.first_name} ${student.last_name}`.trim() || "طالب SUMM" : "طالب SUMM"}</span>
+                    <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900">قيد المراجعة</span><span aria-hidden className={expandedId===request.id?"rotate-180 transition":"transition"}>▾</span></span>
+                  </button>
+                  {expandedId===request.id && (<div className="pb-2">
                   <p className="mt-2 leading-7 text-slate-600" dir="ltr">
                     {student?.email ?? request.user_id}
                   </p>
@@ -691,6 +681,7 @@ export default function AdminPage() {
                       رفض الطلب
                     </button>
                   </div>
+                  </div>)}
                 </article>
               );
             })}

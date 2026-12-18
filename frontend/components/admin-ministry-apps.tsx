@@ -1,14 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  dangerButtonClass,
   inputClass,
   labelClass,
   MessageBanner,
-  secondaryButtonClass,
 } from "@/components/workspace-ui";
 import {
   ministryAppColumns,
@@ -112,6 +109,13 @@ const statusLabels: Record<AppStatus, string> = {
   published: "منشور",
   archived: "مؤرشف",
 };
+
+const smallPrimaryButtonClass =
+  "inline-flex min-h-8 items-center justify-center rounded-full bg-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-white transition hover:bg-violet-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700";
+const smallSecondaryButtonClass =
+  "inline-flex min-h-8 items-center justify-center rounded-full border border-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-violet-800 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
+const smallDangerButtonClass =
+  "inline-flex min-h-8 items-center justify-center rounded-full border border-red-300 px-3 py-1 text-[13px] font-bold leading-5 text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
 
 const pricingOptions: Array<{ value: PricingModel; label: string }> = [
   { value: "free", label: "مجاني" },
@@ -252,8 +256,8 @@ function ChipPicker<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="min-w-0 rounded-2xl bg-slate-50 p-3">
-      <legend className="px-1 font-extrabold text-slate-800">{label}</legend>
+    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
+      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {options.map((option) => {
           const selected = option.value === value;
@@ -263,7 +267,7 @@ function ChipPicker<T extends string>({
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-bold leading-5 transition ${
+              className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -292,9 +296,9 @@ function EligibilityPicker({
   onChange: (value: string[]) => void;
 }) {
   return (
-    <fieldset className="min-w-0 rounded-2xl bg-slate-50 p-3">
-      <legend className="px-1 font-extrabold text-slate-800">{label}</legend>
-      <p className="mt-1 text-sm leading-6 text-slate-500">{hint}</p>
+    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
+      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
+      <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {options.map((option) => {
           const selected = value.includes(option.value);
@@ -310,7 +314,7 @@ function EligibilityPicker({
                     : [...value, option.value],
                 )
               }
-              className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-bold leading-5 transition ${
+              className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -321,7 +325,7 @@ function EligibilityPicker({
           );
         })}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
         <span className="font-bold text-slate-600">
           {value.length === 0
             ? "المختار: الكل داخل المرحلة دي بس"
@@ -331,7 +335,7 @@ function EligibilityPicker({
           <button
             type="button"
             onClick={() => onChange([])}
-            className="min-h-10 rounded-full px-2 font-bold text-violet-800 underline"
+            className="min-h-8 rounded-full px-2 text-xs font-bold text-violet-800 underline"
           >
             مسح الاختيار = الكل داخل المرحلة
           </button>
@@ -352,6 +356,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
 
@@ -586,32 +591,36 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
   const trackOptions = opportunityTrackOptions(form.stage, form.educationSystems);
 
   return (
-    <Card id="ministry-apps-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+    <Card id="ministry-apps-admin" className="mt-4 scroll-mt-20 p-3 sm:p-4">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-xl font-extrabold sm:text-2xl">تطبيقات الوزارات</h2>
-          <p className="mt-1 text-sm font-bold text-slate-500">
+          <h2 className="text-base font-extrabold sm:text-lg">تطبيقات الوزارات</h2>
+          <p className="mt-0.5 text-xs font-bold text-slate-500">
             {apps.length} عنصر إجمالًا •{" "}
             {apps.filter((app) => app.status === "published").length} منشور
           </p>
         </div>
-        {!showForm && <Button onClick={startCreate}>إضافة تطبيق وزاري</Button>}
+        {!showForm && (
+          <button type="button" onClick={startCreate} className={smallPrimaryButtonClass}>
+            إضافة تطبيق وزاري
+          </button>
+        )}
       </div>
 
       <MessageBanner message={message} tone={messageTone} />
 
       {showForm ? (
-        <div className="mt-4 grid min-w-0 gap-4 border-t border-slate-100 pt-4">
+        <div className="mt-3 grid min-w-0 gap-2.5 border-t border-slate-100 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-extrabold">
+            <h3 className="text-sm font-extrabold">
               {editing ? `تعديل: ${editing.name_ar}` : "تطبيق وزاري جديد"}
             </h3>
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-bold text-amber-900">
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900">
               النشر يحتاج مصدرًا رسميًا وتاريخ تحقق
             </span>
           </div>
 
-          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-2.5 lg:grid-cols-2">
             <ChipPicker
               label="الوزارة / الجهة"
               options={ministryOptions.map((option) => ({
@@ -649,7 +658,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             />
           </div>
 
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
             <label className={labelClass}>
               الاسم بالعربي
               <input
@@ -713,7 +722,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               نبذة مختصرة بالعربي
               <textarea
-                className={`${inputClass} min-h-20 resize-y`}
+                className={`${inputClass} min-h-16 resize-y`}
                 value={form.summaryAr}
                 onChange={(event) => update({ summaryAr: event.target.value })}
               />
@@ -721,7 +730,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               نبذة مختصرة بالإنجليزية
               <textarea
-                className={`${inputClass} min-h-20 resize-y`}
+                className={`${inputClass} min-h-16 resize-y`}
                 dir="ltr"
                 value={form.summaryEn}
                 onChange={(event) => update({ summaryEn: event.target.value })}
@@ -730,7 +739,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               وصف إضافي بالعربي
               <textarea
-                className={`${inputClass} min-h-24 resize-y`}
+                className={`${inputClass} min-h-20 resize-y`}
                 value={form.descriptionAr}
                 onChange={(event) => update({ descriptionAr: event.target.value })}
               />
@@ -738,7 +747,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               وصف إضافي بالإنجليزية
               <textarea
-                className={`${inputClass} min-h-24 resize-y`}
+                className={`${inputClass} min-h-20 resize-y`}
                 dir="ltr"
                 value={form.descriptionEn}
                 onChange={(event) => update({ descriptionEn: event.target.value })}
@@ -746,7 +755,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             </label>
           </div>
 
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
             {(
               [
                 ["websiteUrl", "الرابط الرسمي"],
@@ -777,7 +786,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             value={form.pricingModel}
             onChange={(pricingModel) => update({ pricingModel })}
           />
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
             <label className={labelClass}>
               ملاحظة السعر بالعربي
               <input
@@ -797,7 +806,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             </label>
           </div>
 
-          <div className="grid min-w-0 gap-3">
+          <div className="grid min-w-0 gap-2.5">
             <EligibilityPicker
               label="الصفوف / السنوات المؤهلة"
               hint="اختار الصفوف المطابقة بس. الفاضي يعني كل صفوف المرحلة المختارة فقط."
@@ -823,11 +832,11 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             )}
           </div>
 
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
             <label className={labelClass}>
               خطوات التسجيل بالعربي — كل خطوة في سطر
               <textarea
-                className={`${inputClass} min-h-32 resize-y`}
+                className={`${inputClass} min-h-24 resize-y`}
                 value={form.registrationStepsAr}
                 onChange={(event) =>
                   update({ registrationStepsAr: event.target.value })
@@ -837,7 +846,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               خطوات التسجيل بالإنجليزية — كل خطوة في سطر
               <textarea
-                className={`${inputClass} min-h-32 resize-y`}
+                className={`${inputClass} min-h-24 resize-y`}
                 dir="ltr"
                 value={form.registrationStepsEn}
                 onChange={(event) =>
@@ -848,7 +857,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               المتطلبات بالعربي — كل متطلب في سطر
               <textarea
-                className={`${inputClass} min-h-32 resize-y`}
+                className={`${inputClass} min-h-24 resize-y`}
                 value={form.requirementsAr}
                 onChange={(event) => update({ requirementsAr: event.target.value })}
               />
@@ -856,7 +865,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             <label className={labelClass}>
               المتطلبات بالإنجليزية — كل متطلب في سطر
               <textarea
-                className={`${inputClass} min-h-32 resize-y`}
+                className={`${inputClass} min-h-24 resize-y`}
                 dir="ltr"
                 value={form.requirementsEn}
                 onChange={(event) => update({ requirementsEn: event.target.value })}
@@ -864,11 +873,11 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
             </label>
           </div>
 
-          <div className="grid min-w-0 gap-3 rounded-2xl bg-slate-50 p-3 sm:grid-cols-[auto_1fr] sm:items-end">
-            <label className="flex min-h-11 items-center gap-2 font-bold text-slate-800">
+          <div className="grid min-w-0 gap-2.5 rounded-xl bg-slate-50 p-2.5 sm:grid-cols-[auto_1fr] sm:items-end">
+            <label className="flex min-h-9 items-center gap-2 text-sm font-bold text-slate-800">
               <input
                 type="checkbox"
-                className="h-5 w-5 accent-violet-700"
+                className="h-4 w-4 accent-violet-700"
                 checked={form.verified}
                 onChange={(event) => update({ verified: event.target.checked })}
               />
@@ -888,13 +897,18 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
           </div>
 
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button disabled={Boolean(busyId)} onClick={() => void save()}>
+            <button
+              type="button"
+              disabled={Boolean(busyId)}
+              onClick={() => void save()}
+              className={smallPrimaryButtonClass}
+            >
               {busyId
                 ? "جاري الحفظ..."
                 : form.status === "published"
                   ? "حفظ ونشر"
                   : "حفظ العنصر"}
-            </Button>
+            </button>
             <button
               type="button"
               disabled={Boolean(busyId)}
@@ -903,7 +917,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                 setForm({ ...emptyForm });
                 setShowForm(false);
               }}
-              className={secondaryButtonClass}
+              className={smallSecondaryButtonClass}
             >
               إلغاء
             </button>
@@ -911,7 +925,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
         </div>
       ) : (
         <>
-          <div className="mt-4 grid min-w-0 gap-3">
+          <div className="mt-3 grid min-w-0 gap-2">
             <label className={labelClass}>
               ابحث في دليل الوزارات
               <input
@@ -936,7 +950,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                   type="button"
                   aria-pressed={stageFilter === value}
                   onClick={() => setStageFilter(value)}
-                  className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+                  className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
                     stageFilter === value
                       ? "border-violet-700 bg-violet-700 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -958,7 +972,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                   type="button"
                   aria-pressed={statusFilter === value}
                   onClick={() => setStatusFilter(value)}
-                  className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+                  className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
                     statusFilter === value
                       ? "border-slate-800 bg-slate-800 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
@@ -971,17 +985,17 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
           </div>
 
           {loading ? (
-            <p className="mt-4 rounded-2xl bg-slate-50 p-4 font-bold text-slate-600">
+            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-600">
               جاري تحميل تطبيقات الوزارات...
             </p>
           ) : visibleApps.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-slate-50 p-4 leading-7 text-slate-600">
+            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
               {apps.length === 0
                 ? "الدليل فاضي لسه. ضيف عناصر متحقق منها من مصادر رسمية بس."
                 : "مفيش عناصر مطابقة للبحث أو الفلاتر دي."}
             </p>
           ) : (
-            <div className="mt-4 grid min-w-0 gap-3">
+            <div className="mt-3 grid min-w-0 gap-2">
               {visibleApps.map((app) => {
                 const grades =
                   app.grades.length > 0
@@ -1003,168 +1017,193 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                           app.tracks,
                         ).join("، ")
                       : "كل مسارات المرحلة/الأنظمة";
+                const expanded = expandedId === app.id;
                 return (
                   <article
                     key={app.id}
-                    className="min-w-0 rounded-[18px] border border-slate-200 p-3.5 sm:p-4"
+                    className="min-w-0 rounded-xl border border-slate-200 px-2.5 py-1.5"
                   >
-                    <div className="flex min-w-0 items-start gap-3">
-                      {app.logo_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={app.logo_url}
-                          alt=""
-                          loading="lazy"
-                          className="h-11 w-11 shrink-0 rounded-2xl border border-slate-100 object-contain"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-lg font-extrabold text-violet-800"
-                        >
-                          {app.name_ar.slice(0, 1)}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="break-words text-lg font-extrabold">
-                              {app.name_ar}
-                            </h3>
-                            <p className="mt-0.5 break-words text-sm font-bold text-violet-700">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => {
+                        if (expanded && confirmDeleteId === app.id) {
+                          setConfirmDeleteId(null);
+                        }
+                        setExpandedId(expanded ? null : app.id);
+                      }}
+                      className="flex min-h-11 w-full min-w-0 items-center gap-2 text-start"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm font-extrabold">
+                        {app.name_ar}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-900">
+                        {statusLabels[app.status]}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={`shrink-0 text-xs leading-none text-slate-500 transition-transform ${expanded ? "rotate-180" : ""}`}
+                      >
+                        ▾
+                      </span>
+                    </button>
+
+                    {expanded && (
+                      <div className="border-t border-slate-100 pb-1 pt-2">
+                        <div className="flex min-w-0 items-start gap-2">
+                          {app.logo_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={app.logo_url}
+                              alt=""
+                              loading="lazy"
+                              className="h-9 w-9 shrink-0 rounded-xl border border-slate-100 object-contain"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-sm font-extrabold text-violet-800"
+                            >
+                              {app.name_ar.slice(0, 1)}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words text-xs font-bold text-violet-700">
                               {ministryLabel(app.ministry_code, "ar")} •{" "}
                               {ministryCategoryLabel(app.category, "ar")}
                             </p>
+                            <p className="mt-1 break-words text-[13px] leading-5 text-slate-600">
+                              {app.summary_ar}
+                            </p>
                           </div>
-                          <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-900">
-                            {statusLabels[app.status]}
-                          </span>
                         </div>
-                        <p className="mt-2 break-words text-[15px] leading-6 text-slate-600">
-                          {app.summary_ar}
-                        </p>
-                      </div>
-                    </div>
 
-                    <dl className="mt-3 grid gap-1.5 text-sm leading-6 text-slate-600">
-                      <div>
-                        <dt className="inline font-extrabold text-slate-800">الأهلية: </dt>
-                        <dd className="inline">
-                          {optionLabel(stageOptions, app.stage)} • {grades} • {systems} •{" "}
-                          {tracks}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="inline font-extrabold text-slate-800">التحقق: </dt>
-                        <dd className="inline">
-                          {app.verified ? "متحقق منه" : "مش متحقق منه"}
-                          {app.last_verified_at
-                            ? ` • ${new Date(app.last_verified_at).toLocaleDateString("ar-EG")}`
-                            : ""}
-                        </dd>
-                      </div>
-                    </dl>
+                        <dl className="mt-2 grid gap-1 text-xs leading-5 text-slate-600">
+                          <div>
+                            <dt className="inline font-extrabold text-slate-800">الأهلية: </dt>
+                            <dd className="inline">
+                              {optionLabel(stageOptions, app.stage)} • {grades} • {systems} •{" "}
+                            {tracks}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="inline font-extrabold text-slate-800">التحقق: </dt>
+                            <dd className="inline">
+                              {app.verified ? "متحقق منه" : "مش متحقق منه"}
+                              {app.last_verified_at
+                                ? ` • ${new Date(app.last_verified_at).toLocaleDateString("ar-EG")}`
+                                : ""}
+                            </dd>
+                          </div>
+                        </dl>
 
-                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold">
-                      {app.registration_url && (
-                        <a
-                          href={app.registration_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-10 items-center text-violet-800"
-                        >
-                          التسجيل
-                        </a>
-                      )}
-                      {app.website_url && (
-                        <a
-                          href={app.website_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-10 items-center text-violet-800"
-                        >
-                          الموقع الرسمي
-                        </a>
-                      )}
-                      {app.source_url && (
-                        <a
-                          href={app.source_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-10 items-center text-violet-800"
-                        >
-                          المصدر
-                        </a>
-                      )}
-                    </div>
-
-                    {confirmDeleteId === app.id ? (
-                      <div className="mt-3 rounded-2xl bg-red-50 p-3.5">
-                        <p className="font-bold leading-6 text-red-900">
-                          متأكد إنك عاوز تحذف «{app.name_ar}» نهائيًا؟
-                        </p>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={busyId === app.id}
-                            onClick={() => void deleteApp(app)}
-                            className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
+                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] font-bold">
+                        {app.registration_url && (
+                          <a
+                            href={app.registration_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-8 items-center text-violet-800"
                           >
-                            {busyId === app.id ? "جاري الحذف..." : "أيوه، احذف"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === app.id}
-                            onClick={() => setConfirmDeleteId(null)}
-                            className={secondaryButtonClass}
+                            التسجيل
+                          </a>
+                        )}
+                        {app.website_url && (
+                          <a
+                            href={app.website_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-8 items-center text-violet-800"
                           >
-                            إلغاء
-                          </button>
-                        </div>
+                            الموقع الرسمي
+                          </a>
+                        )}
+                        {app.source_url && (
+                          <a
+                            href={app.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-8 items-center text-violet-800"
+                          >
+                            المصدر
+                          </a>
+                        )}
                       </div>
-                    ) : (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Button disabled={Boolean(busyId)} onClick={() => startEdit(app)}>
-                          تعديل
-                        </Button>
-                        {app.status !== "published" && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyId)}
-                            onClick={() => void changeStatus(app, "published")}
-                            className={secondaryButtonClass}
-                          >
-                            نشر
-                          </button>
+
+                        {confirmDeleteId === app.id ? (
+                          <div className="mt-2 rounded-xl bg-red-50 p-2.5">
+                            <p className="text-sm font-bold leading-5 text-red-900">
+                              متأكد إنك عاوز تحذف «{app.name_ar}» نهائيًا؟
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyId === app.id}
+                                onClick={() => void deleteApp(app)}
+                                className="inline-flex min-h-8 items-center justify-center rounded-full bg-red-700 px-3 py-1 text-[13px] font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                              >
+                                {busyId === app.id ? "جاري الحذف..." : "أيوه، احذف"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === app.id}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className={smallSecondaryButtonClass}
+                              >
+                                إلغاء
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId)}
+                              onClick={() => startEdit(app)}
+                              className={smallPrimaryButtonClass}
+                            >
+                              تعديل
+                            </button>
+                            {app.status !== "published" && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => void changeStatus(app, "published")}
+                                className={smallSecondaryButtonClass}
+                              >
+                                نشر
+                              </button>
+                            )}
+                            {app.status === "published" && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => void changeStatus(app, "archived")}
+                                className={smallSecondaryButtonClass}
+                              >
+                                أرشفة
+                              </button>
+                            )}
+                            {app.status === "archived" && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => void changeStatus(app, "draft")}
+                                className={smallSecondaryButtonClass}
+                              >
+                                رجوع لمسودة
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId)}
+                              onClick={() => setConfirmDeleteId(app.id)}
+                              className={smallDangerButtonClass}
+                            >
+                              حذف
+                            </button>
+                          </div>
                         )}
-                        {app.status === "published" && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyId)}
-                            onClick={() => void changeStatus(app, "archived")}
-                            className={secondaryButtonClass}
-                          >
-                            أرشفة
-                          </button>
-                        )}
-                        {app.status === "archived" && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyId)}
-                            onClick={() => void changeStatus(app, "draft")}
-                            className={secondaryButtonClass}
-                          >
-                            رجوع لمسودة
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={Boolean(busyId)}
-                          onClick={() => setConfirmDeleteId(app.id)}
-                          className={dangerButtonClass}
-                        >
-                          حذف
-                        </button>
                       </div>
                     )}
                   </article>

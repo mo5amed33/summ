@@ -88,11 +88,31 @@ type RunCandidatePreview = {
 type ConfirmAction = "publish" | "rejected" | "duplicate" | null;
 
 const chipClass = (selected: boolean) =>
-  `min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold leading-5 transition ${
+  `min-h-8 shrink-0 rounded-full border px-2.5 py-1 text-xs font-bold leading-4 transition ${
     selected
       ? "border-violet-700 bg-violet-700 text-white"
       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
   }`;
+
+/** Expand/collapse arrow for the compact candidate/source/run rows. */
+function RowChevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
+    >
+      <path
+        d="m5 7.5 5 5 5-5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 /**
  * Raw identifiers/JSON (hashes, UUIDs, run metadata, raw error text) live
@@ -106,8 +126,8 @@ function TechnicalDetails({
   children: ReactNode;
 }) {
   return (
-    <details className="mt-2 min-w-0 rounded-2xl bg-slate-50 p-3">
-      <summary className="min-h-10 cursor-pointer py-1.5 text-sm font-extrabold text-slate-600">
+    <details className="mt-2 min-w-0 rounded-xl bg-slate-50 p-2">
+      <summary className="min-h-8 cursor-pointer py-1 text-xs font-extrabold text-slate-600">
         {label}
       </summary>
       <div className="mt-1 grid min-w-0 gap-1 break-all text-xs leading-5 text-slate-500">
@@ -151,7 +171,7 @@ function FilterRow({
   if (options.length <= 1) return null;
   return (
     <div className="min-w-0">
-      <p className="mb-1.5 text-sm font-extrabold text-slate-700">{label}</p>
+      <p className="mb-1 text-xs font-extrabold text-slate-700">{label}</p>
       <div className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {options.map((option) => (
           <button
@@ -187,9 +207,9 @@ function SingleChips({
       ? [...options, { value, label: value }]
       : options;
   return (
-    <fieldset className="min-w-0 rounded-2xl bg-slate-50 p-3">
-      <legend className="px-1 font-extrabold text-slate-800">{label}</legend>
-      {hint && <p className="mt-1 text-sm leading-6 text-slate-500">{hint}</p>}
+    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
+      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
+      {hint && <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {allOptions.map((option) => (
           <button
@@ -228,9 +248,9 @@ function MultiChips({
     .filter((value) => !options.some((option) => option.value === value))
     .map((value) => ({ value, label: value }));
   return (
-    <fieldset className="min-w-0 rounded-2xl bg-slate-50 p-3">
-      <legend className="px-1 font-extrabold text-slate-800">{label}</legend>
-      {hint && <p className="mt-1 text-sm leading-6 text-slate-500">{hint}</p>}
+    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
+      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
+      {hint && <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {[...options, ...extras].map((option) => {
           const selected = values.includes(option.value);
@@ -253,7 +273,7 @@ function MultiChips({
           );
         })}
       </div>
-      <p className="mt-2 text-sm font-bold text-slate-600">
+      <p className="mt-1.5 text-xs font-bold text-slate-600">
         {values.length === 0 ? emptyLabel : `${values.length}`}
         {values.length > 0 && (
           <button
@@ -261,7 +281,7 @@ function MultiChips({
             onClick={() => onChange([])}
             aria-label="مسح الاختيار / Clear selection"
             title="مسح الاختيار / Clear selection"
-            className="ms-2 min-h-10 px-1 font-bold text-violet-800 underline"
+            className="ms-2 min-h-8 px-1 font-bold text-violet-800 underline"
           >
             ×
           </button>
@@ -334,6 +354,8 @@ export function AdminDiscovery({
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const [openSourceId, setOpenSourceId] = useState<string | null>(null);
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CandidateDraft | null>(null);
   const [confirmExpired, setConfirmExpired] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
@@ -947,8 +969,8 @@ export function AdminDiscovery({
     const farDeadline = deadlineDays !== null && deadlineDays > 365;
 
     return (
-      <div className="mt-3 grid min-w-0 gap-3 border-t border-slate-100 pt-3">
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div className="mt-2 grid min-w-0 gap-2 border-t border-slate-100 pt-3">
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           <label className={labelClass}>
             {tr("عنوان الفرصة", "Opportunity title")}
             <input
@@ -969,7 +991,7 @@ export function AdminDiscovery({
         <label className={labelClass}>
           {tr("الوصف", "Description")}
           <textarea
-            className={`${inputClass} min-h-24 resize-y`}
+            className={`${inputClass} min-h-16 resize-y`}
             value={draft.description}
             onChange={(event) => patchDraft({ description: event.target.value })}
           />
@@ -1029,7 +1051,7 @@ export function AdminDiscovery({
               emptyLabel={tr("الكل داخل المرحلة", "All within the stage")}
             />
             {draft.stage === "youth" && draft.tracks.length === 0 ? (
-              <p className="rounded-2xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
+              <p className="rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-600">
                 {tr("مرحلة النشء مالهاش مسار/شعبة في نموذج الاستهداف.", "The youth stage has no track in the targeting model.")}
               </p>
             ) : (
@@ -1048,7 +1070,7 @@ export function AdminDiscovery({
             )}
           </>
         ) : (
-          <p className="rounded-2xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          <p className="rounded-xl bg-amber-50 p-2.5 text-[13px] leading-6 text-amber-900">
             {tr(
               "اختار المرحلة الأول عشان تظهر تصنيفاتها وصفوفها وأنظمتها ومساراتها بس.",
               "Choose the stage first to see only its categories, grades, systems, and tracks.",
@@ -1075,7 +1097,7 @@ export function AdminDiscovery({
           emptyLabel={tr("كل المحافظات", "All governorates")}
         />
 
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           <label className={labelClass}>
             {tr("الموعد النهائي (مطلوب للاعتماد)", "Deadline (required for approval)")}
             <input
@@ -1112,7 +1134,7 @@ export function AdminDiscovery({
         <label className={labelClass}>
           {tr("المتطلبات — كل متطلب في سطر", "Requirements — one per line")}
           <textarea
-            className={`${inputClass} min-h-20 resize-y`}
+            className={`${inputClass} min-h-14 resize-y`}
             value={draft.requirements}
             onChange={(event) => patchDraft({ requirements: event.target.value })}
           />
@@ -1120,14 +1142,14 @@ export function AdminDiscovery({
         <label className={labelClass}>
           {tr("ملاحظات المراجعة", "Review notes")}
           <textarea
-            className={`${inputClass} min-h-16 resize-y`}
+            className={`${inputClass} min-h-12 resize-y`}
             value={draft.reviewNotes}
             onChange={(event) => patchDraft({ reviewNotes: event.target.value })}
           />
         </label>
 
         {expired && (
-          <label className="flex min-h-11 items-start gap-2 rounded-2xl bg-red-50 p-3 font-bold leading-6 text-red-900">
+          <label className="flex min-h-11 items-start gap-1.5 rounded-xl bg-red-50 p-2.5 font-bold leading-6 text-red-900">
             <input
               type="checkbox"
               className="mt-1 h-5 w-5 shrink-0 accent-red-700"
@@ -1143,7 +1165,7 @@ export function AdminDiscovery({
 
         {(candidateConfidence === null || candidateConfidence < 50) &&
           !alreadyApproved && (
-            <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm font-bold leading-6 text-red-900">
+            <p className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-[13px] font-bold leading-6 text-red-900">
               {candidateConfidence === null
                 ? tr(
                     "مفيش درجة ثقة للمرشحة دي؛ راجع كل حقل مقابل المصدر قبل الاعتماد.",
@@ -1156,7 +1178,7 @@ export function AdminDiscovery({
             </p>
           )}
         {farDeadline && !alreadyApproved && (
-          <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[13px] font-bold leading-6 text-amber-900">
             {tr(
               "الموعد النهائي بعيد (أكتر من سنة)؛ اتأكد إنه مذكور صراحة في المصدر ومش تاريخ متخمن أو تاريخ فعالية قديمة قبل الاعتماد.",
               "The deadline is far away (over a year); make sure it is stated explicitly in the source and is not a guessed or old event date before approving.",
@@ -1165,7 +1187,7 @@ export function AdminDiscovery({
         )}
 
         {alreadyApproved ? (
-          <p className="rounded-2xl bg-emerald-50 p-3 font-bold leading-6 text-emerald-900">
+          <p className="rounded-xl bg-emerald-50 p-2.5 font-bold leading-6 text-emerald-900">
             {tr(
               "المرشحة دي اتقبلت قبل كده واتعملت منها فرصة موجودة في قائمة الفرص فوق؛ الاعتماد التاني مقفول عشان ما تتكررش الفرصة.",
               "This candidate was already approved into an opportunity in the list above; approving again is locked so the opportunity is not duplicated.",
@@ -1174,12 +1196,12 @@ export function AdminDiscovery({
         ) : (
           <div
             id={`approval-checklist-${candidate.id}`}
-            className={`rounded-2xl p-3 ${
+            className={`rounded-xl p-2.5 ${
               missingCount > 0 ? "bg-amber-50" : "bg-emerald-50"
             }`}
           >
             <p
-              className={`text-sm font-extrabold leading-6 ${
+              className={`text-[13px] font-extrabold leading-6 ${
                 missingCount > 0 ? "text-amber-900" : "text-emerald-900"
               }`}
             >
@@ -1197,7 +1219,7 @@ export function AdminDiscovery({
               {checklist.map((entry) => (
                 <li
                   key={entry.key}
-                  className={`flex min-w-0 items-start gap-2 rounded-xl px-2.5 py-1.5 text-sm leading-6 ${
+                  className={`flex min-w-0 items-start gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] leading-6 ${
                     entry.ok
                       ? "bg-white text-slate-700"
                       : "bg-white font-bold text-amber-900"
@@ -1221,7 +1243,7 @@ export function AdminDiscovery({
         )}
 
         {confirmAction && (
-          <div className="rounded-2xl bg-red-50 p-3.5">
+          <div className="rounded-xl bg-red-50 p-2.5">
             <p className="font-bold leading-6 text-red-900">
               {confirmAction === "publish"
                 ? tr("متأكد إنك عاوز تعتمد وتنشر الفرصة دي دلوقتي للطلاب المطابقين؟", "Are you sure you want to approve and publish this opportunity now for matching students?")
@@ -1229,7 +1251,7 @@ export function AdminDiscovery({
                   ? tr("متأكد إنك عاوز ترفض المرشحة دي؟", "Are you sure you want to reject this candidate?")
                   : tr("متأكد إنك عاوز تعلّم المرشحة دي كمكررة؟", "Are you sure you want to mark this candidate as a duplicate?")}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               <button
                 type="button"
                 disabled={
@@ -1251,7 +1273,7 @@ export function AdminDiscovery({
                     void setCandidateStatus(candidate, confirmAction);
                   }
                 }}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-700"
               >
                 {busy ? tr("جاري التنفيذ...", "Working...") : tr("أيوه، نفّذ", "Yes, do it")}
               </button>
@@ -1267,7 +1289,7 @@ export function AdminDiscovery({
           </div>
         )}
 
-        <div className="flex min-w-0 flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-1.5">
           <Button disabled={busy} onClick={() => void saveEdits(candidate)}>
             {busy ? tr("جاري الحفظ...", "Saving...") : tr("حفظ التعديلات", "Save edits")}
           </Button>
@@ -1309,7 +1331,7 @@ export function AdminDiscovery({
                 : undefined
             }
             onClick={() => setConfirmAction("publish")}
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-2 text-center font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-1.5 text-center font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200"
           >
             {tr("اعتماد ونشر", "Approve & publish")}
           </button>
@@ -1366,7 +1388,7 @@ export function AdminDiscovery({
     return (
       <article
         key={candidate.id}
-        className={`min-w-0 rounded-[18px] border p-3.5 sm:p-4 ${
+        className={`min-w-0 overflow-hidden rounded-xl border ${
           lowConfidence
             ? "border-red-300 bg-red-50"
             : confidence === null
@@ -1374,24 +1396,35 @@ export function AdminDiscovery({
               : "border-slate-200"
         }`}
       >
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-sm font-bold text-violet-700">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={tr(
+            open ? "طيّ تفاصيل المرشحة" : "فتح تفاصيل المرشحة ومراجعتها",
+            open ? "Collapse candidate details" : "Expand candidate details and review",
+          )}
+          onClick={() => openCandidate(candidate)}
+          className="flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-start"
+        >
+          <h3 className="min-w-0 flex-1 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
+            {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
+          </h3>
+          <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
+            {candidateStatusLabels[candidate.status]?.[language] ?? candidate.status}
+          </span>
+          <RowChevron open={open} />
+        </button>
+        {open && (
+        <div className="min-w-0 px-2.5 pb-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+            <p className="min-w-0 break-words text-xs font-bold text-violet-700">
               {candidate.provider || tr("جهة غير محددة", "Provider not set")}
               {candidate.category
                 ? ` • ${categoryLabel(candidate.stage ?? "", candidate.category)}`
                 : ""}
             </p>
-            <h3 className="mt-0.5 break-words text-lg font-extrabold leading-6">
-              {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
-            </h3>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-1.5">
-            <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-bold text-violet-900">
-              {candidateStatusLabels[candidate.status]?.[language] ?? candidate.status}
-            </span>
             <span
-              className={`rounded-full px-3 py-1 text-sm font-bold ${
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${
                 confidence === null
                   ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
                   : confidence >= 80
@@ -1408,7 +1441,7 @@ export function AdminDiscovery({
                   : `${tr("الثقة", "Confidence")} ${confidence}/100`}
             </span>
             {missingEssentials > 0 && (
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900 ring-1 ring-amber-300">
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-amber-900 ring-1 ring-amber-300">
                 {tr(
                   `ناقص ${missingEssentials} حقل أساسي قبل الاعتماد`,
                   `${missingEssentials} essential field(s) missing before approval`,
@@ -1416,15 +1449,14 @@ export function AdminDiscovery({
               </span>
             )}
           </div>
-        </div>
 
         {candidate.description && (
-          <p className="mt-2 break-words text-[15px] leading-6 text-slate-600">
+          <p className="mt-2 break-words text-[13px] leading-6 text-slate-600">
             {candidate.description}
           </p>
         )}
 
-        <dl className="mt-3 grid gap-1.5 text-sm leading-6 text-slate-600">
+        <dl className="mt-2 grid gap-1.5 text-[13px] leading-6 text-slate-600">
           <div>
             <dt className="inline font-extrabold text-slate-800">{tr("الاستهداف: ", "Targeting: ")}</dt>
             <dd className="inline">{candidateTargetSummary(candidate)}</dd>
@@ -1566,7 +1598,7 @@ export function AdminDiscovery({
         </TechnicalDetails>
 
         {(snippets.length > 0 || candidate.raw_excerpt) && (
-          <p className="mt-2 rounded-2xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
+          <p className="mt-2 rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-600">
             {tr(
               "فيه دليل استخراج من المصدر محفوظ للمراجعة؛ النص الخام والروابط الكاملة موجودة مطوية في «تفاصيل تقنية» فوق، وراجع المصدر الرسمي قبل الاعتماد.",
               "Extraction evidence from the source is saved for review; the raw text and full URLs are folded under Technical details above. Check the official source before approving.",
@@ -1575,7 +1607,7 @@ export function AdminDiscovery({
         )}
 
         {(candidate.warnings ?? []).length > 0 && (
-          <ul className="mt-3 grid gap-1.5 rounded-2xl bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-900">
+          <ul className="mt-2 grid gap-1.5 rounded-xl bg-amber-50 p-2.5 text-[13px] font-bold leading-6 text-amber-900">
             {(candidate.warnings ?? []).map((warning, index) => (
               <li key={`${warning}-${index}`} className="break-words">
                 ⚠ {candidateWarningLabel(warning, language)}
@@ -1584,7 +1616,7 @@ export function AdminDiscovery({
           </ul>
         )}
 
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold">
           {candidate.source_url &&
             (isHttpUrl(candidate.source_url) ? (
               <a
@@ -1617,13 +1649,9 @@ export function AdminDiscovery({
             ))}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => openCandidate(candidate)}>
-            {open ? tr("إغلاق المراجعة", "Close review") : tr("مراجعة وتعديل", "Review & edit")}
-          </Button>
+        {renderCandidateEditor(candidate)}
         </div>
-
-        {open && renderCandidateEditor(candidate)}
+        )}
       </article>
     );
   }
@@ -1750,9 +1778,9 @@ export function AdminDiscovery({
       .filter((entry) => entry.count >= 2)
       .sort((a, b) => b.count - a.count);
     return (
-      <div className="mt-4 grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-bold text-slate-600">
+      <div className="mt-3 grid min-w-0 gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <p className="text-[13px] font-bold text-slate-600">
             {sources.length} {tr("مصدر", "sources")} •{" "}
             {sources.filter((source) => source.enabled).length} {tr("مفعّل", "enabled")}
           </p>
@@ -1764,13 +1792,13 @@ export function AdminDiscovery({
         </div>
 
         {showSourceForm && (
-          <div className="grid min-w-0 gap-3 rounded-[18px] border border-violet-200 bg-violet-50/50 p-3.5">
-            <h3 className="text-lg font-extrabold">
+          <div className="grid min-w-0 gap-2 rounded-xl border border-violet-200 bg-violet-50/50 p-2.5">
+            <h3 className="text-[13px] font-extrabold sm:text-base">
               {editingSource
                 ? `${tr("تعديل مصدر", "Edit source")}: ${sourceDisplayName(editingSource, language)}`
                 : tr("مصدر رسمي جديد", "New official source")}
             </h3>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-2 sm:grid-cols-2">
               <label className={labelClass}>
                 {tr("الاسم بالعربي", "Name in Arabic")}
                 <input
@@ -1841,14 +1869,14 @@ export function AdminDiscovery({
             <label className={labelClass}>
               {tr("النطاقات المسموحة — كل نطاق في سطر (فاضي = نطاق الرابط بس)", "Allowed domains — one per line (empty = the URL host only)")}
               <textarea
-                className={`${inputClass} min-h-16 resize-y`}
+                className={`${inputClass} min-h-12 resize-y`}
                 dir="ltr"
                 placeholder={"example.gov.eg\napply.example.gov.eg"}
                 value={sourceForm.allowedDomains}
                 onChange={(event) => patchSourceForm({ allowedDomains: event.target.value })}
               />
             </label>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-2 sm:grid-cols-2">
               <SingleChips
                 label={tr("تكرار الفحص", "Check frequency")}
                 options={[
@@ -1894,7 +1922,7 @@ export function AdminDiscovery({
                 />
               </label>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <Button disabled={Boolean(busyId)} onClick={() => void saveSource()}>
                 {busyId ? tr("جاري الحفظ...", "Saving...") : tr("حفظ المصدر", "Save source")}
               </Button>
@@ -1917,7 +1945,7 @@ export function AdminDiscovery({
         {repeatedFailures.length > 0 && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-[15px] leading-7 text-red-900"
+            className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-[13px] leading-6 text-red-900"
           >
             <p className="font-extrabold">
               {tr(
@@ -1939,33 +1967,37 @@ export function AdminDiscovery({
         )}
 
         {sources.length === 0 ? (
-          <p className="rounded-2xl bg-slate-50 p-4 leading-7 text-slate-600">
+          <p className="rounded-xl bg-slate-50 p-3 leading-6 text-slate-600">
             {tr("مفيش مصادر لسه. ضيف مصادر رسمية بس (وزارات، جامعات، جهات مانحة) وخلّي النطاقات المسموحة ضيقة.", "No sources yet. Add official sources only (ministries, universities, funders) and keep allowed domains narrow.")}
           </p>
         ) : (
           sources.map((source) => {
             const failureCount = failureCounts.get(source.slug) ?? 0;
+            const sourceOpen = openSourceId === source.id;
             return (
             <article
               key={source.id}
-              className={`min-w-0 rounded-[18px] border p-3.5 sm:p-4 ${
+              className={`min-w-0 overflow-hidden rounded-xl border ${
                 failureCount >= 2
                   ? "border-red-300 bg-red-50"
                   : "border-slate-200"
               }`}
             >
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="break-words text-lg font-extrabold leading-6">
-                    {sourceDisplayName(source, language)}
-                  </h3>
-                  <p className="mt-0.5 break-words text-sm font-bold text-violet-700">
-                    {source.provider || ""} • {source.parser_type.toUpperCase()} •{" "}
-                    {tr("كل", "every")} {source.frequency_hours ?? "—"} {tr("ساعة", "hours")}
-                  </p>
-                </div>
+              <button
+                type="button"
+                aria-expanded={sourceOpen}
+                aria-label={tr(
+                  sourceOpen ? "طيّ تفاصيل المصدر" : "فتح تفاصيل المصدر وإجراءاته",
+                  sourceOpen ? "Collapse source details" : "Expand source details and actions",
+                )}
+                onClick={() => setOpenSourceId(sourceOpen ? null : source.id)}
+                className="flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-start"
+              >
+                <h3 className="min-w-0 flex-1 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
+                  {sourceDisplayName(source, language)}
+                </h3>
                 <span
-                  className={`rounded-full px-3 py-1 text-sm font-bold ${
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${
                     source.enabled
                       ? "bg-emerald-50 text-emerald-900"
                       : "bg-slate-100 text-slate-600"
@@ -1973,8 +2005,15 @@ export function AdminDiscovery({
                 >
                   {source.enabled ? tr("مفعّل", "Enabled") : tr("موقوف", "Disabled")}
                 </span>
-              </div>
-              <dl className="mt-2 grid gap-1.5 text-sm leading-6 text-slate-600">
+                <RowChevron open={sourceOpen} />
+              </button>
+              {sourceOpen && (
+              <div className="min-w-0 px-2.5 pb-2.5">
+              <p className="break-words border-t border-slate-100 pt-2 text-xs font-bold text-violet-700">
+                {source.provider || ""} • {source.parser_type.toUpperCase()} •{" "}
+                {tr("كل", "every")} {source.frequency_hours ?? "—"} {tr("ساعة", "hours")}
+              </p>
+              <dl className="mt-2 grid gap-1.5 text-[13px] leading-6 text-slate-600">
                 <div className="break-all">
                   <dt className="inline font-extrabold text-slate-800">Slug: </dt>
                   <dd className="inline">{source.slug}</dd>
@@ -2012,7 +2051,7 @@ export function AdminDiscovery({
                   </div>
                 )}
                 {failureCount >= 2 && (
-                  <div className="rounded-2xl bg-red-100 p-2.5 font-bold text-red-900">
+                  <div className="rounded-xl bg-red-100 p-2.5 font-bold text-red-900">
                     {tr(
                       `فشل الفحص بيتكرر: ظهر المصدر ده في أخطاء ${failureCount} من آخر التشغيلات المحملة.`,
                       `Repeated check failure: this source appeared in errors in ${failureCount} of the loaded recent runs.`,
@@ -2023,7 +2062,7 @@ export function AdminDiscovery({
                   </div>
                 )}
                 {source.last_error && (
-                  <div className="rounded-2xl bg-red-50 p-2.5 font-bold text-red-900">
+                  <div className="rounded-xl bg-red-50 p-2.5 font-bold text-red-900">
                     {tr("آخر خطأ: ", "Last error: ")}
                     <span className="break-words font-normal">
                       {discoveryErrorExplanation(source.last_error, language)}
@@ -2045,7 +2084,7 @@ export function AdminDiscovery({
                   </p>
                 )}
               </TechnicalDetails>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   disabled={Boolean(busyId)}
@@ -2073,6 +2112,8 @@ export function AdminDiscovery({
                     : tr("تشغيل المصدر ده", "Run this source")}
                 </button>
               </div>
+              </div>
+              )}
             </article>
             );
           })
@@ -2084,13 +2125,13 @@ export function AdminDiscovery({
   function renderRuns() {
     if (runs.length === 0) {
       return (
-        <p className="mt-4 rounded-2xl bg-slate-50 p-4 leading-7 text-slate-600">
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 leading-6 text-slate-600">
           {tr("مفيش تشغيلات اكتشاف لسه. جرّب «تجربة جافة» الأول عشان تشوف النتيجة من غير حفظ.", "No discovery runs yet. Try a dry run first to preview results without saving.")}
         </p>
       );
     }
     return (
-      <div className="mt-4 grid min-w-0 gap-3">
+      <div className="mt-3 grid min-w-0 gap-2">
         {runs.map((run) => {
           const errorsText =
             run.errors === 0 || run.errors === "0"
@@ -2105,33 +2146,27 @@ export function AdminDiscovery({
             [tr("اتحدّثت", "Updated"), run.candidates_updated],
             [tr("مكررة", "Duplicates"), run.duplicates],
           ];
+          const runOpen = openRunId === run.id;
           return (
             <article
               key={run.id}
-              className="min-w-0 rounded-[18px] border border-slate-200 p-3.5 sm:p-4"
+              className="min-w-0 overflow-hidden rounded-xl border border-slate-200"
             >
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="break-words font-extrabold">
-                    {formatDateTime(run.started_at)}
-                  </h3>
-                  <p className="mt-0.5 text-sm font-bold text-slate-500">
-                    {run.trigger_type
-                      ? bilingualLabel(triggerTypeLabels, run.trigger_type, language)
-                      : tr("تشغيل", "Run")}
-                    {run.finished_at
-                      ? ` • ${tr("خلص", "finished")} ${formatDateTime(run.finished_at)}`
-                      : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-1.5">
-                  {run.dry_run && (
-                    <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-bold text-amber-900">
-                      {tr("تجربة جافة", "Dry run")}
-                    </span>
-                  )}
-                  <span
-                    className={`rounded-full px-3 py-1 text-sm font-bold ${
+              <button
+                type="button"
+                aria-expanded={runOpen}
+                aria-label={tr(
+                  runOpen ? "طيّ تفاصيل التشغيل" : "فتح تفاصيل التشغيل",
+                  runOpen ? "Collapse run details" : "Expand run details",
+                )}
+                onClick={() => setOpenRunId(runOpen ? null : run.id)}
+                className="flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-start"
+              >
+                <h3 className="min-w-0 flex-1 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
+                  {formatDateTime(run.started_at)}
+                </h3>
+                <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${
                       run.status === "failed"
                         ? "bg-red-600 text-white"
                         : run.status === "partial"
@@ -2142,19 +2177,30 @@ export function AdminDiscovery({
                     {run.status
                       ? bilingualLabel(runStatusLabels, run.status, language)
                       : tr("بدون حالة", "No status")}
-                  </span>
-                </div>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-6">
+                </span>
+                <RowChevron open={runOpen} />
+              </button>
+              {runOpen && (
+              <div className="min-w-0 px-2.5 pb-2.5">
+              <p className="border-t border-slate-100 pt-2 text-xs font-bold text-slate-500">
+                {run.trigger_type
+                  ? bilingualLabel(triggerTypeLabels, run.trigger_type, language)
+                  : tr("تشغيل", "Run")}
+                {run.dry_run ? ` • ${tr("تجربة جافة", "Dry run")}` : ""}
+                {run.finished_at
+                  ? ` • ${tr("خلص", "finished")} ${formatDateTime(run.finished_at)}`
+                  : ""}
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-6">
                 {counts.map(([label, value]) => (
-                  <div key={label} className="rounded-2xl bg-slate-50 px-1 py-2">
+                  <div key={label} className="rounded-xl bg-slate-50 px-1 py-1.5">
                     <p className="text-base font-extrabold text-slate-800">{value ?? "—"}</p>
                     <p className="text-xs font-bold text-slate-500">{label}</p>
                   </div>
                 ))}
               </div>
               {(run.error_summary || errorsText) && (
-                <div className="mt-3 break-words rounded-2xl bg-red-50 p-3 text-sm leading-6 text-red-900">
+                <div className="mt-2 break-words rounded-xl bg-red-50 p-2.5 text-[13px] leading-6 text-red-900">
                   <span className="font-extrabold">{tr("الأخطاء: ", "Errors: ")}</span>
                   <ul className="mt-1 grid gap-1">
                     {(run.error_summary
@@ -2205,6 +2251,8 @@ export function AdminDiscovery({
                   <p>{tr("بيانات التشغيل الخام (JSON)", "Raw run metadata (JSON)")}: {metadataText}</p>
                 )}
               </TechnicalDetails>
+              </div>
+              )}
             </article>
           );
         })}
@@ -2217,19 +2265,22 @@ export function AdminDiscovery({
   ).length;
 
   return (
-    <Card id="discovery-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+    <Card
+      id="discovery-admin"
+      className="mt-3 scroll-mt-20 p-2.5 sm:p-4 [&_a]:min-h-8 [&_button]:min-h-10 [&_button]:px-3 [&_button]:py-1 [&_button]:text-[13px] [&_button]:leading-5 [&_input:not([type='checkbox'])]:min-h-9 [&_input:not([type='checkbox'])]:rounded-xl [&_input:not([type='checkbox'])]:px-2.5 [&_input:not([type='checkbox'])]:py-1.5 [&_input:not([type='checkbox'])]:text-sm [&_label]:gap-1 [&_label]:text-[13px] [&_textarea]:rounded-xl [&_textarea]:px-2.5 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+    >
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-xl font-extrabold sm:text-2xl">
+          <h2 className="text-base font-extrabold leading-6 sm:text-xl">
             {tr("اكتشاف الفرص ومراجعتها", "Opportunity discovery & review")}
           </h2>
-          <p className="mt-1 text-sm font-bold text-slate-500">
+          <p className="mt-0.5 text-xs font-bold text-slate-500">
             {pendingCount} {tr("محتاجة مراجعة", "awaiting review")} • {candidates.length}{" "}
             {tr("مرشحة", "candidates")} • {sources.filter((s) => s.enabled).length}/
             {sources.length} {tr("مصدر مفعّل", "sources enabled")}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <Button
             disabled={Boolean(runBusy) || missingTables || loading}
             onClick={() => void runDiscovery(false)}
@@ -2256,11 +2307,11 @@ export function AdminDiscovery({
       </div>
 
       {missingTables && (
-        <div className="mt-4 rounded-2xl bg-amber-50 p-4 leading-7 text-amber-900">
+        <div className="mt-3 rounded-xl bg-amber-50 p-3 leading-6 text-amber-900">
           <p className="font-extrabold">
             {tr("جداول اكتشاف الفرص لسه مش موجودة في قاعدة البيانات.", "The discovery tables are not in the database yet.")}
           </p>
-          <p className="mt-1 text-[15px]">
+          <p className="mt-1 text-[13px]">
             {tr(
               "شغّل ملف SQL الخاص بالاكتشاف (discovery_sources وdiscovery_runs وopportunity_candidates) في Supabase SQL Editor، وانشر الباك إند اللي فيه نقطة التشغيل، وبعدين اضغط «تحديث». لحد وقتها أزرار التشغيل والإضافة مقفولة ومفيش حاجة هتتنشر.",
               "Run the discovery SQL (discovery_sources, discovery_runs, opportunity_candidates) in the Supabase SQL Editor, deploy the backend with the run endpoint, then press Refresh. Until then, run/add actions stay disabled and nothing can be published from here.",
@@ -2271,7 +2322,7 @@ export function AdminDiscovery({
 
       <MessageBanner message={message} tone={messageTone} />
       {runBusy && (
-        <p role="status" aria-live="polite" className="mt-3 rounded-2xl bg-sky-50 p-3.5 text-[15px] font-bold leading-6 text-sky-950">
+        <p role="status" aria-live="polite" className="mt-2 rounded-xl bg-sky-50 p-2.5 text-[13px] font-bold leading-6 text-sky-950">
           {tr(
             `جاري فحص المصادر الرسمية بالتوازي... ${runElapsed} ثانية. الحد التفاعلي 75 ثانية، والمصادر البطيئة هتتجاوز وتظهر كنتيجة جزئية.`,
             `Checking official sources in parallel... ${runElapsed}s. Interactive limit is 75s; slow sources will be skipped as a partial result.`,
@@ -2279,23 +2330,23 @@ export function AdminDiscovery({
         </p>
       )}
       {runResult && (
-        <p role="status" className="mt-3 break-words rounded-2xl bg-violet-50 p-3.5 text-[15px] leading-6 text-violet-950">
+        <p role="status" className="mt-2 break-words rounded-xl bg-violet-50 p-2.5 text-[13px] leading-6 text-violet-950">
           {runResult}
         </p>
       )}
       {runCandidates.length > 0 && (
-        <section className="mt-3 rounded-2xl border border-violet-200 bg-white p-3.5">
-          <h3 className="font-extrabold text-slate-900">
+        <section className="mt-2 rounded-xl border border-violet-200 bg-white p-2.5">
+          <h3 className="text-[13px] font-extrabold leading-5 text-slate-900 sm:text-sm">
             {tr(
               `مرشحات ظهرت في التشغيل (${runCandidates.length}) — راجع العنوان والرابط قبل أي حفظ أو نشر`,
               `Candidates found in this run (${runCandidates.length}) — review title and link before saving or publishing`,
             )}
           </h3>
-          <ul className="mt-2 grid gap-2">
+          <ul className="mt-2 grid gap-1.5">
             {runCandidates.map((candidate, index) => (
               <li
                 key={`${candidate.source_url ?? candidate.title}-${index}`}
-                className="rounded-xl bg-slate-50 p-3 text-[15px] leading-6"
+                className="rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6"
               >
                 <p className="font-bold text-slate-900">{candidate.title}</p>
                 <p className="text-slate-600">
@@ -2344,7 +2395,7 @@ export function AdminDiscovery({
         </section>
       )}
 
-      <div className="mt-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mt-3 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(
           [
             ["candidates", `${tr("المرشحات", "Candidates")} (${candidates.length})`],
@@ -2365,7 +2416,7 @@ export function AdminDiscovery({
       </div>
 
       {loading ? (
-        <p className="mt-4 rounded-2xl bg-slate-50 p-4 font-bold text-slate-600">
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 font-bold text-slate-600">
           {tr("جاري تحميل بيانات الاكتشاف...", "Loading discovery data...")}
         </p>
       ) : view === "sources" ? (
@@ -2373,7 +2424,7 @@ export function AdminDiscovery({
       ) : view === "runs" ? (
         renderRuns()
       ) : (
-        <div className="mt-4 grid min-w-0 gap-3">
+        <div className="mt-3 grid min-w-0 gap-2">
           <label className={labelClass}>
             {tr("ابحث في المرشحات", "Search candidates")}
             <input
@@ -2444,7 +2495,7 @@ export function AdminDiscovery({
           />
 
           {visibleCandidates.length === 0 ? (
-            <p className="rounded-2xl bg-slate-50 p-4 leading-7 text-slate-600">
+            <p className="rounded-xl bg-slate-50 p-3 leading-6 text-slate-600">
               {candidates.length === 0
                 ? tr("طابور المراجعة فاضي. فعّل مصدرًا رسميًا وشغّل الاكتشاف، والمرشحات هتظهر هنا لمراجعتك قبل أي نشر.", "The review queue is empty. Enable an official source and run discovery; candidates will appear here for your review before anything is published.")
                 : tr("مفيش مرشحات مطابقة للبحث أو الفلاتر دي.", "No candidates match this search or these filters.")}
@@ -2453,7 +2504,7 @@ export function AdminDiscovery({
             visibleCandidates.map((candidate) => renderCandidate(candidate))
           )}
           {candidates.length >= 200 && (
-            <p className="text-sm font-bold text-slate-500">
+            <p className="text-[13px] font-bold text-slate-500">
               {tr("بيتعرض أحدث 200 مرشحة بس؛ استخدم الفلاتر والبحث للوصول للي محتاجه.", "Showing the latest 200 candidates only; use filters and search to narrow down.")}
             </p>
           )}
