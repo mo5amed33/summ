@@ -10,6 +10,7 @@ import {
   PlatformSections,
 } from "@/components/home-sections";
 import { HeroVideo } from "@/components/hero-video";
+import { SuccessStoriesSection } from "@/components/success-stories";
 import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
@@ -282,7 +283,7 @@ export default function HomePage() {
       <HowItWorks />
       <AssistantExample />
       <PlatformSections isUniversity={isUniversity} />
-
+      <SuccessStoriesSection />
       <Faq />
       <FinalCta
         signedIn={signedIn}

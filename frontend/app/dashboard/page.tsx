@@ -4,6 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
+import { AchievementBadges } from "@/components/achievement-badges";
+import { ShareSummButton } from "@/components/share-summ-button";
+import { YearlyGoals } from "@/components/yearly-goals";
 import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
@@ -262,6 +265,19 @@ export default function DashboardPage() {
             <SummMark className="h-5 w-5" />
             {tr("مساعد SUMM", "SUMM Assistant")}
           </Link>
+          <Link
+            href="/search"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
+          >
+            {tr("بحث موحّد", "Unified search")}
+          </Link>
+          <Link
+            href="/calendar"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition hover:border-violet-400 hover:bg-violet-50"
+          >
+            {tr("تقويم إغلاق الفرص", "Closing calendar")}
+          </Link>
+          <ShareSummButton />
         </nav>
       </div>
 
@@ -278,6 +294,9 @@ export default function DashboardPage() {
           </Link>
         </section>
       )}
+
+      {profile && <YearlyGoals userId={profile.id} />}
+      {profile && <AchievementBadges userId={profile.id} />}
 
       {message && (
         <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">

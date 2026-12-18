@@ -18,6 +18,8 @@ import {
   type StudyReminderPreferences,
 } from "@/lib/student-workspace";
 import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
+import { AchievementBadges } from "@/components/achievement-badges";
+import { NewsletterPreference } from "@/components/newsletter-preference";
 import {
   localEgyptianWhatsappNumber,
   normalizeEgyptianWhatsappNumber,
@@ -393,6 +395,8 @@ export default function SettingsPage() {
         </form>
       </Card>
 
+      {profile && <NewsletterPreference userId={profile.id} />}
+      {profile && <AchievementBadges userId={profile.id} />}
     </section>
   );
 }

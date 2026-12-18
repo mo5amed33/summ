@@ -14,6 +14,7 @@ import {
 } from "@/lib/site-settings";
 import { supabase } from "@/lib/supabase";
 import { SummLogo, SummPathStrip } from "@/components/summ-logo";
+import { ShareSummButton } from "@/components/share-summ-button";
 
 const socialGlyphs: Record<string, string> = {
   facebook: "f",
@@ -178,6 +179,9 @@ export function SiteFooter() {
               </p>
             )}
             <SummPathStrip className="mt-4 h-7 w-44 max-w-full" />
+            <div className="mt-4">
+              <ShareSummButton />
+            </div>
 
             {socialLinks.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2">

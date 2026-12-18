@@ -8,11 +8,14 @@
 export type NavigationItemId =
   | "dashboard"
   | "assistant"
+  | "search"
+  | "calendar"
   | "notes"
   | "deadlines"
   | "courses"
   | "ministry-apps"
   | "university-apps"
+  | "stories"
   | "settings"
   | "stage-change"
   | "admin";
@@ -60,6 +63,22 @@ export const navigationItems: readonly NavigationItem[] = [
     icon: "✦",
   },
   {
+    id: "search",
+    href: "/search",
+    labelAr: "بحث موحّد",
+    labelEn: "Unified search",
+    icon: "⌕",
+    onboardedOnly: true,
+  },
+  {
+    id: "calendar",
+    href: "/calendar",
+    labelAr: "تقويم إغلاق الفرص",
+    labelEn: "Closing calendar",
+    icon: "⊞",
+    onboardedOnly: true,
+  },
+  {
     id: "notes",
     href: "/notes",
     labelAr: "ملاحظاتي",
@@ -97,6 +116,14 @@ export const navigationItems: readonly NavigationItem[] = [
     labelEn: "Ministry apps",
     icon: "▣",
     onboardedOnly: true,
+  },
+  {
+    id: "stories",
+    href: "/stories",
+    labelAr: "قصص نجاح",
+    labelEn: "Success stories",
+    icon: "★",
+    guestVisible: true,
   },
   {
     id: "settings",

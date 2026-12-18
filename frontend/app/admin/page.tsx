@@ -8,6 +8,8 @@ import { AdminFooterEditor } from "@/components/admin-footer-editor";
 import { AdminHeaderEditor } from "@/components/admin-header-editor";
 import { AdminOpportunityForm } from "@/components/admin-opportunity-form";
 import { AdminMinistryApps } from "@/components/admin-ministry-apps";
+import { AdminNewsletterPreview } from "@/components/admin-newsletter-preview";
+import { AdminSuccessStories } from "@/components/admin-success-stories";
 import { AdminUniversityApps } from "@/components/admin-university-apps";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -393,7 +395,7 @@ export default function AdminPage() {
           <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
             أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص واكتشاف
             الفرص ومراجعتها وتطبيقات الوزارات وتطبيقات الجامعة والهيدر والفوتر
-            وطلبات تغيير المرحلة.
+            وقصص النجاح ومعاينة النشرة الأسبوعية وطلبات تغيير المرحلة.
           </p>
         </div>
       </div>
@@ -412,6 +414,8 @@ export default function AdminPage() {
           ["#university-apps-admin", "تطبيقات الجامعة"],
           ["#header-editor", "الهيدر"],
           ["#footer-editor", "الفوتر"],
+          ["#success-stories-admin", "قصص نجاح"],
+          ["#newsletter-admin", "النشرة الأسبوعية"],
           ["#stage-requests-admin", "طلبات المرحلة"],
         ].map(([href, label]) => (
           <a
@@ -665,6 +669,8 @@ export default function AdminPage() {
       <AdminUniversityApps adminId={admin.id} />
       <AdminHeaderEditor adminId={admin.id} />
       <AdminFooterEditor adminId={admin.id} />
+      <AdminSuccessStories adminId={admin.id} />
+      <AdminNewsletterPreview />
 
       <Card id="stage-requests-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold sm:text-2xl">طلبات تغيير المرحلة قيد المراجعة</h2>
