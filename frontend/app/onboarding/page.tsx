@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { SegmentPicker } from "@/components/segment-picker";
+import { useLanguage } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -68,6 +69,7 @@ function ChoiceChips({
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { tr } = useLanguage();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [segment, setSegment] = useState<Segment>(emptySegment);
   const [firstName, setFirstName] = useState("");
@@ -116,7 +118,7 @@ export default function OnboardingPage() {
         setNotificationChannel(loaded.notification_channel);
         setReminderDaysBefore(loaded.reminder_days_before);
       } catch {
-        if (active) setMessage("تعذر تحميل ملفك. حدّث الصفحة وحاول تاني.");
+        if (active) setMessage(tr("تعذر تحميل ملفك. حدّث الصفحة وحاول تاني.", "Couldn't load your profile. Refresh and try again."));
       } finally {
         if (active) setLoadingProfile(false);
       }
@@ -154,12 +156,27 @@ export default function OnboardingPage() {
     event.preventDefault();
     setMessage("");
     if (!supabase || !profile) return;
+    if (!firstName.trim() || !lastName.trim() || !city.trim()) {
+      setMessage(
+        tr(
+          "اكتب الاسم الأول واسم العائلة والمدينة أو المركز.",
+          "Enter your first name, last name, and city or district.",
+        ),
+      );
+      return;
+    }
+    // Study/university data is mandatory — never optional.
     if (!isSegmentComplete(segment) || !segment.stage) {
-      setMessage("اختار المرحلة والصف ونظام التعليم والمسار أو الكلية الأول.");
+      setMessage(
+        tr(
+          "بيانات الدراسة إلزامية: اختار المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية المناسبة لمرحلتك.",
+          "Study details are required: choose your stage, grade or year, education system or university type, and the track or faculty for your stage.",
+        ),
+      );
       return;
     }
     if (!governorate) {
-      setMessage("اختار محافظتك.");
+      setMessage(tr("اختار محافظتك.", "Choose your governorate."));
       return;
     }
     const parsedBirthYear = Number(birthYear);
@@ -169,20 +186,20 @@ export default function OnboardingPage() {
       parsedBirthYear < 1990 ||
       parsedBirthYear > currentYear
     ) {
-      setMessage("اكتب سنة ميلاد صحيحة.");
+      setMessage(tr("اكتب سنة ميلاد صحيحة.", "Enter a valid birth year."));
       return;
     }
     if (!goal) {
-      setMessage("اختار هدفك الحالي.");
+      setMessage(tr("اختار هدفك الحالي.", "Choose your current goal."));
       return;
     }
     if (interests.length === 0) {
-      setMessage("اختار اهتمامًا واحدًا على الأقل.");
+      setMessage(tr("اختار اهتمامًا واحدًا على الأقل.", "Choose at least one interest."));
       return;
     }
     const cleanWhatsapp = whatsappNumber.replace(/[\s()-]/g, "");
     if ((whatsappOptIn || notificationChannel === "whatsapp") && !/^\+?\d{10,15}$/.test(cleanWhatsapp)) {
-      setMessage("اكتب رقم واتساب صحيح بصيغة دولية، مثل +2010xxxxxxxx.");
+      setMessage(tr("اكتب رقم واتساب صحيح بصيغة دولية، مثل +2010xxxxxxxx.", "Enter a valid WhatsApp number in international format, e.g. +2010xxxxxxxx."));
       return;
     }
 
@@ -218,7 +235,7 @@ export default function OnboardingPage() {
     setSaving(false);
 
     if (error) {
-      setMessage("تعذر حفظ بياناتك. راجع الاختيارات وحاول تاني.");
+      setMessage(tr("تعذر حفظ بياناتك. راجع الاختيارات وحاول تاني.", "Couldn't save your details. Review your choices and try again."));
       return;
     }
     router.replace("/dashboard");
@@ -247,8 +264,10 @@ export default function OnboardingPage() {
         <p className="font-bold text-violet-700">إكمال الملف</p>
         <h1 className="mt-2 text-4xl font-black">خلّينا نعرف الفرص المناسبة ليك</h1>
         <p className="mt-3 leading-8 text-slate-600">
-          اختيارات المرحلة والصف ونظام التعليم والمسار هتتقفل بعد الحفظ، وتغييرها بعد كده
-          بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.
+          {tr(
+            "بيانات الدراسة أو الجامعة إلزامية ومش اختيارية: المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية. هتتقفل بعد الحفظ، وتغييرها بعد كده بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.",
+            "Study or university details are required, not optional: stage, grade or year, education system or university type, and track or faculty. They lock after saving; changing them later needs a reviewed stage-change request. Interests can be changed anytime.",
+          )}
         </p>
         <div className="mt-6 h-3 overflow-hidden rounded-full bg-slate-100" aria-label={`اكتمل ${progress}%`}>
           <div className="h-full bg-violet-700 transition-all" style={{ width: `${progress}%` }} />
@@ -270,7 +289,7 @@ export default function OnboardingPage() {
           <h2 className="mt-10 text-2xl font-black">بياناتك الأساسية</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="block font-bold">
-              الاسم الأول
+              الاسم الأول <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={firstName}
@@ -280,7 +299,7 @@ export default function OnboardingPage() {
               />
             </label>
             <label className="block font-bold">
-              اسم العائلة
+              اسم العائلة <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={lastName}
@@ -290,7 +309,7 @@ export default function OnboardingPage() {
               />
             </label>
             <label className="block font-bold">
-              المدينة أو المركز
+              المدينة أو المركز <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={city}
@@ -300,7 +319,7 @@ export default function OnboardingPage() {
               />
             </label>
             <label className="block font-bold">
-              سنة الميلاد
+              سنة الميلاد <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 type="number"

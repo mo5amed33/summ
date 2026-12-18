@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AssistantFab } from "@/components/assistant-fab";
 import { AuthNav } from "@/components/auth-nav";
 import { LanguageProvider } from "@/lib/i18n";
 import { SiteFooter } from "@/components/site-footer";
@@ -71,6 +72,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
         <SiteFooter />
+        <AssistantFab />
         </LanguageProvider>
       </body>
     </html>

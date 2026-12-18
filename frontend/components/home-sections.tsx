@@ -7,7 +7,7 @@ import { useLanguage } from "@/lib/i18n";
 /**
  * Presentational homepage sections. Everything here is generic interface
  * copy: no invented opportunities, stories, or numbers. Real data lives in
- * app/page.tsx (stats + closing-soon list) and is fetched from Supabase.
+ * app/page.tsx (real stats) and is fetched from Supabase.
  */
 
 function SectionHeading({
@@ -92,70 +92,6 @@ const icons = {
     </Icon>
   ),
 };
-
-/** Generic, clearly-labelled interface preview cards for the hero. */
-export function HeroPreviewCards() {
-  const { tr } = useLanguage();
-  const cards = [
-    {
-      icon: icons.spark,
-      title: tr("فرصة مناسبة لبياناتك", "An opportunity that fits you"),
-      text: tr(
-        "مصدر واضح وموعد نهائي معروف",
-        "Clear source, known deadline",
-      ),
-    },
-    {
-      icon: icons.clock,
-      title: tr("موعد قرب يقفل", "A deadline is coming up"),
-      text: tr("شوف فاضل قد إيه بالضبط", "See exactly how long is left"),
-    },
-    {
-      icon: icons.book,
-      title: tr("كورساتي ومهامها", "My courses and tasks"),
-      text: tr("كل مهمة مربوطة بموعدها", "Every task tied to its date"),
-    },
-    {
-      icon: icons.landmark,
-      title: tr("تطبيق وزاري رسمي", "An official ministry app"),
-      text: tr("رابط وخطوات تسجيل واضحة", "Link and clear signup steps"),
-    },
-  ];
-
-  return (
-    <div>
-      <p className="mb-2.5 text-[13px] font-bold text-slate-600">
-        {tr(
-          "معاينة للواجهة — أمثلة عامة، مش بيانات حقيقية",
-          "Interface preview — generic examples, not real data",
-        )}
-      </p>
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-        {cards.map((card, index) => (
-          <div
-            key={card.title}
-            className="summ-float-soft min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-3.5"
-            style={{ animationDelay: `${index * 650}ms` }}
-          >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-violet-700">
-              {card.icon}
-            </span>
-            <p className="mt-2 break-words text-[14px] font-extrabold leading-5">
-              {card.title}
-            </p>
-            <p className="mt-0.5 break-words text-[13px] leading-5 text-slate-600">
-              {card.text}
-            </p>
-            <div aria-hidden="true" className="mt-2.5 space-y-1.5">
-              <div className="h-1.5 w-4/5 rounded-full bg-slate-200" />
-              <div className="h-1.5 w-3/5 rounded-full bg-slate-200" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function HowItWorks() {
   const { tr } = useLanguage();
@@ -483,48 +419,33 @@ export function FinalCta({ signedIn }: { signedIn: boolean }) {
           )}
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-[15px] leading-7 text-slate-600">
-          {signedIn
-            ? tr(
-                "شوف الفرص المطابقة لبياناتك دلوقتي، أو اسأل مساعد SUMM عن اللي قرب يقفل.",
-                "Check the opportunities matching your profile now, or ask SUMM Assistant what is closing soon.",
-              )
-            : tr(
-                "اعمل حسابك مجانًا وكمّل بياناتك مرة واحدة، وسيب الباقي على SUMM.",
-                "Create your free account, complete your profile once, and leave the rest to SUMM.",
-              )}
+          {tr(
+            "اعمل حسابك مجانًا وكمّل بياناتك مرة واحدة، وسيب الباقي على SUMM.",
+            "Create your free account, complete your profile once, and leave the rest to SUMM.",
+          )}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+          <Link
+            href="/signup"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+          >
+            {tr("سجّل الآن", "Register now")}
+          </Link>
           {signedIn ? (
-            <>
-              <Link
-                href="/dashboard"
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-              >
-                {tr("شوف فرصي", "See my opportunities")}
-              </Link>
-              <Link
-                href="/assistant"
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-              >
-                <span aria-hidden="true">◎ </span>
-                {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
-              </Link>
-            </>
+            <Link
+              href="/assistant"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+            >
+              <span aria-hidden="true">◎ </span>
+              {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
+            </Link>
           ) : (
-            <>
-              <Link
-                href="/signup"
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-              >
-                {tr("ابدأ دلوقتي مجانًا", "Start now for free")}
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-              >
-                {tr("عندي حساب", "I have an account")}
-              </Link>
-            </>
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+            >
+              {tr("عندي حساب", "I have an account")}
+            </Link>
           )}
         </div>
       </div>

@@ -23,8 +23,14 @@ function ChoiceCards({
   onChange: (value: string) => void;
 }) {
   return (
-    <fieldset className="mt-8">
-      <legend className="text-xl font-black">{title}</legend>
+    <fieldset className="mt-8" aria-required="true">
+      <legend className="text-xl font-black">
+        {title}{" "}
+        <span aria-hidden="true" className="text-violet-700">
+          *
+        </span>
+        <span className="sr-only">(إلزامي / required)</span>
+      </legend>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {options.map((option) => {
           const selected = option.value === value;

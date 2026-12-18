@@ -6,10 +6,10 @@ import {
   AssistantExample,
   Faq,
   FinalCta,
-  HeroPreviewCards,
   HowItWorks,
   PlatformSections,
 } from "@/components/home-sections";
+import { HeroVideo } from "@/components/hero-video";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { fetchProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -24,34 +24,19 @@ import { supabase } from "@/lib/supabase";
  *   who has not completed onboarding) may legitimately see a count of 0
  *   even when published rows exist. In that case we show "—" instead of a
  *   misleading 0; only a complete profile gets a true 0.
- * - For a complete profile, opportunity counts and the closing-soon list
- *   are additionally filtered to the student's exact segment (same rules
- *   as /dashboard), so an admin previewing as a student never sees other
- *   segments' opportunities on the homepage either.
- * - Guests never see the closing-soon list at all — only a signup invite —
- *   so no segment content can leak.
+ * - For a complete profile, opportunity counts are additionally filtered
+ *   to the student's exact segment (same rules as /dashboard), so an admin
+ *   previewing as a student never sees other segments' counts either.
+ * - Closing-soon opportunities live only in /dashboard (فرصي), never on
+ *   the homepage.
  */
 
 type AuthState = "loading" | "guest" | "incomplete" | "member" | "error";
 
 type Stats = {
   published: number | null;
-  closingSoon: number | null;
   ministryApps: number | null;
 };
-
-type ClosingOpportunity = {
-  id: string;
-  title: string;
-  provider: string;
-  deadline: string;
-  application_url: string;
-  verified: boolean;
-  education_systems: string[];
-  tracks: string[];
-};
-
-const CLOSING_WINDOW_DAYS = 14;
 
 function dateOnly(offsetDays: number) {
   const date = new Date();
@@ -61,18 +46,10 @@ function dateOnly(offsetDays: number) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function daysUntil(deadline: string) {
-  const today = new Date(`${dateOnly(0)}T00:00:00`).getTime();
-  const target = new Date(`${deadline}T00:00:00`).getTime();
-  return Math.round((target - today) / 86_400_000);
-}
-
 export default function HomePage() {
   const { locale, tr } = useLanguage();
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [stats, setStats] = useState<Stats | null>(null);
-  const [closing, setClosing] = useState<ClosingOpportunity[]>([]);
-  const [closingError, setClosingError] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +58,7 @@ export default function HomePage() {
       if (!supabase) {
         if (active) {
           setAuthState("guest");
-          setStats({ published: null, closingSoon: null, ministryApps: null });
+          setStats({ published: null, ministryApps: null });
         }
         return;
       }
@@ -139,14 +116,8 @@ export default function HomePage() {
         }
       }
 
-      const [published, closingSoon, ministryApps] = await Promise.all([
+      const [published, ministryApps] = await Promise.all([
         countOf(segmentFilter(baseCount())),
-        countOf(
-          segmentFilter(baseCount()).lte(
-            "deadline",
-            dateOnly(CLOSING_WINDOW_DAYS),
-          ),
-        ),
         // ministry_apps may not exist yet (pending SQL) or be hidden by
         // RLS for guests; either way countOf yields null / 0 and the UI
         // shows "—" rather than inventing a number.
@@ -158,46 +129,8 @@ export default function HomePage() {
         ),
       ]);
       if (!active) return;
-      setStats({ published, closingSoon, ministryApps });
+      setStats({ published, ministryApps });
 
-      if (!complete) return;
-      try {
-        let query = supabase
-          .from("opportunities")
-          .select(
-            "id,title,provider,deadline,application_url,verified,education_systems,tracks",
-          )
-          .eq("status", "published")
-          .eq("stage", complete.stage as string)
-          .contains("grades", [complete.grade as string])
-          .gte("deadline", today)
-          .or(
-            `education_systems.eq.{},education_systems.cs.{${complete.education_system}}`,
-          );
-        query = complete.track
-          ? query.or(`tracks.eq.{},tracks.cs.{${complete.track}}`)
-          : query.eq("tracks", "{}");
-
-        const { data, error } = await query.order("deadline", {
-          ascending: true,
-        });
-        if (error) throw error;
-        // Defense in depth (same as /dashboard): re-check the exact
-        // segment client-side before rendering anything.
-        const exact = ((data ?? []) as ClosingOpportunity[]).filter(
-          (opportunity) =>
-            (opportunity.education_systems.length === 0 ||
-              opportunity.education_systems.includes(
-                complete.education_system as string,
-              )) &&
-            (opportunity.tracks.length === 0 ||
-              (complete.track !== null &&
-                opportunity.tracks.includes(complete.track))),
-        );
-        if (active) setClosing(exact.slice(0, 3));
-      } catch {
-        if (active) setClosingError(true);
-      }
     }
 
     load();
@@ -223,13 +156,6 @@ export default function HomePage() {
       label: tr(
         "فرصة منشورة ولسه مفتوحة ظاهرة ليك",
         "Published, still-open opportunities visible to you",
-      ),
-    },
-    {
-      value: statValue(stats?.closingSoon),
-      label: tr(
-        `منها تقفل خلال ${CLOSING_WINDOW_DAYS} يوم`,
-        `Of those, closing within ${CLOSING_WINDOW_DAYS} days`,
       ),
     },
     {
@@ -296,38 +222,19 @@ export default function HomePage() {
               )}
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5">
-              {signedIn ? (
-                <>
-                  <Link
-                    href="/dashboard"
-                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-                  >
-                    {tr("شوف فرصي", "See my opportunities")}
-                  </Link>
-                  <Link
-                    href="/assistant"
-                    className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-                  >
-                    <span aria-hidden="true">◎ </span>
-                    {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/signup"
-                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-                  >
-                    {tr("ابدأ دلوقتي مجانًا", "Start now for free")}
-                  </Link>
-                  <Link
-                    href="/dashboard"
-                    className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-                  >
-                    {tr("شوف فرصي", "See my opportunities")}
-                  </Link>
-                </>
-              )}
+              <Link
+                href="/signup"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+              >
+                {tr("سجّل الآن", "Register now")}
+              </Link>
+              <Link
+                href="/assistant"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
+              >
+                <span aria-hidden="true">◎ </span>
+                {tr("اسأل مساعد SUMM", "Ask SUMM Assistant")}
+              </Link>
             </div>
             <ul className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] font-bold text-slate-600">
               {[
@@ -354,13 +261,13 @@ export default function HomePage() {
             </ul>
           </div>
 
-          <HeroPreviewCards />
+          <HeroVideo />
         </div>
       </section>
 
       {/* Real stats only */}
       <section aria-label={tr("أرقام حقيقية من المنصة", "Real numbers from the platform")}>
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           {statItems.map((item) => (
             <div
               key={item.label}
@@ -386,176 +293,6 @@ export default function HomePage() {
       <HowItWorks />
       <AssistantExample />
       <PlatformSections />
-
-      {/* Closing soon: members only, guests get a signup invite */}
-      <section aria-labelledby="home-closing-title">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="max-w-2xl">
-            <h2
-              id="home-closing-title"
-              className="text-xl font-extrabold leading-7 sm:text-2xl sm:leading-8"
-            >
-              {tr("فرص قربت تقفل", "Opportunities closing soon")}
-            </h2>
-            <p className="mt-1.5 text-[15px] leading-6 text-slate-600">
-              {tr(
-                "أقرب الفرص المنشورة المطابقة لبياناتك، مرتبة حسب الموعد النهائي.",
-                "The nearest published opportunities matching your profile, ordered by deadline.",
-              )}
-            </p>
-          </div>
-          {authState === "member" ? (
-            <Link
-              href="/dashboard"
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-5 py-2 font-bold text-violet-700"
-            >
-              {tr("كل فرصي", "All my opportunities")}
-            </Link>
-          ) : null}
-        </div>
-
-        <div className="mt-4">
-          {authState === "loading" ? (
-            <div
-              className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
-              aria-busy="true"
-            >
-              <p className="text-[15px] font-bold text-slate-600">
-                {tr("جاري التحقق من حسابك...", "Checking your account...")}
-              </p>
-              <div aria-hidden="true" className="mt-3 space-y-2">
-                <div className="h-2.5 w-2/3 rounded-full bg-slate-200" />
-                <div className="h-2.5 w-1/2 rounded-full bg-slate-200" />
-              </div>
-            </div>
-          ) : authState === "guest" ? (
-            <div className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <h3 className="text-[16px] font-extrabold leading-6">
-                {tr(
-                  "سجّل دخولك عشان تشوف فرصك القريبة",
-                  "Log in to see your closing-soon opportunities",
-                )}
-              </h3>
-              <p className="mt-1.5 max-w-2xl text-[14.5px] leading-7 text-slate-600">
-                {tr(
-                  "الفرص بتظهر بعد إكمال بياناتك بس، عشان كل طالب يشوف اللي يناسب مرحلته وصفه ونظام تعليمه — ومفيش حاجة من مساحة حد تاني تظهر لغيره.",
-                  "Opportunities appear only after you complete your profile, so every student sees what fits their own stage, grade, and system — nothing from anyone else's space.",
-                )}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                <Link
-                  href="/signup"
-                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-                >
-                  {tr("ابدأ دلوقتي مجانًا", "Start now for free")}
-                </Link>
-                <Link
-                  href="/login"
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-                >
-                  {tr("تسجيل الدخول", "Log in")}
-                </Link>
-              </div>
-            </div>
-          ) : authState === "incomplete" ? (
-            <div className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <h3 className="text-[16px] font-extrabold leading-6">
-                {tr("كمّل بياناتك الأول", "Complete your profile first")}
-              </h3>
-              <p className="mt-1.5 max-w-2xl text-[14.5px] leading-7 text-slate-600">
-                {tr(
-                  "لسه بياناتك مش كاملة، فمش هنعرض فرص لحد ما نعرف مرحلتك وصفك ونظام تعليمك بالضبط.",
-                  "Your profile isn't complete yet, so we won't show opportunities until we know your exact stage, grade, and system.",
-                )}
-              </p>
-              <Link
-                href="/onboarding"
-                className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-              >
-                {tr("إكمال البيانات", "Complete my profile")}
-              </Link>
-            </div>
-          ) : authState === "error" || closingError ? (
-            <div className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <p className="text-[15px] leading-7 text-slate-600">
-                {tr(
-                  "تعذر تحميل فرصك القريبة دلوقتي. جرّب تحديث الصفحة، أو افتح فرصي مباشرة.",
-                  "Couldn't load your closing-soon opportunities right now. Refresh the page, or open your opportunities directly.",
-                )}
-              </p>
-              <Link
-                href="/dashboard"
-                className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-6 py-2.5 font-bold text-violet-700"
-              >
-                {tr("شوف فرصي", "See my opportunities")}
-              </Link>
-            </div>
-          ) : closing.length === 0 ? (
-            <div className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <h3 className="text-[16px] font-extrabold leading-6">
-                {tr("مفيش فرص مطابقة دلوقتي", "No matching opportunities right now")}
-              </h3>
-              <p className="mt-1.5 max-w-2xl text-[14.5px] leading-7 text-slate-600">
-                {tr(
-                  "لسه مفيش فرص منشورة ولسه مفتوحة مطابقة لبياناتك بالضبط. أول ما تتنشر فرصة تناسبك هتظهر هنا وفي فرصي.",
-                  "There are no published, still-open opportunities matching your exact profile yet. As soon as one is published, it will appear here and in your opportunities.",
-                )}
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-3">
-              {closing.map((opportunity) => {
-                const days = daysUntil(opportunity.deadline);
-                return (
-                  <article
-                    key={opportunity.id}
-                    className="flex min-w-0 flex-col rounded-[20px] border border-slate-200 bg-white p-4 shadow-sm"
-                  >
-                    <p className="break-words text-[13px] font-extrabold text-violet-700">
-                      {opportunity.provider}
-                    </p>
-                    <h3 className="mt-1 break-words text-[16px] font-extrabold leading-6">
-                      {opportunity.title}
-                    </h3>
-                    <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                      {tr("الموعد النهائي:", "Deadline:")}{" "}
-                      {new Intl.DateTimeFormat(locale, {
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      }).format(new Date(`${opportunity.deadline}T00:00:00`))}
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[12.5px] font-extrabold text-violet-700">
-                        {days <= 0
-                          ? tr("بيقفل النهارده", "Closes today")
-                          : days === 1
-                            ? tr("فاضل يوم واحد", "1 day left")
-                            : tr(`فاضل ${days} يوم`, `${days} days left`)}
-                      </span>
-                      {opportunity.verified ? (
-                        <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[12.5px] font-bold text-slate-600">
-                          {tr("مصدر موثّق", "Verified source")}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-4 md:mt-auto md:pt-4">
-                      <a
-                        href={opportunity.application_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white"
-                      >
-                        {tr("رابط التقديم", "Apply now")}
-                      </a>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
 
       <Faq />
       <FinalCta signedIn={signedIn} />

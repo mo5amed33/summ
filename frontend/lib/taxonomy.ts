@@ -205,12 +205,20 @@ export function trackRequired(stage: Stage | "") {
 }
 
 export function isSegmentComplete(segment: Segment) {
-  return Boolean(
-    segment.stage &&
-      segment.grade &&
-      segment.educationSystem &&
-      (!trackRequired(segment.stage) || segment.track),
+  if (!segment.stage || !segment.grade || !segment.educationSystem) {
+    return false;
+  }
+  // Study/university data is mandatory and must be a real option for the
+  // chosen stage — a stale or hand-edited value never counts as complete.
+  const gradeValid = gradeOptions[segment.stage].some(
+    (option) => option.value === segment.grade,
   );
+  const systemValid = educationSystemOptions[segment.stage].some(
+    (option) => option.value === segment.educationSystem,
+  );
+  if (!gradeValid || !systemValid) return false;
+  if (!trackRequired(segment.stage)) return segment.track === "";
+  return trackOptions(segment).some((option) => option.value === segment.track);
 }
 
 export const interestOptions: Option[] = [

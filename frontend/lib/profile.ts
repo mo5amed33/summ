@@ -1,6 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import type { Segment, Stage } from "@/lib/taxonomy";
+import { isSegmentComplete, type Segment, type Stage } from "@/lib/taxonomy";
 
 export type Profile = {
   id: string;
@@ -87,7 +87,15 @@ export async function ensureProfile(user: User): Promise<Profile> {
 }
 
 export function destinationForProfile(profile: Profile | null) {
-  if (!profile || !profile.onboarding_completed) return "/onboarding";
+  // Mandatory study/university data: onboarding_completed alone is not
+  // enough — the exact segment must be present and valid.
+  if (
+    !profile ||
+    !profile.onboarding_completed ||
+    !isSegmentComplete(profileSegment(profile))
+  ) {
+    return "/onboarding";
+  }
   return "/dashboard";
 }
 
