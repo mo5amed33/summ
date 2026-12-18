@@ -17,6 +17,7 @@ import {
 } from "@/lib/student-workspace";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
+import { PersonalDetails } from "@/components/personal-details";
 import { AchievementBadges } from "@/components/achievement-badges";
 import { NewsletterPreference } from "@/components/newsletter-preference";
 import {
@@ -216,7 +217,10 @@ export default function SettingsPage() {
       <MessageBanner message={message} tone={messageTone} />
 
       <CollapsibleSection title={tr("البيانات الأكاديمية والشخصية", "Academic and personal details")}>
-        <ProfileSegmentSummary profile={profile} compact />
+        <div className="grid min-w-0 gap-3">
+          <ProfileSegmentSummary profile={profile} compact />
+          {profile && <PersonalDetails profile={profile} onSaved={setProfile} />}
+        </div>
       </CollapsibleSection>
 
       <CollapsibleSection id="reminders" title={tr("التذكيرات", "Reminders")} open={remindersOpen} onOpenChange={setRemindersOpen}>
@@ -259,10 +263,10 @@ export default function SettingsPage() {
           )}
 
           {form.extra_channel === "whatsapp" && (<>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
+          <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] font-bold leading-5">
             <input
               type="checkbox"
-              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-violet-700"
               checked={form.whatsapp_enabled}
               onChange={(event) =>
                 setForm({
@@ -274,10 +278,10 @@ export default function SettingsPage() {
             />
             تفعيل تذكيرات WhatsApp للمهام والديدلاين
           </label>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
+          <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] font-bold leading-5">
             <input
               type="checkbox"
-              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-violet-700"
               checked={form.whatsapp_opt_in}
               disabled={form.extra_channel !== "whatsapp"}
               onChange={(event) => setForm({ ...form, whatsapp_opt_in: event.target.checked })}
@@ -357,10 +361,10 @@ export default function SettingsPage() {
             ]}
           />
 
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold leading-6">
+          <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] font-bold leading-5">
             <input
               type="checkbox"
-              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-violet-700"
               checked={form.daily_digest_enabled}
               onChange={(event) => setForm({ ...form, daily_digest_enabled: event.target.checked })}
             />

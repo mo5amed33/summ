@@ -24,6 +24,7 @@ class Repository(Protocol):
     def profile_for(self, user_id: str, email: str | None = None) -> Profile: ...
     def update_profile(self, profile: Profile, changes: dict[str, Any]) -> Profile: ...
     def visible_opportunities(self, profile: Profile) -> list[Opportunity]: ...
+    def user_courses(self, profile: Profile) -> list[dict[str, Any]]: ...
     def can_create_opportunity(self, profile: Profile) -> bool: ...
     def create_opportunity(self, item: Opportunity) -> Opportunity: ...
     def has_pending_stage_change(self, user_id: str) -> bool: ...
@@ -157,6 +158,7 @@ class InMemoryRepository:
                 application_url="https://example.test/apply", source_url="https://example.test/source",
             ),
         }
+        self.courses: dict[str, list[dict[str, Any]]] = {}
         self.conversations: dict[str, dict[str, Any]] = {}
         self.messages: list[dict[str, Any]] = []
         self.saved: set[tuple[str, str]] = set()
@@ -199,6 +201,9 @@ class InMemoryRepository:
             [item for item in self.opportunities.values() if opportunity_matches_student(item, profile)],
             key=lambda item: item.deadline,
         )
+
+    def user_courses(self, profile: Profile) -> list[dict[str, Any]]:
+        return list(self.courses.get(profile.id, []))
 
     def can_create_opportunity(self, profile: Profile) -> bool:
         return profile.role == Role.admin or (profile.role == Role.provider and bool(profile.organization_id))
@@ -457,6 +462,18 @@ class SupabaseRepository:
         if profile.role in {Role.student, Role.admin}:
             items = [item for item in items if opportunity_matches_student(item, profile)]
         return sorted(items, key=lambda item: item.deadline)
+
+    def user_courses(self, profile: Profile) -> list[dict[str, Any]]:
+        # Service key bypasses RLS: ownership filter is explicit here.
+        return self._rows(self._request(
+            "GET", "courses",
+            params={
+                "select": "title,provider,status,starts_on,ends_on,course_url",
+                "user_id": f"eq.{profile.id}",
+                "order": "updated_at.desc",
+                "limit": "20",
+            },
+        ))
 
     def can_create_opportunity(self, profile: Profile) -> bool:
         if profile.role == Role.admin:

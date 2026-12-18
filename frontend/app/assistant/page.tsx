@@ -18,7 +18,31 @@ import { SummMark } from "@/components/summ-logo";
  * - If the status check itself fails we claim nothing either way.
  */
 type AiState = "unknown" | "on" | "off";
-type AnswerKind = "ai" | "fallback" | "notice" | null;
+type AnswerKind = "ai" | "fallback" | "notice" | "knowledge" | null;
+
+/** Render answer text cleanly: **bold** and plain URLs become real
+ *  elements; everything else stays text (no raw HTML injection). */
+function renderRichText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|https?:\/\/[^\s]+)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if (/^https?:\/\//.test(part)) {
+      const href = part.replace(/[).،؛]+$/, "");
+      const trailing = part.slice(href.length);
+      return (
+        <span key={index}>
+          <a href={href} target="_blank" rel="noreferrer" dir="ltr" className="break-all font-bold text-violet-700 underline underline-offset-2">
+            {href}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return <span key={index}>{part}</span>;
+  });
+}
 
 export default function AssistantPage() {
   const { language, tr } = useLanguage();
@@ -85,9 +109,10 @@ export default function AssistantPage() {
     }
   }
 
-  async function ask() {
-    const question = message.trim();
+  async function ask(override?: string) {
+    const question = (override ?? message).trim();
     if (!question || loading) return;
+    setMessage("");
     setLoading(true);
     setAnswer("");
     setAnswerKind(null);
@@ -135,6 +160,9 @@ export default function AssistantPage() {
       } else if (data.provider === "gemini" && !data.fallback_used) {
         setAiState("on");
         setAnswerKind("ai");
+        setAnswer(data.answer ?? tr("تعذر الحصول على رد.", "Could not get a reply."));
+      } else if (data.provider === "summ-knowledge") {
+        setAnswerKind("knowledge");
         setAnswer(data.answer ?? tr("تعذر الحصول على رد.", "Could not get a reply."));
       } else {
         // Deterministic fallback (Gemini missing or unavailable): show the
@@ -191,6 +219,12 @@ export default function AssistantPage() {
           className="min-h-24 w-full rounded-2xl border border-slate-300 p-3.5 text-base leading-6 outline-none focus:border-violet-600 focus:ring-4 focus:ring-violet-100"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void ask();
+            }
+          }}
           placeholder={tr("اكتب سؤالك هنا… مثال: إيه الفرص المناسبة ليا؟", "Write your question here… e.g. What opportunities are right for me?")}
         />
         <div className="mt-2.5 flex flex-wrap gap-2">
@@ -198,7 +232,7 @@ export default function AssistantPage() {
             <button
               key={suggestion}
               type="button"
-              onClick={() => setMessage(suggestion)}
+              onClick={() => void ask(suggestion)}
               className="inline-flex min-h-10 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
             >
               {suggestion}
@@ -207,7 +241,7 @@ export default function AssistantPage() {
         </div>
         <Button
           className="mt-4"
-          onClick={ask}
+          onClick={() => void ask()}
           disabled={loading || !message.trim()}
           aria-describedby={!message.trim() ? "assistant-send-hint" : undefined}
         >
@@ -223,7 +257,17 @@ export default function AssistantPage() {
             )}
           </p>
         )}
-        {answer && (
+        {loading && (
+          <div aria-live="polite" className="mt-4 flex items-center gap-2 rounded-2xl bg-violet-50 p-4 text-[15px] font-bold text-slate-600">
+            <span className="flex gap-1" aria-hidden="true">
+              <span className="h-2 w-2 animate-bounce rounded-full bg-violet-500 [animation-delay:0ms]" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-violet-500 [animation-delay:150ms]" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-violet-500 [animation-delay:300ms]" />
+            </span>
+            {tr("مساعد SUMM بيكتب الرد…", "SUMM Assistant is typing…")}
+          </div>
+        )}
+        {answer && !loading && (
           <div aria-live="polite" className="mt-4 rounded-2xl bg-violet-50 p-4">
             {answerKind === "fallback" && (
               <p className="mb-1.5 inline-flex rounded-full bg-amber-100 px-3 py-1 text-[13px] font-extrabold text-amber-900">
@@ -242,12 +286,17 @@ export default function AssistantPage() {
                 </code>
               </p>
             )}
+            {answerKind === "knowledge" && (
+              <p className="mb-1.5 inline-flex rounded-full bg-teal-100 px-3 py-1 text-[13px] font-extrabold text-teal-900">
+                {tr("رد من بيانات SUMM وبياناتك", "Reply from SUMM and your data")}
+              </p>
+            )}
             {answerKind === "ai" && (
               <p className="mb-1.5 inline-flex rounded-full bg-violet-100 px-3 py-1 text-[13px] font-extrabold text-violet-900">
                 {tr("رد ذكي مبني على فرصك الظاهرة", "AI reply based on your visible opportunities")}
               </p>
             )}
-            <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{answer}</p>
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{renderRichText(answer)}</p>
           </div>
         )}
       </Card>

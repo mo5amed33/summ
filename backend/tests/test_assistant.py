@@ -1,0 +1,83 @@
+from datetime import date, timedelta
+
+from app.domain.models import Opportunity, Profile, Stage
+from app.services.assistant import clean_answer, deterministic_intent_answer
+
+TODAY = date(2026, 12, 18)
+
+
+def profile() -> Profile:
+    return Profile(
+        id="u1", stage=Stage.university, grade="year_1",
+        education_system="national", track="engineering",
+        interests=["programming"], onboarding_completed=True,
+    )
+
+
+def opp(id_: str, title: str, days: int, stage: Stage = Stage.university,
+        grade: str = "year_1") -> Opportunity:
+    return Opportunity(
+        id=id_, title=title, provider="جهة رسمية", description="وصف",
+        category="training", stage=stage, grades=[grade],
+        deadline=TODAY + timedelta(days=days),
+        application_url=f"https://example.test/{id_}",
+        source_url=f"https://example.test/src-{id_}",
+    )
+
+
+def ask(message: str, visible=None, courses=None):
+    return deterministic_intent_answer(
+        profile=profile(), visible=visible or [], message=message,
+        courses=courses, today=TODAY,
+    )
+
+
+def test_what_is_summ_identity():
+    result = ask("عرفني على التطبيق")
+    assert "أنا مساعد SUMM" in result["answer"]
+    assert "بوصلة" not in result["answer"]
+
+
+def test_closing_soon_sorted_within_14_days_only_visible():
+    visible = [
+        opp("far", "فرصة بعيدة", 40),
+        opp("soon2", "فرصة بعد عشرة", 10),
+        opp("soon1", "فرصة بعد يومين", 2),
+        opp("hidden", "فرصة ثانوي مخفية", 1, Stage.secondary, "grade_1"),
+    ]
+    result = ask("إيه الفرص اللي قربت تقفل؟", visible)
+    answer = result["answer"]
+    assert answer.index("فرصة بعد يومين") < answer.index("فرصة بعد عشرة")
+    assert "فرصة بعيدة" not in answer
+    assert "مخفية" not in answer
+    assert "فاضل 2 يوم" in answer
+    assert [i.id for i in result["referenced"]] == ["soon1", "soon2"]
+
+
+def test_closing_soon_none_states_nearest():
+    result = ask("إيه اللي هيقفل قريب؟", [opp("far", "فرصة بعيدة", 40)])
+    assert "مفيش فرصة ظاهرة لك هتقفل خلال 14 يوم" in result["answer"]
+    assert "فاضل 40 يوم" in result["answer"]
+
+
+def test_other_stage_mismatch_explained_not_leaked():
+    result = ask("إيه فرص الثانوي؟", [opp("h", "سرية", 3, Stage.secondary, "grade_1")])
+    assert "مرحلة الجامعة" in result["answer"]
+    assert "سرية" not in result["answer"]
+
+
+def test_save_reminder_interests_honest():
+    assert "لسه مش متاح" in ask("إزاي احفظ فرصة؟")["answer"]
+    assert "التذكيرات" in ask("إزاي أعمل تذكير؟")["answer"]
+    assert "programming" in ask("إيه اهتماماتي؟")["answer"]
+
+
+def test_courses_from_user_data():
+    result = ask("إيه كورساتي؟", courses=[{"title": "Python", "provider": "IBM", "status": "active"}])
+    assert "Python" in result["answer"] and "IBM" in result["answer"]
+    assert "معندكش كورسات" in ask("كورساتي", courses=[])["answer"]
+
+
+def test_open_question_goes_to_model_and_clean_answer():
+    assert ask("رشحلي خطة مذاكرة") is None
+    assert clean_answer("**أهلا**\n# عنوان\nأنا بوصلة") == "أهلا\nعنوان\nأنا مساعد SUMM"

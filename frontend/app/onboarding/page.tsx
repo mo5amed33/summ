@@ -83,6 +83,7 @@ export default function OnboardingPage() {
   const [lastName, setLastName] = useState("");
   const [governorate, setGovernorate] = useState("");
   const [city, setCity] = useState("");
+  const [institution, setInstitution] = useState("");
   const [birthYear, setBirthYear] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
@@ -118,6 +119,7 @@ export default function OnboardingPage() {
         setLastName(loaded.last_name);
         setGovernorate(loaded.governorate ?? "");
         setCity(loaded.city ?? "");
+        setInstitution(loaded.institution_name ?? "");
         setBirthYear(loaded.birth_year ? String(loaded.birth_year) : "");
         setGoals(parseProfileGoals(loaded.goal));
         setInterests(loaded.interests ?? []);
@@ -147,12 +149,13 @@ export default function OnboardingPage() {
       isSegmentComplete(segment),
       Boolean(firstName.trim() && lastName.trim()),
       Boolean(governorate && city.trim()),
+      institution.trim().length >= 3,
       Boolean(birthYear),
       goals.length > 0,
       interests.length > 0,
     ];
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  }, [birthYear, city, firstName, goals.length, governorate, interests.length, lastName, segment]);
+  }, [birthYear, city, firstName, goals.length, governorate, institution, interests.length, lastName, segment]);
 
   function toggleGoal(value: string) {
     setGoals((current) =>
@@ -195,6 +198,13 @@ export default function OnboardingPage() {
       );
       return;
     }
+    if (institution.trim().length < 3) {
+      setMessage(tr(
+        segment.stage === "university" ? "اسم الجامعة إلزامي، اكتبه كامل." : "اسم المدرسة إلزامي، اكتبه كامل.",
+        segment.stage === "university" ? "University name is required." : "School name is required.",
+      ));
+      return;
+    }
     if (!governorate) {
       setMessage(tr("اختار محافظتك.", "Choose your governorate."));
       return;
@@ -229,10 +239,7 @@ export default function OnboardingPage() {
     }
 
     setSaving(true);
-    const { error } = await supabase
-      .from("profiles")
-      .upsert(
-        {
+    const payload = {
           id: profile.id,
           email: profile.email,
           first_name: firstName.trim(),
@@ -252,11 +259,21 @@ export default function OnboardingPage() {
           notification_channel: notificationChannel,
           reminder_days_before: reminderDaysBefore,
           onboarding_completed: true,
-        },
-        { onConflict: "id" },
-      )
+    };
+    let { error } = await supabase
+      .from("profiles")
+      .upsert({ ...payload, institution_name: institution.trim() }, { onConflict: "id" })
       .select("id")
       .single();
+    if (error && /institution_name/.test(error.message ?? "")) {
+      // Column arrives via SUMM-profile-personal.sql; until it runs, do
+      // not block signup — Settings prompts for the name afterwards.
+      ({ error } = await supabase
+        .from("profiles")
+        .upsert(payload, { onConflict: "id" })
+        .select("id")
+        .single());
+    }
     setSaving(false);
 
     if (error) {
@@ -278,7 +295,7 @@ export default function OnboardingPage() {
   }
 
   return (
-    <section className="mx-auto max-w-4xl py-8">
+    <section className="mx-auto max-w-4xl px-1 py-4 sm:py-8">
       <div>
         <Link href="/" className="font-bold text-violet-800">
           رجوع للرئيسية
@@ -287,7 +304,7 @@ export default function OnboardingPage() {
 
       <Card className="mt-5">
         <p className="font-bold text-violet-700">إكمال الملف</p>
-        <h1 className="mt-2 text-4xl font-black">خلّينا نعرف الفرص المناسبة ليك</h1>
+        <h1 className="mt-2 text-[26px] font-black leading-8 sm:text-4xl">خلّينا نعرف الفرص المناسبة ليك</h1>
         <p className="mt-3 leading-8 text-slate-600">
           {tr(
             "بيانات الدراسة أو الجامعة إلزامية ومش اختيارية: المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية. هتتقفل بعد الحفظ، وتغييرها بعد كده بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.",
@@ -340,6 +357,17 @@ export default function OnboardingPage() {
                 value={city}
                 onChange={(event) => setCity(event.target.value)}
                 autoComplete="address-level2"
+                required
+              />
+            </label>
+            <label className="block font-bold sm:col-span-2">
+              {segment.stage === "university" ? "اسم الجامعة" : "اسم المدرسة"} <span aria-hidden="true" className="text-violet-700">*</span>
+              <input
+                className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 p-3 text-base"
+                value={institution}
+                onChange={(event) => setInstitution(event.target.value)}
+                autoComplete="organization"
+                placeholder={segment.stage === "university" ? "مثال: جامعة المنصورة الأهلية" : "مثال: مدرسة النور الثانوية"}
                 required
               />
             </label>

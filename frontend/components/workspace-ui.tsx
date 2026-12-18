@@ -10,8 +10,8 @@ import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 
 export const inputClass =
-  "min-h-11 w-full min-w-0 rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-base leading-6 outline-none transition focus:border-violet-600 focus:ring-4 focus:ring-violet-100";
-export const labelClass = "grid min-w-0 gap-1.5 text-[15px] font-bold text-slate-800";
+  "min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base leading-6 outline-none transition focus:border-violet-600 focus:ring-4 focus:ring-violet-100";
+export const labelClass = "grid min-w-0 gap-1 text-[13px] font-extrabold text-slate-600";
 export const secondaryButtonClass =
   "inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2 text-center font-bold text-violet-800 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100";
 export const dangerButtonClass =
@@ -142,7 +142,7 @@ export function ChoiceCards<T extends string>({
 }) {
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-2 font-bold text-slate-800">{label}</legend>
+      <legend className="mb-1.5 text-[13px] font-extrabold text-slate-600">{label}</legend>
       <div className="grid grid-cols-2 gap-2 min-[430px]:grid-cols-4">
         {options.map((option) => {
           const selected = option.value === value;
@@ -152,14 +152,14 @@ export function ChoiceCards<T extends string>({
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={`min-h-11 min-w-0 rounded-full border px-3 py-2 text-[15px] font-bold leading-5 transition ${
+              className={`min-h-11 min-w-0 rounded-full border px-2.5 py-1.5 text-[13px] font-bold leading-4 transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
               }`}
             >
               <span className="block break-words">{option.label}</span>
-              {option.hint && <span className="block text-xs font-normal opacity-80">{option.hint}</span>}
+              {option.hint && <span className="block text-[11px] font-normal leading-4 opacity-80">{option.hint}</span>}
             </button>
           );
         })}

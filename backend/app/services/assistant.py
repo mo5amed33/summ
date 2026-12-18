@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from app.domain.models import Opportunity, Profile, Role
@@ -287,3 +287,172 @@ def referenced_payload(items: list[Opportunity]) -> list[dict[str, Any]]:
         }
         for item in items
     ]
+
+
+# ---------------------------------------------------------------------------
+# Deterministic intent answers.
+#
+# Factual questions (what SUMM is, what closes within 14 days, how saving /
+# reminders / interests work, the student's own courses, other-stage asks)
+# are answered from real data and fixed product knowledge BEFORE any model
+# call, so the reply can never invent an opportunity, mis-sort deadlines,
+# or claim a feature that does not exist. Everything else goes to Gemini
+# with the grounded prompt built in main.py.
+# ---------------------------------------------------------------------------
+
+SUMM_KNOWLEDGE_AR = """SUMM منصة عربية مجانية للطلاب المصريين (نشء، ثانوي، جامعة وخريجين) بتجمع منح وتدريبات ومسابقات مجانية من مصادر رسمية موثقة.
+كل طالب بيشوف بس الفرص المطابقة لمرحلته وصفه أو سنته ونظام تعليمه ومساره أو كليته بالضبط، ومفيش فرص من مراحل تانية بتظهر له.
+فيه «فرصي» للفرص المناسبة، و«مواعيدي» لمهامك ومواعيدك وتقويم إغلاق الفرص، و«كورساتي» لكورساتك وتدريباتك، و«تطبيقات هتساعدك» و«تطبيقات الوزارات»، و«مساعد SUMM» للإجابة من فرصك الظاهرة وبياناتك.
+بيانات المرحلة والصف والمسار مقفولة بعد التسجيل وتغييرها بطلب تغيير مرحلة وموافقة الإدارة، والاهتمامات تقدر تتغير.
+حفظ الفرص لسه مش متاح في الواجهة؛ البديل تضيف موعد في «مواعيدي». التذكيرات من الإعدادات قسم «التذكيرات»."""
+
+SUMM_KNOWLEDGE_EN = """SUMM is a free Arabic platform for Egyptian students (youth, secondary, university and graduates) collecting free scholarships, trainings and competitions from verified official sources.
+Each student only sees opportunities matching their exact stage, grade/year, education system and track/faculty; other stages never appear.
+Sections: My Opportunities, My Deadlines (tasks + opportunity closing calendar), My Courses, Helpful Apps, Ministry Apps, and SUMM Assistant answering from your visible opportunities and your own data.
+Stage/grade/track data is locked after signup and changes only via an admin-approved stage-change request; interests can be changed.
+Saving opportunities is not available in the UI yet; add a deadline in My Deadlines instead. Reminders live in Settings under Reminders."""
+
+_STAGE_WORDS = {
+    "youth": ("نشء", "النشء", "ابتدائي", "اعدادي", "إعدادي", "youth", "primary", "preparatory"),
+    "secondary": ("ثانوي", "الثانوي", "ثانوية", "secondary", "high school"),
+    "university": ("جامعة", "الجامعة", "جامعي", "كلية", "خريج", "خريجين", "university", "college", "graduate"),
+}
+_STAGE_LABEL_AR = {"youth": "النشء", "secondary": "الثانوي", "university": "الجامعة"}
+_STAGE_LABEL_EN = {"youth": "youth", "secondary": "secondary", "university": "university"}
+
+
+def _has(text: str, *words: str) -> bool:
+    return any(_normalize(word) in text for word in words)
+
+
+def clean_answer(text: str) -> str:
+    """Strip model markdown/old identity so the UI renders plain clean text."""
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", text or "")
+    cleaned = re.sub(r"(?m)^#{1,6}\s*", "", cleaned)
+    cleaned = cleaned.replace("Bousala", "SUMM Assistant").replace("بوصلة", "مساعد SUMM")
+    return cleaned.strip()
+
+
+def _days_left(item: Opportunity, today: date) -> int:
+    return (item.deadline - today).days
+
+
+def _closing_line(item: Opportunity, today: date, language: str) -> str:
+    days = _days_left(item, today)
+    link = item.application_url or item.source_url
+    if language == "en":
+        when = "today" if days == 0 else f"in {days} day(s)"
+        line = f"- {item.title} ({item.provider}) — deadline {item.deadline.isoformat()} ({when})"
+    else:
+        when = "النهارده" if days == 0 else f"فاضل {days} يوم"
+        line = f"- {item.title} ({item.provider}) — آخر موعد {item.deadline.isoformat()} ({when})"
+    if link:
+        line += f" — {link}"
+    return line
+
+
+def deterministic_intent_answer(
+    *,
+    profile: Profile,
+    visible: list[Opportunity],
+    message: str,
+    language: str = "ar",
+    courses: list[dict[str, Any]] | None = None,
+    today: date | None = None,
+) -> dict[str, Any] | None:
+    """Answer factual intents from real data; None means ask the model."""
+    today = today or date.today()
+    text = _normalize(message)
+    isolated = isolated_opportunities(profile, visible)
+    en = language == "en"
+
+    def result(answer: str, referenced: list[Opportunity] | None = None) -> dict[str, Any]:
+        return {"answer": answer, "referenced": referenced or [], "isolated": isolated}
+
+    # Other-stage ask: explain isolation, never quote that stage's items.
+    if profile.stage is not None and _has(text, "فرص", "منح", "تدريب", "opportunit", "scholarship", "training"):
+        for stage, words in _STAGE_WORDS.items():
+            if stage != profile.stage.value and _has(text, *words):
+                mine = _STAGE_LABEL_EN[profile.stage.value] if en else _STAGE_LABEL_AR[profile.stage.value]
+                theirs = _STAGE_LABEL_EN[stage] if en else _STAGE_LABEL_AR[stage]
+                return result(
+                    f"You are registered in the {mine} stage, so SUMM only shows you {mine} opportunities matching your exact grade/year and track. {theirs} opportunities are not shown to you. If your stage changed, submit a stage-change request for admin approval."
+                    if en else
+                    f"إنت مسجل في مرحلة {mine}، فـSUMM بيعرض لك بس فرص {mine} المطابقة لصفك أو سنتك ومسارك بالضبط، وفرص {theirs} مش بتظهر لك. لو مرحلتك اتغيرت، قدم طلب تغيير مرحلة وموافقة الإدارة."
+                )
+
+    # What is SUMM / who are you.
+    if _has(text, "عرفني على التطبيق", "ايه التطبيق", "ما هو summ", "ايه summ", "مين انت", "انت مين",
+            "what is summ", "tell me about the app", "who are you", "about summ"):
+        intro = (
+            "I am SUMM Assistant. " if en else "أنا مساعد SUMM. "
+        )
+        return result(intro + (SUMM_KNOWLEDGE_EN if en else SUMM_KNOWLEDGE_AR))
+
+    # Closing soon / deadlines: visible only, sorted, 14-day window.
+    if _has(text, "قربت تقفل", "هتقفل", "هيقفل", "يقفل", "تقفل قريب", "مواعيد الفرص", "اخر موعد", "المواعيد النهائية",
+            "closing soon", "deadline", "close soon"):
+        soon = [item for item in isolated if 0 <= _days_left(item, today) <= 14]
+        if soon:
+            head = ("Closing within 14 days, nearest first:" if en
+                    else "اللي هيقفل خلال 14 يوم، الأقرب الأول:")
+            return result("\n".join([head, *[_closing_line(i, today, language) for i in soon]]), soon)
+        if isolated:
+            nearest = isolated[0]
+            return result(
+                f"Nothing visible to you closes within the next 14 days. The nearest deadline is {nearest.title} on {nearest.deadline.isoformat()} (in {_days_left(nearest, today)} day(s))."
+                if en else
+                f"مفيش فرصة ظاهرة لك هتقفل خلال 14 يوم. أقرب موعد هو «{nearest.title}» يوم {nearest.deadline.isoformat()} (فاضل {_days_left(nearest, today)} يوم).",
+                [nearest],
+            )
+        return result(
+            "No published opportunities match your exact stage and grade right now."
+            if en else "حاليًا مفيش فرص منشورة مطابقة لمرحلتك وصفك بالضبط."
+        )
+
+    # Save / reminder / interests how-to, honest about current UI.
+    if _has(text, "احفظ", "حفظ الفرص", "save opportunit", "bookmark"):
+        return result(
+            "Saving opportunities is not available in the UI yet. For now, add the opportunity deadline in My Deadlines so you get reminded, and keep its application link there."
+            if en else
+            "حفظ الفرص لسه مش متاح في الواجهة. دلوقتي ضيف موعد الفرصة في «مواعيدي» عشان يوصلك تذكير، وحط رابط التقديم مع الموعد."
+        )
+    if _has(text, "تذكير", "فكرني", "reminder", "remind me"):
+        return result(
+            "Reminders are set in Settings under Reminders: pick email or WhatsApp and when to be reminded. Your tasks and deadlines themselves live in My Deadlines."
+            if en else
+            "التذكيرات بتتظبط من الإعدادات قسم «التذكيرات»: اختار إيميل أو واتساب وميعاد التذكير. ومهامك ومواعيدك نفسها في «مواعيدي»."
+        )
+    if _has(text, "اهتمامات", "اهتمامي", "interests"):
+        current = ", ".join(profile.interests) if profile.interests else ("not set" if en else "مش متحددة")
+        return result(
+            f"Your current interests: {current}. Interests can be changed freely and help rank what fits you; your stage, grade and track stay locked and change only via an admin-approved stage-change request."
+            if en else
+            f"اهتماماتك الحالية: {current}. الاهتمامات تقدر تتغير بحرية وبتساعد في ترتيب المناسب لك، أما المرحلة والصف والمسار فمقفولين وتغييرهم بطلب تغيير مرحلة وموافقة الإدارة."
+        )
+
+    # Student's own courses, from their data only.
+    if _has(text, "كورساتي", "كورسات", "my courses", "courses"):
+        if courses is None:
+            return result(
+                "I could not load your courses right now. Open My Courses to see them."
+                if en else "معرفتش أحمّل كورساتك دلوقتي. افتح «كورساتي» عشان تشوفها."
+            )
+        if not courses:
+            return result(
+                "You have no courses saved yet. Add one from My Courses."
+                if en else "لسه معندكش كورسات محفوظة. ضيف كورس من «كورساتي»."
+            )
+        lines = []
+        for course in courses[:10]:
+            bits = [str(course.get("title") or "")]
+            if course.get("provider"):
+                bits.append(str(course["provider"]))
+            if course.get("status"):
+                bits.append(str(course["status"]))
+            if course.get("ends_on"):
+                bits.append(("ends " if en else "بينتهي ") + str(course["ends_on"]))
+            lines.append("- " + " — ".join(bits))
+        head = "Your saved courses:" if en else "كورساتك المحفوظة:"
+        return result("\n".join([head, *lines]))
+    return None

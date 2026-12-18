@@ -22,6 +22,9 @@ export type Profile = {
   notification_channel: "web" | "whatsapp" | "email";
   reminder_days_before: number;
   onboarding_completed: boolean;
+  institution_name?: string | null;
+  skills?: string[];
+  avatar_style?: string | null;
 };
 
 /** Goals are stored as up to three canonical codes in the existing text column. */
@@ -67,8 +70,18 @@ export async function getCurrentUser(): Promise<User | null> {
   return data.user;
 }
 
+export const profileExtendedColumns = `${profileColumns},institution_name,skills,avatar_style`;
+
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   if (!supabase) return null;
+  // Extended columns arrive via SUMM-profile-personal.sql; until Mohamed
+  // runs it, fall back to the base columns instead of breaking the app.
+  const extended = await supabase
+    .from("profiles")
+    .select(profileExtendedColumns)
+    .eq("id", userId)
+    .maybeSingle();
+  if (!extended.error) return (extended.data as Profile | null) ?? null;
   const { data, error } = await supabase
     .from("profiles")
     .select(profileColumns)
@@ -76,6 +89,24 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
     .maybeSingle();
   if (error) throw error;
   return (data as Profile | null) ?? null;
+}
+
+/** Profile completeness % from real filled fields only. */
+export function profileCompleteness(profile: Profile | null): number {
+  if (!profile) return 0;
+  const checks = [
+    Boolean(profile.first_name?.trim() && profile.last_name?.trim()),
+    Boolean(profile.stage && profile.grade && profile.education_system),
+    Boolean(profile.institution_name?.trim()),
+    Boolean(profile.governorate),
+    Boolean(profile.city?.trim()),
+    Boolean(profile.birth_year),
+    (profile.interests?.length ?? 0) > 0,
+    (profile.skills?.length ?? 0) > 0,
+    Boolean(profile.avatar_style),
+    Boolean(profile.goal),
+  ];
+  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 }
 
 /**

@@ -76,7 +76,7 @@ export function NewsletterPreference({ userId }: { userId: string }) {
 
   return (
     <Card className="mt-3 p-4 sm:p-5">
-      <h2 className="text-xl font-extrabold">
+      <h2 className="text-[15px] font-extrabold">
         {tr("نشرة SUMM الأسبوعية", "SUMM weekly newsletter")}
       </h2>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">

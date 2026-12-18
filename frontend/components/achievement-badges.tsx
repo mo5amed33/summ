@@ -54,7 +54,7 @@ export function AchievementBadges({ userId, embedded = false }: { userId: string
                 : "border-slate-200 bg-slate-50 opacity-70"
             }`}
           >
-            <p aria-hidden="true" className="text-2xl leading-none">
+            <p aria-hidden="true" className="text-lg leading-none">
               {badge.icon}
             </p>
             <p className="mt-1.5 text-sm font-extrabold leading-5">

@@ -174,7 +174,7 @@ export default function StageChangeRequestPage() {
         </Link>
       </div>
       <Card className="mt-5">
-        <h1 className="text-4xl font-black">طلب تغيير البيانات الأكاديمية</h1>
+        <h1 className="text-[26px] font-black leading-8 sm:text-4xl">طلب تغيير البيانات الأكاديمية</h1>
         {profile && (
           <p className="mt-4 leading-8 text-slate-600">
             بياناتك الحالية:{" "}
