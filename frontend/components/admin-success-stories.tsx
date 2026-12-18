@@ -28,7 +28,7 @@ const emptyStory: SuccessStory = {
 };
 
 /**
- * Admin editor for «قصص نجاح» (site_settings "success_stories").
+ * Admin editor for «حكايات SUMM» (site_settings "success_stories").
  * Only real, reviewed student stories belong here — the public section
  * shows an honest empty state while this list is empty.
  */
@@ -124,7 +124,7 @@ export function AdminSuccessStories({ adminId }: { adminId: string }) {
 
   return (
     <Card id="success-stories-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
-      <h2 className="text-xl font-extrabold sm:text-2xl">قصص نجاح</h2>
+      <h2 className="text-xl font-extrabold sm:text-2xl">حكايات SUMM</h2>
       <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
         قصص حقيقية من طلاب استفادوا من SUMM، بعد مراجعتها وموافقة الطالب.
         لو القائمة فاضية، القسم العام بيعرض دعوة للطلاب يبعتوا قصصهم.

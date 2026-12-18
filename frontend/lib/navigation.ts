@@ -120,10 +120,9 @@ export const navigationItems: readonly NavigationItem[] = [
   {
     id: "stories",
     href: "/stories",
-    labelAr: "قصص نجاح",
-    labelEn: "Success stories",
+    labelAr: "حكايات SUMM",
+    labelEn: "SUMM Stories",
     icon: "★",
-    guestVisible: true,
   },
   {
     id: "settings",

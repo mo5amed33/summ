@@ -147,6 +147,7 @@ export function SiteFooter() {
         (link) =>
           // University apps entry is university-stage only, even in footer.
           (link.href !== "/university-apps" || isUniversity) &&
+          (link.href !== "/stories" || signedIn) &&
           !(signedIn && ["/login", "/signup"].includes(link.href)) &&
           localizedFooterText(language, link.labelAr, link.labelEn) &&
           isSafeFooterHref(link.href),
@@ -160,8 +161,8 @@ export function SiteFooter() {
 
   return (
     <footer className="mt-10 overflow-hidden bg-[#0B1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,61,245,0.38),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(0,169,157,0.20),transparent_30%)]">
-      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(7.75rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
-        <div className="flex min-w-0 flex-col gap-7 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
+      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(7.75rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 sm:pt-7 lg:pb-8">
+        <div className="flex min-w-0 flex-col gap-5 sm:gap-7 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
           <div className="min-w-0 lg:max-w-sm lg:shrink-0">
             <Link
               href="/"
@@ -170,21 +171,21 @@ export function SiteFooter() {
             >
               <SummLogo
                 wordmark={brandName}
-                wordmarkClassName="text-lg font-extrabold tracking-tight sm:text-xl"
+                wordmarkClassName="text-base font-extrabold tracking-tight sm:text-xl"
               />
             </Link>
             {description && (
-              <p className="mt-2 max-w-sm break-words text-[15px] leading-7 text-slate-300">
+              <p className="mt-1.5 max-w-sm break-words text-[13px] leading-5 text-slate-300 sm:mt-2 sm:text-[15px] sm:leading-7">
                 {description}
               </p>
             )}
-            <SummPathStrip className="mt-4 h-7 w-44 max-w-full" />
-            <div className="mt-4">
+            <SummPathStrip className="mt-3 h-5 w-36 max-w-full sm:mt-4 sm:h-7 sm:w-44" />
+            <div className="mt-3 sm:mt-4">
               <ShareSummButton />
             </div>
 
             {socialLinks.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap gap-1.5 sm:mt-4 sm:gap-2">
                 {socialLinks.map((link, index) => {
                   const label = localizedFooterText(
                     language,
@@ -199,7 +200,7 @@ export function SiteFooter() {
                       rel="noreferrer"
                       aria-label={label}
                       title={label}
-                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[13px] font-extrabold text-slate-200 transition hover:border-violet-300 hover:bg-white/10 hover:text-white"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-xs sm:h-10 sm:w-10 sm:rounded-xl sm:text-[13px] font-extrabold text-slate-200 transition hover:border-violet-300 hover:bg-white/10 hover:text-white"
                     >
                       <span aria-hidden="true">
                         {socialGlyphs[link.platform.toLowerCase()] ?? "↗"}
@@ -211,7 +212,7 @@ export function SiteFooter() {
             )}
           </div>
 
-          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:flex-1 lg:grid-cols-4 lg:gap-x-8">
+          <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-5 sm:gap-x-5 sm:gap-y-7 lg:flex-1 lg:grid-cols-4 lg:gap-x-8">
             {[
               {
                 title: localizedFooterText(language, settings.plusTitleAr, settings.plusTitleEn),
@@ -225,11 +226,11 @@ export function SiteFooter() {
               .filter((section) => section.title || section.text)
               .map((section) => (
                 <div key={section.title} className="min-w-0">
-                  <h2 className="break-words text-[15px] font-extrabold text-white">
+                  <h2 className="break-words text-sm font-extrabold text-white sm:text-[15px]">
                     {section.title}
                   </h2>
                   {section.text && (
-                    <p className="mt-2.5 break-words text-sm leading-6 text-slate-300">
+                    <p className="mt-1.5 break-words text-[13px] leading-5 text-slate-300 sm:mt-2.5 sm:text-sm sm:leading-6">
                       {section.text}
                     </p>
                   )}
@@ -247,15 +248,15 @@ export function SiteFooter() {
                   aria-label={title}
                   className="min-w-0"
                 >
-                  <h2 className="break-words text-[15px] font-extrabold text-white">
+                  <h2 className="break-words text-sm font-extrabold text-white sm:text-[15px]">
                     {title}
                   </h2>
-                  <ul className="mt-2.5 grid gap-0.5">
+                  <ul className="mt-1.5 grid gap-0 sm:mt-2.5 sm:gap-0.5">
                     {column.links.map((link, linkIndex) => (
                       <li key={`${link.href}-${linkIndex}`} className="min-w-0">
                         <FooterAnchor
                           link={link}
-                          className="inline-flex min-h-10 items-center break-words py-1 text-sm leading-6 text-slate-300 transition hover:text-white"
+                          className="inline-flex min-h-9 items-center break-words py-0.5 text-[13px] leading-5 text-slate-300 transition hover:text-white sm:min-h-10 sm:py-1 sm:text-sm sm:leading-6"
                         />
                       </li>
                     ))}
@@ -266,16 +267,16 @@ export function SiteFooter() {
 
             {hasContact && (
               <div className="min-w-0">
-                <h2 className="text-[15px] font-extrabold text-white">
+                <h2 className="text-sm font-extrabold text-white sm:text-[15px]">
                   {tr("تواصل معنا", "Contact us")}
                 </h2>
-                <div className="mt-2.5 grid gap-1 text-sm leading-6 text-slate-300">
+                <div className="mt-1.5 grid gap-0 text-[13px] leading-5 text-slate-300 sm:mt-2.5 sm:gap-1 sm:text-sm sm:leading-6">
                   {settings.whatsapp && isSafeExternalUrl(settings.whatsapp) && (
                     <a
                       href={settings.whatsapp}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-10 items-center break-words py-1 transition hover:text-white"
+                      className="inline-flex min-h-9 items-center break-words py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
                     >
                       {tr("واتساب", "WhatsApp")}
                     </a>
@@ -283,7 +284,7 @@ export function SiteFooter() {
                   {settings.email && (
                     <a
                       href={`mailto:${settings.email}`}
-                      className="inline-flex min-h-10 items-center break-all py-1 transition hover:text-white"
+                      className="inline-flex min-h-9 items-center break-all py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
                       dir="ltr"
                     >
                       {settings.email}
@@ -292,7 +293,7 @@ export function SiteFooter() {
                   {settings.phone && (
                     <a
                       href={`tel:${settings.phone.replace(/[^\d+]/g, "")}`}
-                      className="inline-flex min-h-10 items-center break-words py-1 transition hover:text-white"
+                      className="inline-flex min-h-9 items-center break-words py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
                       dir="ltr"
                     >
                       {settings.phone}
@@ -309,16 +310,16 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-7 flex min-w-0 flex-col gap-2 border-t border-white/10 pt-4 text-sm leading-6 text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-5 flex min-w-0 flex-col gap-1 border-t border-white/10 pt-3 text-[13px] leading-5 text-slate-400 sm:mt-7 sm:gap-2 sm:pt-4 sm:text-sm sm:leading-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="break-words">{copyright}</p>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             <FooterAnchor
               link={settings.privacy}
-              className="inline-flex min-h-10 items-center transition hover:text-white"
+              className="inline-flex min-h-9 items-center transition hover:text-white sm:min-h-10"
             />
             <FooterAnchor
               link={settings.terms}
-              className="inline-flex min-h-10 items-center transition hover:text-white"
+              className="inline-flex min-h-9 items-center transition hover:text-white sm:min-h-10"
             />
           </div>
         </div>

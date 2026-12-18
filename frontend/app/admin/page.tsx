@@ -414,7 +414,7 @@ export default function AdminPage() {
           ["#university-apps-admin", "تطبيقات الجامعة"],
           ["#header-editor", "الهيدر"],
           ["#footer-editor", "الفوتر"],
-          ["#success-stories-admin", "قصص نجاح"],
+          ["#success-stories-admin", "حكايات SUMM"],
           ["#newsletter-admin", "النشرة الأسبوعية"],
           ["#stage-requests-admin", "طلبات المرحلة"],
         ].map(([href, label]) => (

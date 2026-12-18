@@ -283,7 +283,7 @@ export default function HomePage() {
       <HowItWorks />
       <AssistantExample />
       <PlatformSections isUniversity={isUniversity} />
-      <SuccessStoriesSection />
+      {signedIn && <SuccessStoriesSection />}
       <Faq />
       <FinalCta
         signedIn={signedIn}

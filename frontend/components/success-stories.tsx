@@ -6,7 +6,7 @@ import { fetchSuccessStories, type SuccessStory } from "@/lib/engagement";
 import { useLanguage } from "@/lib/i18n";
 
 /**
- * «قصص نجاح» — admin-authored via site_settings ("success_stories").
+ * «حكايات SUMM» — admin-authored, signed-in only via site_settings ("success_stories").
  * Honest empty state: no invented stories; invites students to send
  * theirs through «تواصل معنا» until the admin publishes real ones.
  */
@@ -34,7 +34,7 @@ export function SuccessStoriesSection() {
   return (
     <section aria-labelledby="success-stories-title" className="py-2">
       <h2 id="success-stories-title" className="text-xl font-extrabold sm:text-2xl">
-        {tr("قصص نجاح", "Success stories")}
+        {tr("حكايات SUMM", "SUMM Stories")}
       </h2>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">
         {tr(
@@ -50,8 +50,8 @@ export function SuccessStoriesSection() {
         <div className="mt-4 rounded-[20px] border border-dashed border-violet-300 bg-violet-50 p-4 sm:p-5">
           <p className="leading-7 text-violet-950">
             {tr(
-              "لسه بنجمع أول قصص نجاح حقيقية من طلابنا. لو SUMM ساعدك تلاقي فرصة أو تقدم عليها، ابعتلنا قصتك من «تواصل معنا» في القائمة، وهننشرها هنا بعد مراجعتها.",
-              "We are still collecting our first real success stories. If SUMM helped you find or apply to an opportunity, send us your story via “Contact us” in the menu and we will publish it here after review.",
+              "لسه بنجمع أول حكايات حقيقية من طلابنا. لو SUMM ساعدك تلاقي فرصة أو تقدم عليها، ابعتلنا حكايتك من «تواصل معنا» في القائمة، وهننشرها هنا بعد مراجعتها.",
+              "We are still collecting our first real SUMM stories. If SUMM helped you find or apply to an opportunity, send us your story via “Contact us” in the menu and we will publish it here after review.",
             )}
           </p>
           <div className="mt-3">
