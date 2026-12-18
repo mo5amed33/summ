@@ -207,6 +207,16 @@ export function isHttpUrl(value: string | null | undefined) {
   }
 }
 
+/** Candidate source/application columns accept https URLs only in Postgres. */
+export function isHttpsUrl(value: string | null | undefined) {
+  if (!value?.trim()) return false;
+  try {
+    return new URL(value.trim()).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** True when Supabase says a discovery table/column does not exist yet. */
 export function isMissingDiscoveryTable(error: unknown) {
   if (!error || typeof error !== "object") return false;
@@ -444,18 +454,18 @@ export const candidateValidationLabels: Record<
     ar: "الموعد النهائي عدى؛ علّم خانة التأكيد لو عاوز تعتمدها رغم كده.",
     en: "The deadline has passed; tick the confirmation box to approve anyway.",
   },
-  source_url_required: { ar: "رابط المصدر مطلوب قبل الاعتماد.", en: "A source URL is required before approval." },
+  source_url_required: { ar: "رابط المصدر مطلوب.", en: "A source URL is required." },
   source_url_invalid: {
-    ar: "رابط المصدر لازم يكون رابطًا صحيحًا يبدأ بـ http:// أو https://.",
-    en: "The source URL must be a valid http:// or https:// link.",
+    ar: "رابط المصدر لازم يكون رابطًا صحيحًا يبدأ بـ https://.",
+    en: "The source URL must be a valid https:// link.",
   },
   application_url_required: {
     ar: "رابط التقديم مطلوب قبل الاعتماد.",
     en: "An application URL is required before approval.",
   },
   application_url_invalid: {
-    ar: "رابط التقديم لازم يكون رابطًا صحيحًا يبدأ بـ http:// أو https://.",
-    en: "The application URL must be a valid http:// or https:// link.",
+    ar: "رابط التقديم لازم يكون رابطًا صحيحًا يبدأ بـ https://.",
+    en: "The application URL must be a valid https:// link.",
   },
 };
 
@@ -477,7 +487,9 @@ export function validateCandidateDraft(
   const errors: CandidateValidationError[] = [];
   const { forApproval } = options;
 
-  if (forApproval && !draft.title.trim()) errors.push("title_required");
+  // title/source_url are NOT NULL in opportunity_candidates, so they are
+  // required even for a non-approval save. Other missing facts are fine.
+  if (!draft.title.trim()) errors.push("title_required");
   if (forApproval && !draft.provider.trim()) errors.push("provider_required");
   if (forApproval && !draft.description.trim()) errors.push("description_required");
   if (forApproval && !draft.stage) errors.push("stage_required");
@@ -524,13 +536,13 @@ export function validateCandidateDraft(
     errors.push("deadline_expired_unconfirmed");
   }
 
-  if (forApproval && !draft.sourceUrl.trim()) errors.push("source_url_required");
-  else if (draft.sourceUrl.trim() && !isHttpUrl(draft.sourceUrl)) {
+  if (!draft.sourceUrl.trim()) errors.push("source_url_required");
+  else if (draft.sourceUrl.trim() && !isHttpsUrl(draft.sourceUrl)) {
     errors.push("source_url_invalid");
   }
   if (forApproval && !draft.applicationUrl.trim()) {
     errors.push("application_url_required");
-  } else if (draft.applicationUrl.trim() && !isHttpUrl(draft.applicationUrl)) {
+  } else if (draft.applicationUrl.trim() && !isHttpsUrl(draft.applicationUrl)) {
     errors.push("application_url_invalid");
   }
 
@@ -543,10 +555,15 @@ export function candidateDraftPayload(
   candidate: OpportunityCandidate,
 ) {
   const pruned = draft;
+  const optionalText = (value: string) => value.trim() || null;
+  const requirements = requirementsFromText(
+    pruned.requirements,
+    candidate.requirements,
+  );
   return {
     title: pruned.title.trim(),
-    provider: pruned.provider.trim(),
-    description: pruned.description.trim(),
+    provider: optionalText(pruned.provider),
+    description: optionalText(pruned.description),
     category: pruned.category || null,
     stage: pruned.stage || null,
     grades: pruned.grades,
@@ -555,10 +572,14 @@ export function candidateDraftPayload(
     interests: pruned.interests,
     governorates: pruned.governorates,
     deadline: pruned.deadline || null,
-    application_url: pruned.applicationUrl.trim(),
+    // opportunity_candidates.application_url is nullable, but its check
+    // constraint rejects an empty string because it is not an https URL.
+    // Incomplete candidates therefore must send null, not "", or even a
+    // rejection/save that carries the draft fails at the database.
+    application_url: optionalText(pruned.applicationUrl),
     source_url: pruned.sourceUrl.trim(),
-    requirements: requirementsFromText(pruned.requirements, candidate.requirements),
-    review_notes: pruned.reviewNotes.trim(),
+    requirements: requirements === "" ? null : requirements,
+    review_notes: optionalText(pruned.reviewNotes),
     updated_at: new Date().toISOString(),
   };
 }
