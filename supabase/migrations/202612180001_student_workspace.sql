@@ -793,7 +793,7 @@ as $$
       where p.id = auth.uid()
         and p.role in ('student', 'admin')
         and p.onboarding_completed
-        and p.stage = target.stage
+        and p.stage::text = target.stage
         and p.grade is not null
         and p.education_system is not null
         and (
