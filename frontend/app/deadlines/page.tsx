@@ -73,6 +73,7 @@ function DeadlinesContent() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [formOpen, setFormOpen] = useState(Boolean(requestedCourse));
   const [pendingDelete, setPendingDelete] = useState<CourseTask | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -138,6 +139,7 @@ function DeadlinesContent() {
   const planMinutes = planTasks.reduce((sum, task) => sum + (task.estimated_minutes ?? 0), 0);
 
   function edit(task: CourseTask) {
+    setFormOpen(true);
     setEditingId(task.id);
     setForm({
       course_id: task.course_id ?? "",
@@ -197,6 +199,7 @@ function DeadlinesContent() {
     }
     setEditingId(null);
     setForm(emptyForm(requestedCourse));
+    setFormOpen(false);
     setMessage(editingId ? "تم تحديث المهمة." : "تمت إضافة المهمة لمواعيدك.");
     setMessageTone("success");
     await load();
@@ -252,9 +255,14 @@ function DeadlinesContent() {
         title={tr("متابعة المواعيد", "Deadlines")}
         description={tr("شوف المطلوب النهارده والأسبوع ده، ورتب مهام الكورسات حسب الديدلاين والأولوية. تذكيرات WhatsApp تتظبط من الإعدادات.", "See what is due today and this week, ordered by deadline and priority. Configure WhatsApp reminders in Settings.")}
         action={
-          <Link href="/settings" className={secondaryButtonClass}>
-            {tr("إعدادات التذكير", "Reminder settings")}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm(requestedCourse)); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
+              {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة موعد", "Add a deadline")}
+            </Button>
+            <Link href="/settings" className={secondaryButtonClass}>
+              {tr("إعدادات التذكير", "Reminder settings")}
+            </Link>
+          </div>
         }
       />
       <MessageBanner message={message} tone={messageTone} />
@@ -293,6 +301,7 @@ function DeadlinesContent() {
         )}
       </Card>
 
+      {formOpen && (
       <Card className="mt-4 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold">{editingId ? tr("تعديل المهمة", "Edit task") : tr("إضافة مهمة أو ديدلاين", "Add a task or deadline")}</h2>
         <form className="mt-4 grid min-w-0 gap-3.5" onSubmit={submit}>
@@ -398,21 +407,21 @@ function DeadlinesContent() {
             <Button type="submit" disabled={saving} className="w-full min-[430px]:w-auto">
               {saving ? tr("جاري الحفظ...", "Saving...") : editingId ? tr("حفظ التعديل", "Save changes") : tr("إضافة المهمة", "Add task")}
             </Button>
-            {editingId && (
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(emptyForm(requestedCourse));
-                }}
-              >
-                {tr("إلغاء التعديل", "Cancel")}
-              </button>
-            )}
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => {
+                setEditingId(null);
+                setForm(emptyForm(requestedCourse));
+                setFormOpen(false);
+              }}
+            >
+              {tr("إلغاء", "Cancel")}
+            </button>
           </div>
         </form>
       </Card>
+      )}
 
       <div className="mt-6 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(
@@ -446,7 +455,7 @@ function DeadlinesContent() {
       ) : visible.length === 0 ? (
         <StateCard
           title={tr("مفيش مهام في القسم ده", "No tasks here")}
-          description={tr("غيّر الفلتر أو ضيف مهمة جديدة بموعد نهائي من النموذج اللي فوق.", "Change the filter or add a task with a deadline above.")}
+          description={tr("غيّر الفلتر أو ضيف مهمة جديدة بموعد نهائي من زرار «إضافة موعد» اللي فوق.", "Change the filter or add a task with a deadline using the button above.")}
         />
       ) : (
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">

@@ -59,29 +59,29 @@ export default function AssistantPage() {
     const httpStatus = /^provider_http_(\d{3})$/.exec(reason)?.[1];
     if (httpStatus) {
       const status = Number(httpStatus);
-      if (status === 400) return tr("طلب غير صالح لمزوّد Gemini", "Invalid request to the Gemini provider");
-      if (status === 401 || status === 403) return tr("مشكلة صلاحية أو مفتاح Gemini", "Gemini permission or API-key problem");
-      if (status === 404) return tr("نموذج Gemini غير متاح", "Gemini model unavailable");
-      if (status === 429) return tr("تم بلوغ حد استخدام Gemini مؤقتًا", "Gemini usage limit reached temporarily");
-      if (status >= 500) return tr("عطل مؤقت عند مزوّد Gemini", "Temporary Gemini provider outage");
-      return tr("رفض مزوّد Gemini الطلب", "The Gemini provider rejected the request");
+      if (status === 400) return tr("طلب غير صالح لخدمة الذكاء الاصطناعي", "Invalid request to the AI service");
+      if (status === 401 || status === 403) return tr("مشكلة صلاحية في خدمة الذكاء الاصطناعي", "AI service permission problem");
+      if (status === 404) return tr("نموذج الذكاء الاصطناعي غير متاح", "AI model unavailable");
+      if (status === 429) return tr("تم بلوغ حد استخدام الذكاء الاصطناعي مؤقتًا", "AI usage limit reached temporarily");
+      if (status >= 500) return tr("عطل مؤقت في خدمة الذكاء الاصطناعي", "Temporary AI service outage");
+      return tr("رفضت خدمة الذكاء الاصطناعي الطلب", "The AI service rejected the request");
     }
     switch (reason) {
       case "not_configured":
-        return tr("Gemini غير مهيأ على الخادم", "Gemini is not configured on the server");
+        return tr("الذكاء الاصطناعي غير مهيأ على الخادم", "AI is not configured on the server");
       case "empty_response":
-        return tr("رجع رد فارغ من Gemini", "Gemini returned an empty response");
+        return tr("رجع رد فارغ من خدمة الذكاء الاصطناعي", "The AI service returned an empty response");
       case "timeout":
-        return tr("انتهت مهلة انتظار Gemini", "Gemini timed out");
+        return tr("انتهت مهلة انتظار الرد الذكي", "The AI reply timed out");
       case "network_error":
-        return tr("تعذر الاتصال بـGemini", "Could not connect to Gemini");
+        return tr("تعذر الاتصال بخدمة الذكاء الاصطناعي", "Could not connect to the AI service");
       case "invalid_response":
       case "invalid_json":
-        return tr("رجع رد غير صالح من Gemini", "Gemini returned an invalid response");
+        return tr("رجع رد غير صالح من خدمة الذكاء الاصطناعي", "The AI service returned an invalid response");
       case "provider_error":
-        return tr("حدث خطأ عند مزوّد Gemini", "A Gemini provider error occurred");
+        return tr("حدث خطأ في خدمة الذكاء الاصطناعي", "An AI service error occurred");
       default:
-        return tr("Gemini غير متاح مؤقتًا", "Gemini is temporarily unavailable");
+        return tr("الذكاء الاصطناعي غير متاح مؤقتًا", "AI is temporarily unavailable");
     }
   }
 
@@ -145,8 +145,8 @@ export default function AssistantPage() {
         setAnswer(
           data.answer ??
             tr(
-              "Gemini غير مفعّل حاليًا، وتعذر تجهيز رد احتياطي. شوف فرصك من صفحة «فرصي».",
-              "Gemini is not enabled right now, and no fallback reply could be prepared. See your opportunities on the My opportunities page.",
+              "الذكاء الاصطناعي غير مفعّل حاليًا، وتعذر تجهيز رد احتياطي. شوف فرصك من صفحة «فرصي».",
+              "AI is not enabled right now, and no fallback reply could be prepared. See your opportunities on the My opportunities page.",
             ),
         );
       }
@@ -174,20 +174,8 @@ export default function AssistantPage() {
           className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-[15px] font-bold leading-7 text-amber-900"
         >
           {tr(
-            "Gemini غير مفعّل حاليًا في SUMM، فمساعد SUMM مش بيستخدم ذكاءً اصطناعيًا دلوقتي. لما تسأل، هتاخد ردًا احتياطيًا بسيطًا مبنيًا على الفرص الظاهرة لبياناتك — ده مش رد Gemini، وهنوضّح ده على الرد نفسه.",
-            "Gemini is not enabled in SUMM right now, so SUMM Assistant is not using AI at the moment. When you ask, you will get a simple fallback reply built from the opportunities visible to your profile — it is not a Gemini reply, and we will label it as such.",
-          )}
-        </p>
-      )}
-
-      {aiState === "on" && (
-        <p
-          role="status"
-          className="mt-3 rounded-2xl border border-violet-200 bg-violet-50 p-3.5 text-[15px] font-bold leading-7 text-violet-950"
-        >
-          {tr(
-            "Gemini مفعّل في SUMM، ومساعد SUMM هيرد من الفرص الظاهرة لبياناتك فقط.",
-            "Gemini is enabled in SUMM, and SUMM Assistant will answer only from the opportunities visible to your profile.",
+            "الذكاء الاصطناعي غير مفعّل حاليًا، فهتاخد ردًا احتياطيًا بسيطًا مبنيًا على الفرص الظاهرة لبياناتك، وهنوضّح ده على الرد نفسه.",
+            "AI is not enabled right now, so you will get a simple fallback reply built from the opportunities visible to your profile, labeled as such.",
           )}
         </p>
       )}
@@ -238,14 +226,14 @@ export default function AssistantPage() {
             {answerKind === "fallback" && (
               <p className="mb-1.5 inline-flex rounded-full bg-amber-100 px-3 py-1 text-[13px] font-extrabold text-amber-900">
                 {tr(
-                  "رد احتياطي من غير Gemini — مبني على فرصك الظاهرة",
-                  "Fallback reply without Gemini — built from your visible opportunities",
+                  "رد احتياطي مبني على فرصك الظاهرة",
+                  "Fallback reply built from your visible opportunities",
                 )}
               </p>
             )}
             {answerKind === "fallback" && unavailableReason && (
               <p className="mb-2 break-words text-[13px] font-bold leading-5 text-amber-900">
-                {tr("سبب عدم توفر Gemini:", "Why Gemini was unavailable:")}{" "}
+                {tr("سبب عدم توفر الرد الذكي:", "Why the AI reply was unavailable:")}{" "}
                 {unavailableReasonLabel(unavailableReason)}{" "}
                 <code dir="ltr" className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[12px] font-bold">
                   {unavailableReason}
@@ -254,7 +242,7 @@ export default function AssistantPage() {
             )}
             {answerKind === "ai" && (
               <p className="mb-1.5 inline-flex rounded-full bg-violet-100 px-3 py-1 text-[13px] font-extrabold text-violet-900">
-                {tr("رد Gemini مبني على فرصك الظاهرة", "Gemini reply based on your visible opportunities")}
+                {tr("رد ذكي مبني على فرصك الظاهرة", "AI reply based on your visible opportunities")}
               </p>
             )}
             <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{answer}</p>

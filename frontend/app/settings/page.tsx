@@ -18,10 +18,15 @@ import {
   type StudyReminderPreferences,
 } from "@/lib/student-workspace";
 import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
+import {
+  localEgyptianWhatsappNumber,
+  normalizeEgyptianWhatsappNumber,
+} from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
 type SettingsForm = {
+  extra_channel: "email" | "whatsapp";
   whatsapp_number: string;
   whatsapp_opt_in: boolean;
   timezone: string;
@@ -36,6 +41,7 @@ type SettingsForm = {
 };
 
 const defaultForm: SettingsForm = {
+  extra_channel: "email",
   whatsapp_number: "",
   whatsapp_opt_in: false,
   timezone: "Africa/Cairo",
@@ -79,7 +85,8 @@ export default function SettingsPage() {
       } else {
         const preferences = data as StudyReminderPreferences | null;
         setForm({
-          whatsapp_number: profile!.whatsapp_number ?? "",
+          extra_channel: profile!.notification_channel === "whatsapp" ? "whatsapp" : "email",
+          whatsapp_number: localEgyptianWhatsappNumber(profile!.whatsapp_number),
           whatsapp_opt_in: profile!.whatsapp_opt_in,
           timezone: preferences?.timezone ?? "Africa/Cairo",
           reminder_mode: preferences?.reminder_mode ?? "both",
@@ -104,10 +111,15 @@ export default function SettingsPage() {
     event.preventDefault();
     if (!profile || !supabase || saving) return;
 
-    const normalizedNumber = form.whatsapp_number.replace(/[\s()-]/g, "");
-    const wantsWhatsApp = form.whatsapp_enabled || form.whatsapp_opt_in;
-    if (wantsWhatsApp && !/^\+[1-9]\d{7,14}$/.test(normalizedNumber)) {
-      setMessage("اكتب رقم WhatsApp بصيغة دولية صحيحة، مثال: +2010xxxxxxxx");
+    const normalizedNumber = normalizeEgyptianWhatsappNumber(form.whatsapp_number);
+    const wantsWhatsApp = form.extra_channel === "whatsapp" || form.whatsapp_enabled;
+    if (wantsWhatsApp && !normalizedNumber) {
+      setMessage("اكتب رقم WhatsApp مصري صحيح من غير كود الدولة، مثال: 10xxxxxxxx");
+      setMessageTone("error");
+      return;
+    }
+    if (wantsWhatsApp && !form.whatsapp_opt_in) {
+      setMessage("وافق على استلام رسائل WhatsApp، أو اختار البريد الإلكتروني كوسيلة إضافية.");
       setMessageTone("error");
       return;
     }
@@ -137,9 +149,9 @@ export default function SettingsPage() {
     const profileResult = await supabase
       .from("profiles")
       .update({
-        whatsapp_number: normalizedNumber || null,
-        whatsapp_opt_in: form.whatsapp_enabled && form.whatsapp_opt_in,
-        notification_channel: form.whatsapp_enabled ? "whatsapp" : "web",
+        whatsapp_number: wantsWhatsApp ? normalizedNumber : null,
+        whatsapp_opt_in: wantsWhatsApp && form.whatsapp_opt_in,
+        notification_channel: form.extra_channel,
         reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
       })
       .eq("id", profile.id);
@@ -159,7 +171,7 @@ export default function SettingsPage() {
         study_time: form.reminder_mode === "hours_before" ? null : form.study_time,
         quiet_hours_start: form.quiet_hours_start || null,
         quiet_hours_end: form.quiet_hours_end || null,
-        whatsapp_enabled: form.whatsapp_enabled && form.whatsapp_opt_in,
+        whatsapp_enabled: wantsWhatsApp && form.whatsapp_opt_in,
         daily_digest_enabled: form.daily_digest_enabled,
         daily_digest_time: form.daily_digest_enabled ? form.daily_digest_time : null,
       },
@@ -174,14 +186,14 @@ export default function SettingsPage() {
 
     setProfile({
       ...profile,
-      whatsapp_number: normalizedNumber || null,
-      whatsapp_opt_in: form.whatsapp_enabled && form.whatsapp_opt_in,
-      notification_channel: form.whatsapp_enabled ? "whatsapp" : "web",
+      whatsapp_number: wantsWhatsApp ? normalizedNumber : null,
+      whatsapp_opt_in: wantsWhatsApp && form.whatsapp_opt_in,
+      notification_channel: form.extra_channel,
     });
     setMessage(
-      form.whatsapp_enabled
-        ? "تم حفظ إعداداتك. هنبعت تذكيرات WhatsApp حسب مواعيدك وساعات الهدوء بعد تفعيل خدمة الرسائل."
-        : "تم حفظ إعداداتك، وتذكيرات WhatsApp متوقفة.",
+      wantsWhatsApp
+        ? "تم حفظ إعداداتك. التنبيه داخل الموقع مفعّل دائمًا، وWhatsApp هي الوسيلة الإضافية."
+        : "تم حفظ إعداداتك. التنبيه داخل الموقع مفعّل دائمًا، والبريد الإلكتروني هو الوسيلة الإضافية.",
     );
     setMessageTone("success");
   }
@@ -221,20 +233,43 @@ export default function SettingsPage() {
       <Card className="mt-3 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold">تذكيرات الكورسات والمهام</h2>
         <form className="mt-4 grid min-w-0 gap-4" onSubmit={submit}>
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4">
+            <p className="font-black text-violet-950">{tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}</p>
+            <p className="mt-1 text-sm leading-6 text-violet-900">{tr("اختار وسيلة إضافية واحدة للتنبيهات.", "Choose one extra alert channel.")}</p>
+          </div>
+          <ChoiceCards
+            label={tr("الوسيلة الإضافية", "Extra channel")}
+            value={form.extra_channel}
+            onChange={(extra_channel) => setForm({
+              ...form,
+              extra_channel,
+              whatsapp_enabled: extra_channel === "whatsapp" ? form.whatsapp_enabled : false,
+              whatsapp_opt_in: extra_channel === "whatsapp" ? form.whatsapp_opt_in : false,
+            })}
+            options={[
+              { value: "email", label: tr("البريد الإلكتروني", "Email") },
+              { value: "whatsapp", label: "WhatsApp" },
+            ]}
+          />
+          {form.extra_channel === "whatsapp" && (
           <label className={labelClass}>
-            {tr("رقم WhatsApp بالصيغة الدولية", "WhatsApp number (international format)")}
-            <input
-              className={inputClass}
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              dir="ltr"
-              value={form.whatsapp_number}
-              onChange={(event) => setForm({ ...form, whatsapp_number: event.target.value })}
-              placeholder="+2010xxxxxxxx"
-            />
+            {tr("رقم WhatsApp", "WhatsApp number")}
+            <span className="mt-2 flex overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-violet-600" dir="ltr">
+              <span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 font-black text-slate-700">+20</span>
+              <input
+                className="min-w-0 flex-1 p-3 text-base outline-none"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                value={form.whatsapp_number}
+                onChange={(event) => setForm({ ...form, whatsapp_number: localEgyptianWhatsappNumber(event.target.value).slice(0, 10) })}
+                placeholder="10xxxxxxxx"
+              />
+            </span>
           </label>
+          )}
 
+          {form.extra_channel === "whatsapp" && (<>
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
             <input
               type="checkbox"
@@ -255,11 +290,12 @@ export default function SettingsPage() {
               type="checkbox"
               className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
               checked={form.whatsapp_opt_in}
-              disabled={!form.whatsapp_enabled}
+              disabled={form.extra_channel !== "whatsapp"}
               onChange={(event) => setForm({ ...form, whatsapp_opt_in: event.target.checked })}
             />
             أوافق على استلام رسائل تذكير مخصصة من SUMM على الرقم ده
           </label>
+          </>)}
 
           <ChoiceCards
             label={tr("إمتى نفكرك؟", "When should we remind you?")}

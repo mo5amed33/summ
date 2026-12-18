@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
-import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
 import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
@@ -246,11 +245,7 @@ export default function DashboardPage() {
           aria-label={tr("مسارك في SUMM", "Your SUMM path")}
           className="mt-1 flex flex-wrap gap-2"
         >
-          {[
-            { href: "/dashboard", label: tr("فرصي", "My opportunities") },
-            { href: "/courses", label: tr("كورساتي", "My courses") },
-            { href: "/deadlines", label: tr("مواعيدي", "My deadlines") },
-          ].map((item) => (
+          {[{ href: "/dashboard", label: tr("فرصي", "My opportunities") }].map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -270,18 +265,19 @@ export default function DashboardPage() {
         </nav>
       </div>
 
-      <section
-        aria-label={tr("بياناتك الأكاديمية", "Your academic details")}
-        className="mt-4 rounded-[20px] border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4"
-      >
-        <h2 className="mb-2.5 text-[15px] font-extrabold">
-          {tr(
-            "فرصك معزولة حسب بياناتك دي بالضبط",
-            "Your opportunities are isolated to exactly these details",
-          )}
-        </h2>
-        <ProfileSegmentSummary profile={profile} compact />
-      </section>
+      {profile?.stage === "university" && (
+        <section aria-labelledby="university-apps-title" className="mt-4 rounded-[20px] border border-violet-200 bg-violet-50 p-4 shadow-sm">
+          <h2 id="university-apps-title" className="text-lg font-extrabold text-violet-950">
+            {tr("تطبيقات هتساعدك", "Apps that can help you")}
+          </h2>
+          <p className="mt-1 text-[15px] leading-6 text-violet-900">
+            {tr("دليل تطبيقات وخدمات الجامعة المناسبة لسنتك وكليتك، وخطوات التسجيل فيها.", "University apps and services matched to your year and faculty, with registration steps.")}
+          </p>
+          <Link href="/university-apps" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2.5 font-bold text-white">
+            {tr("افتح دليل تطبيقات الجامعة", "Open the university apps guide")}
+          </Link>
+        </section>
+      )}
 
       {message && (
         <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">

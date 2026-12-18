@@ -57,6 +57,7 @@ export default function CoursesPage() {
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Course | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -82,6 +83,7 @@ export default function CoursesPage() {
   }, [load, profile]);
 
   function edit(course: Course) {
+    setFormOpen(true);
     setEditingId(course.id);
     setForm({
       title: course.title,
@@ -137,6 +139,7 @@ export default function CoursesPage() {
     }
     setForm(emptyForm);
     setEditingId(null);
+    setFormOpen(false);
     setMessage(editingId ? "تم تحديث الكورس." : "تمت إضافة الكورس.");
     setMessageTone("success");
     await load();
@@ -171,9 +174,15 @@ export default function CoursesPage() {
       <WorkspaceHeader
         title={tr("كورساتي", "My courses")}
         description={tr("اجمع كورساتك وروابطها وخطتك في مكان واحد، واربط كل واجب أو درس بموعد نهائي في «متابعة المواعيد».", "Keep your courses, links, and plan together, then connect each assignment or lesson to a deadline.")}
+        action={
+          <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
+            {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة كورس", "Add a course")}
+          </Button>
+        }
       />
       <MessageBanner message={message} tone={messageTone} />
 
+      {formOpen && (
       <Card className="mt-4 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold">{editingId ? tr("تعديل الكورس", "Edit course") : tr("إضافة كورس", "Add a course")}</h2>
         <form className="mt-4 grid min-w-0 gap-3.5" onSubmit={submit}>
@@ -254,28 +263,28 @@ export default function CoursesPage() {
             <Button type="submit" disabled={saving} className="w-full min-[430px]:w-auto">
               {saving ? tr("جاري الحفظ...", "Saving...") : editingId ? tr("حفظ التعديل", "Save changes") : tr("إضافة الكورس", "Add course")}
             </Button>
-            {editingId && (
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(emptyForm);
-                }}
-              >
-                {tr("إلغاء التعديل", "Cancel")}
-              </button>
-            )}
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => {
+                setEditingId(null);
+                setForm(emptyForm);
+                setFormOpen(false);
+              }}
+            >
+              {tr("إلغاء", "Cancel")}
+            </button>
           </div>
         </form>
       </Card>
+      )}
 
       {loading ? (
         <StateCard title={tr("جاري تحميل الكورسات...", "Loading courses...")} description={tr("بنراجع كورساتك المحفوظة.", "Checking your saved courses.")} />
       ) : courses.length === 0 ? (
         <StateCard
           title={tr("لسه ما ضفتش كورسات", "No courses yet")}
-          description={tr("ضيف أول كورس من النموذج اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان مساعد SUMM يتابعك.", "Add your first course above, then connect its tasks to deadlines so SUMM Assistant can follow up.")}
+          description={tr("ضيف أول كورس من زرار «إضافة كورس» اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان مساعد SUMM يتابعك.", "Add your first course with the button above, then connect its tasks to deadlines so SUMM Assistant can follow up.")}
         />
       ) : (
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">

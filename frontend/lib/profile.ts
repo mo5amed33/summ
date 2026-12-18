@@ -24,6 +24,30 @@ export type Profile = {
   onboarding_completed: boolean;
 };
 
+/** Goals are stored as up to three canonical codes in the existing text column. */
+export function parseProfileGoals(goal: string | null | undefined): string[] {
+  if (!goal) return [];
+  return [...new Set(goal.split(",").map((value) => value.trim()).filter(Boolean))].slice(0, 3);
+}
+
+export function serializeProfileGoals(goals: string[]): string {
+  return [...new Set(goals)].slice(0, 3).join(",");
+}
+
+/** Local Egyptian mobile digits for display beside a fixed +20 prefix. */
+export function localEgyptianWhatsappNumber(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "");
+  if (digits.startsWith("20")) return digits.slice(2);
+  if (digits.startsWith("0")) return digits.slice(1);
+  return digits;
+}
+
+/** Normalize an Egyptian WhatsApp number to +201xxxxxxxxx, or null if invalid/empty. */
+export function normalizeEgyptianWhatsappNumber(value: string): string | null {
+  const local = localEgyptianWhatsappNumber(value);
+  return /^1\d{9}$/.test(local) ? `+20${local}` : null;
+}
+
 export const profileColumns =
   "id,email,first_name,last_name,role,stage,grade,education_system,track,governorate,city,birth_year,goal,interests,whatsapp_number,whatsapp_opt_in,notification_channel,reminder_days_before,onboarding_completed";
 

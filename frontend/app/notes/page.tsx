@@ -45,6 +45,7 @@ export default function NotesPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -89,6 +90,7 @@ export default function NotesPage() {
   }, [notes, query]);
 
   function edit(note: Note) {
+    setFormOpen(true);
     setEditingId(note.id);
     setForm({
       title: note.title,
@@ -127,6 +129,7 @@ export default function NotesPage() {
     }
     setEditingId(null);
     setForm(emptyForm);
+    setFormOpen(false);
     setMessage(editingId ? "تم تحديث الملاحظة." : "تم حفظ الملاحظة.");
     setMessageTone("success");
     await load();
@@ -176,9 +179,15 @@ export default function NotesPage() {
       <WorkspaceHeader
         title={tr("ملاحظاتي", "My notes")}
         description={tr("اكتب ملاحظاتك واربطها بكورس لو حابب. الملاحظات خاصة بحسابك ومش بتظهر لحد تاني.", "Write private notes and optionally link them to a course.")}
+        action={
+          <Button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); setFormOpen((open) => !open); }} aria-expanded={formOpen}>
+            {formOpen ? tr("إغلاق النموذج", "Close form") : tr("إضافة ملاحظة", "Add a note")}
+          </Button>
+        }
       />
       <MessageBanner message={message} tone={messageTone} />
 
+      {formOpen && (
       <Card className="mt-4 p-4 sm:p-5">
         <h2 className="text-xl font-extrabold">{editingId ? tr("تعديل الملاحظة", "Edit note") : tr("ملاحظة جديدة", "New note")}</h2>
         <form className="mt-4 grid min-w-0 gap-3.5" onSubmit={submit}>
@@ -229,21 +238,21 @@ export default function NotesPage() {
             <Button type="submit" disabled={saving} className="w-full min-[430px]:w-auto">
               {saving ? tr("جاري الحفظ...", "Saving...") : editingId ? tr("حفظ التعديل", "Save changes") : tr("حفظ الملاحظة", "Save note")}
             </Button>
-            {editingId && (
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(emptyForm);
-                }}
-              >
-                {tr("إلغاء التعديل", "Cancel")}
-              </button>
-            )}
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => {
+                setEditingId(null);
+                setForm(emptyForm);
+                setFormOpen(false);
+              }}
+            >
+              {tr("إلغاء", "Cancel")}
+            </button>
           </div>
         </form>
       </Card>
+      )}
 
       <label className={`${labelClass} mt-8`}>
         {tr("ابحث في ملاحظاتك", "Search your notes")}
@@ -263,7 +272,7 @@ export default function NotesPage() {
           title={notes.length === 0 ? "لسه ما كتبتش ملاحظات" : "مفيش نتيجة مطابقة"}
           description={
             notes.length === 0
-              ? "اكتب أول ملاحظة من النموذج اللي فوق."
+              ? "اكتب أول ملاحظة من زرار «إضافة ملاحظة» اللي فوق."
               : "جرّب كلمة بحث مختلفة أو امسح البحث."
           }
         />
