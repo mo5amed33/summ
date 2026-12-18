@@ -332,15 +332,21 @@ security definer
 set search_path = public
 as $$
 begin
+  if auth.role() <> 'service_role'
+     and not public.is_admin()
+     and new.role is distinct from old.role then
+    raise exception 'Profile role can only be changed by an administrator';
+  end if;
+
   if old.onboarding_completed
      and not public.is_admin()
      and auth.role() <> 'service_role'
      and (
-       new.stage is distinct from old.stage
+       new.onboarding_completed is distinct from old.onboarding_completed
+       or new.stage is distinct from old.stage
        or new.grade is distinct from old.grade
        or new.education_system is distinct from old.education_system
        or new.track is distinct from old.track
-       or new.role is distinct from old.role
      ) then
     raise exception 'Locked profile fields require an approved stage-change request';
   end if;
@@ -523,6 +529,57 @@ for select using (
 );
 create policy subscriptions_admin_write on public.subscriptions
 for all using (public.is_admin()) with check (public.is_admin());
+
+-- The project is created without automatic Data API table grants, so grant
+-- only the privileges each role needs. RLS policies above still decide which
+-- rows an authenticated user may access.
+revoke all on all tables in schema public from anon;
+
+grant usage on schema public to authenticated, service_role;
+grant usage on type
+  public.app_role,
+  public.stage_kind,
+  public.org_role,
+  public.opportunity_status,
+  public.conversation_status,
+  public.message_direction,
+  public.application_status,
+  public.request_status
+to authenticated, service_role;
+
+grant select, insert, update, delete on
+  public.organizations,
+  public.profiles,
+  public.memberships,
+  public.opportunities,
+  public.saved_opportunities,
+  public.applications,
+  public.reminders,
+  public.stage_change_requests,
+  public.conversations,
+  public.messages,
+  public.ai_sessions,
+  public.whatsapp_accounts,
+  public.message_templates,
+  public.subscriptions
+to authenticated;
+
+grant select on
+  public.usage_records,
+  public.audit_logs
+to authenticated;
+
+-- webhook_events and scheduled_jobs remain backend-only.
+grant all on all tables in schema public to service_role;
+
+revoke execute on function public.is_admin() from public, anon;
+revoke execute on function public.is_org_member(uuid) from public, anon;
+revoke execute on function public.has_org_role(uuid, public.org_role[]) from public, anon;
+revoke execute on function public.opportunity_visible_to_me(public.opportunities) from public, anon;
+grant execute on function public.is_admin() to authenticated, service_role;
+grant execute on function public.is_org_member(uuid) to authenticated, service_role;
+grant execute on function public.has_org_role(uuid, public.org_role[]) to authenticated, service_role;
+grant execute on function public.opportunity_visible_to_me(public.opportunities) to authenticated, service_role;
 
 comment on table public.profiles is 'Student/provider/support/admin profiles. No parent/guardian data by product decision.';
 comment on table public.opportunities is 'Segment-targeted opportunities. RLS enforces exact stage/grade/system/track visibility.';
