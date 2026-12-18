@@ -20,6 +20,16 @@ from app.domain.models import (
     ToolExecute,
     now,
 )
+from pydantic import BaseModel, Field
+
+from app.services.discovery import (
+    DiscoveryError,
+    DiscoveryFetcher,
+    DiscoveryStore,
+    get_discovery_store,
+    is_uuid,
+    run_discovery,
+)
 from app.services.gemini import generate_grounded_answer
 from app.services.repository import Repository, RepositoryError, get_repository
 from app.services.whatsapp import extract_message_ids, valid_signature
@@ -453,6 +463,87 @@ Student message: {payload.message}
         "provider": provider,
         "visible_opportunity_ids": [item.id for item in visible],
     }
+
+
+class DiscoveryRunRequest(BaseModel):
+    """Admin discovery trigger. Dry-run by default; never publishes."""
+
+    dry_run: bool = True
+    source_ids: list[str] = Field(default_factory=list, max_length=50)
+    source_slugs: list[str] = Field(default_factory=list, max_length=50)
+    max_sources: int | None = Field(default=None, ge=1, le=50)
+    max_pages: int | None = Field(default=None, ge=1, le=500)
+
+
+def discovery_store_dependency(
+    current_settings: Settings = Depends(get_settings),
+) -> DiscoveryStore:
+    return get_discovery_store(current_settings)
+
+
+def discovery_fetcher_dependency(
+    current_settings: Settings = Depends(get_settings),
+) -> DiscoveryFetcher:
+    return DiscoveryFetcher(current_settings)
+
+
+@app.post("/api/v1/admin/discovery/run")
+async def run_admin_discovery(
+    payload: DiscoveryRunRequest,
+    profile: Profile = Depends(require_admin),
+    repository: Repository = Depends(get_repository),
+    store: DiscoveryStore = Depends(discovery_store_dependency),
+    fetcher: DiscoveryFetcher = Depends(discovery_fetcher_dependency),
+    current_settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Fetch official listings into review candidates (admin only).
+
+    Writes only discovery runs/candidates/source check metadata. It never
+    creates or publishes an opportunity; approval stays a separate admin
+    action. ``dry_run`` defaults to true and performs no store writes.
+    """
+    if not payload.dry_run and store.backend_name == "memory" \
+            and current_settings.is_production:
+        raise HTTPException(
+            status_code=503,
+            detail="Discovery persistence requires the Supabase store",
+        )
+    try:
+        summary = await run_discovery(
+            settings=current_settings,
+            store=store,
+            fetcher=fetcher,
+            trigger_type="manual",
+            dry_run=payload.dry_run,
+            source_slugs=payload.source_slugs or None,
+            source_ids=payload.source_ids or None,
+            max_sources=payload.max_sources,
+            max_pages=payload.max_pages,
+            initiated_by=profile.id if is_uuid(profile.id) else None,
+        )
+    except DiscoveryError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    result = summary.to_dict()
+    try:
+        repository.audit(
+            profile.id, "discovery.run",
+            f"discovery_run:{summary.run_id or 'dry-run'}",
+            {
+                "dry_run": summary.dry_run,
+                "status": summary.status,
+                "sources_checked": summary.sources_checked,
+                "candidates_created": summary.candidates_created,
+                "candidates_updated": summary.candidates_updated,
+                "duplicates": summary.duplicates,
+                "errors": summary.errors,
+            },
+            organization_id=profile.organization_id,
+        )
+    except RepositoryError:
+        # The run itself already completed; surface the audit gap instead
+        # of pretending the discovery did not happen.
+        result["audit_warning"] = "Audit log could not be written"
+    return result
 
 
 @app.get("/api/v1/admin/audit-logs")

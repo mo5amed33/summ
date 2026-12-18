@@ -1,0 +1,564 @@
+"""Discovery tests: parsers, extraction honesty, dedupe, robots/domains,
+no-auto-publish, review-state preservation, and admin authorization."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.core.config import Settings
+from app.main import (
+    app,
+    discovery_fetcher_dependency,
+    discovery_store_dependency,
+)
+from app.services.discovery import (
+    CandidateDraft,
+    DiscoveryError,
+    DiscoveryFetcher,
+    DiscoverySource,
+    MemoryDiscoveryStore,
+    RawItem,
+    build_candidate,
+    classify,
+    extract_deadline,
+    find_duplicate,
+    host_allowed,
+    make_fingerprint,
+    merge_gemini_payload,
+    normalize_url,
+    parse_html_listing,
+    parse_html_page,
+    parse_rss_atom,
+    parse_sitemap,
+    run_discovery,
+    score_confidence,
+    upsert_candidate,
+    validate_taxonomy,
+)
+
+SOURCE = DiscoverySource(
+    id="11111111-1111-1111-1111-111111111111",
+    slug="mcit-news",
+    name_ar="وزارة الاتصالات",
+    name_en="MCIT",
+    provider="MCIT",
+    url="https://mcit.gov.eg/",
+    allowed_domains=["mcit.gov.eg"],
+    enabled=True,
+    frequency_hours=12,
+)
+
+LISTING_HTML = """
+<html><head><title>MCIT</title></head><body>
+<nav><a href="/about">About the ministry page</a></nav>
+<a href="/en/news/1">NTI opens applications for free training program for university graduates</a>
+<a href="/en/news/2">Minister attends a meeting about digital infrastructure</a>
+<a href="https://evil.example.com/x">Free scholarship competition apply now</a>
+</body></html>
+"""
+
+DETAIL_HTML = """
+<html><head><title>NTI training</title>
+<meta name="description" content="Free four-month training for university graduates in AI and cybersecurity tracks.">
+</head><body>
+<h1>NTI opens applications for free training program for university graduates</h1>
+<p>The program targets university graduates. The deadline for applications
+is December 25, 2099. شروط التقديم: أن يكون المتقدم من خريجي الجامعات المصرية.</p>
+<a href="https://mcit.gov.eg/apply/nti">Apply now</a>
+</body></html>
+"""
+
+
+def make_settings(**overrides) -> Settings:
+    settings = Settings()
+    settings.discovery_gemini_enabled = False
+    settings.gemini_api_key = ""
+    for key, value in overrides.items():
+        setattr(settings, key, value)
+    return settings
+
+
+def mock_fetcher(handler, **settings_overrides) -> DiscoveryFetcher:
+    return DiscoveryFetcher(
+        make_settings(**settings_overrides),
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def site_handler(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    if path == "/robots.txt":
+        return httpx.Response(404, text="not found")
+    if path == "/":
+        return httpx.Response(200, text=LISTING_HTML)
+    if path == "/en/news/1":
+        return httpx.Response(200, text=DETAIL_HTML)
+    return httpx.Response(404, text="nope")
+
+
+# ---------------------------------------------------------------- parsers
+
+def test_parse_rss_and_atom():
+    rss = """<?xml version="1.0"?><rss><channel>
+      <item><title>منحة تدريبية للطلاب</title>
+      <link>https://mcit.gov.eg/news/9</link>
+      <description>Free training &lt;b&gt;program&lt;/b&gt;</description></item>
+      <item><title>No link item</title></item>
+    </channel></rss>"""
+    items = parse_rss_atom(rss, "https://mcit.gov.eg/feed")
+    assert len(items) == 1
+    assert items[0].url == "https://mcit.gov.eg/news/9"
+    assert "program" in items[0].description
+
+    atom = """<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Scholarship call</title>
+      <link href="https://mcit.gov.eg/news/10"/>
+      <summary>Apply now</summary></entry></feed>"""
+    items = parse_rss_atom(atom, "https://mcit.gov.eg/feed")
+    assert [i.url for i in items] == ["https://mcit.gov.eg/news/10"]
+    with pytest.raises(DiscoveryError):
+        parse_rss_atom("<rss><broken", "https://mcit.gov.eg/feed")
+
+
+def test_parse_sitemap_and_html_listing():
+    sitemap = """<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url><loc>https://mcit.gov.eg/news/training-program</loc></url>
+      <url><loc>http://mcit.gov.eg/insecure</loc></url></urlset>"""
+    items = parse_sitemap(sitemap, "https://mcit.gov.eg/sitemap.xml")
+    assert len(items) == 1  # http URL dropped
+    assert items[0].title == "training program"
+
+    items = parse_html_listing(LISTING_HTML, "https://mcit.gov.eg/")
+    titles = [i.title for i in items]
+    assert any("training program" in t for t in titles)
+    page = parse_html_page(DETAIL_HTML, "https://mcit.gov.eg/en/news/1")
+    assert page.description.startswith("Free four-month")
+    assert ("https://mcit.gov.eg/apply/nti", "Apply now") in page.anchors
+
+
+# ------------------------------------------------------------- extraction
+
+def test_deadline_only_when_explicit_with_cue():
+    assert extract_deadline("Published on December 1, 2026 by the ministry.")[0] is None
+    assert extract_deadline("The event starts 25/12/2026 in Cairo.")[0] is None
+    deadline, evidence = extract_deadline(
+        "The deadline for applications is December 25, 2026."
+    )
+    assert deadline == date(2026, 12, 25)
+    assert "December 25, 2026" in evidence
+    deadline, _ = extract_deadline("آخر موعد للتقديم ٢٥ ديسمبر ٢٠٢٦")
+    assert deadline == date(2026, 12, 25)
+    deadline, _ = extract_deadline("التقديم حتى يوم 2027-01-15")
+    assert deadline == date(2027, 1, 15)
+    # Invalid calendar dates are never accepted.
+    assert extract_deadline("deadline 31/02/2027")[0] is None
+
+
+def test_candidate_without_explicit_facts_needs_review():
+    item = RawItem(
+        title="فتح باب التقديم في مسابقة البرمجة",
+        url="https://mcit.gov.eg/news/5",
+        description="مسابقة وطنية في البرمجة والذكاء الاصطناعي.",
+    )
+    draft = build_candidate(source=SOURCE, item=item, today=date(2026, 12, 18))
+    assert draft.deadline is None  # never invented
+    assert draft.stage is None
+    assert draft.grades == []
+    assert draft.category == "competition"
+    assert "programming" in draft.interests
+    assert draft.status == "needs_review"
+    assert "deadline_not_explicit" in draft.warnings
+    assert "stage_not_explicit" in draft.warnings
+
+
+def test_candidate_with_explicit_facts_is_pending():
+    item = RawItem(
+        title="NTI opens applications for free training program for university graduates",
+        url="https://mcit.gov.eg/en/news/1",
+    )
+    page = parse_html_page(DETAIL_HTML, item.url)
+    draft = build_candidate(
+        source=SOURCE, item=item, page=page, today=date(2026, 12, 18)
+    )
+    assert draft.stage == "university"
+    assert draft.grades == ["graduate"]
+    assert draft.deadline == date(2099, 12, 25)
+    assert draft.application_url == "https://mcit.gov.eg/apply/nti"
+    assert draft.requirements and "شروط" in draft.requirements
+    assert draft.status == "pending"
+    assert 0 < draft.confidence <= 95
+    assert draft.evidence["confidence_parts"]["deadline_explicit"] == 20
+
+
+def test_classification_ambiguous_stage_and_exact_grades():
+    result = classify(
+        "مسابقة لطلاب المدارس والجامعات",
+        "يشارك طلاب الثانوية العامة وطلاب الجامعات في المسابقة",
+    )
+    assert result.stage is None
+    assert "ambiguous_stage" in result.warnings
+
+    result = classify(
+        "منحة للصف الثالث الثانوي",
+        "منحة دراسية لطلاب الصف الثالث الثانوي علمي علوم",
+    )
+    assert result.stage == "secondary"
+    assert result.grades == ["secondary_3"]
+    assert result.tracks == ["general_science"]
+
+
+def test_confidence_is_transparent_and_capped():
+    score, parts = score_confidence(
+        relevance=99, has_deadline=True, has_stage=True, has_grades=True,
+        has_category=True, has_application_url=True,
+        description="x" * 200, official_domain=True,
+    )
+    assert score == 95
+    assert sum(parts.values()) >= score
+    low, _ = score_confidence(
+        relevance=1, has_deadline=False, has_stage=False, has_grades=False,
+        has_category=False, has_application_url=False, description=None,
+        official_domain=False,
+    )
+    assert low < 20
+
+
+def test_fingerprint_normalizes_tracking_and_text():
+    a = make_fingerprint(
+        source_url="https://mcit.gov.eg/news/1?utm_source=x#top",
+        application_url=None, title="منحة  تدريبية!", provider="MCIT",
+        deadline=date(2027, 1, 1),
+    )
+    b = make_fingerprint(
+        source_url="https://mcit.gov.eg/news/1/",
+        application_url=None, title="منحه تدريبيه", provider="mcit",
+        deadline=date(2027, 1, 1),
+    )
+    assert a == b
+    assert normalize_url("http://mcit.gov.eg/news/1") is None
+
+
+# ------------------------------------------------------- taxonomy / Gemini
+
+def test_validate_taxonomy_strips_invalid_segment_values():
+    draft = CandidateDraft(
+        title="x", source_url="https://mcit.gov.eg/1",
+        stage="university", category="not_a_category",
+        grades=["year_1", "secondary_3", "bogus"],
+        education_systems=["public_university", "general"],
+        tracks=["engineering", "general_science"],
+        interests=["ai", "nope"], governorates=["القاهرة", "Atlantis"],
+        status="pending",
+    )
+    cleaned, warnings = validate_taxonomy(draft)
+    assert cleaned.category is None
+    assert cleaned.grades == ["year_1"]
+    assert cleaned.education_systems == ["public_university"]
+    assert cleaned.tracks == ["engineering"]
+    assert cleaned.interests == ["ai"]
+    assert cleaned.governorates == ["القاهرة"]
+    assert cleaned.status == "needs_review"
+    assert warnings
+
+    no_stage = CandidateDraft(
+        title="x", source_url="https://mcit.gov.eg/1",
+        grades=["year_1"], tracks=["engineering"],
+    )
+    cleaned, _ = validate_taxonomy(no_stage)
+    assert cleaned.grades == [] and cleaned.tracks == []
+
+
+def test_gemini_merge_rejects_deadline_and_eligibility_not_in_evidence():
+    item = RawItem(
+        title="فتح باب التقديم في مسابقة البرمجة",
+        url="https://mcit.gov.eg/news/5",
+        description="مسابقة وطنية في البرمجة.",
+    )
+    draft = build_candidate(source=SOURCE, item=item, today=date(2026, 12, 18))
+    merged = merge_gemini_payload(draft, {
+        "category": "competition",
+        "stage": "university",
+        "grades": ["year_1"],
+        "interests": ["programming", "invalid-interest"],
+        "deadline": "2027-05-01",
+    })
+    assert merged.deadline is None
+    assert merged.stage is None
+    assert merged.grades == []
+    assert "programming" in merged.interests
+    assert "invalid-interest" not in merged.interests
+    assert "deadline_not_in_evidence" in merged.evidence["gemini_rejected_fields"]
+    assert merged.status == "needs_review"
+
+
+# ------------------------------------------------------------ fetch safety
+
+def test_domain_and_https_restrictions():
+    assert host_allowed("https://www.mcit.gov.eg/x", ["mcit.gov.eg"])
+    assert not host_allowed("https://mcit.gov.eg.evil.com/x", ["mcit.gov.eg"])
+    assert not host_allowed("http://mcit.gov.eg/x", ["mcit.gov.eg"])
+    fetcher = mock_fetcher(site_handler)
+    with pytest.raises(DiscoveryError):
+        fetcher.fetch("https://evil.example.com/x", ["mcit.gov.eg"])
+    with pytest.raises(DiscoveryError):
+        fetcher.fetch("http://mcit.gov.eg/", ["mcit.gov.eg"])
+
+
+def test_robots_disallow_and_fail_closed():
+    def disallow(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(
+                200, text="User-agent: *\nDisallow: /private/\n"
+            )
+        return httpx.Response(200, text="<html></html>")
+
+    fetcher = mock_fetcher(disallow)
+    assert fetcher.fetch("https://mcit.gov.eg/public", ["mcit.gov.eg"])
+    with pytest.raises(DiscoveryError, match="robots"):
+        fetcher.fetch("https://mcit.gov.eg/private/page", ["mcit.gov.eg"])
+
+    def robots_down(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(500, text="boom")
+        return httpx.Response(200, text="<html></html>")
+
+    with pytest.raises(DiscoveryError, match="robots"):
+        mock_fetcher(robots_down).fetch(
+            "https://mcit.gov.eg/public", ["mcit.gov.eg"]
+        )
+
+
+def test_redirect_to_disallowed_domain_and_size_cap():
+    def redirect(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            302, headers={"Location": "https://evil.example.com/landing"}
+        )
+
+    with pytest.raises(DiscoveryError):
+        mock_fetcher(redirect).fetch("https://mcit.gov.eg/", ["mcit.gov.eg"])
+
+    def big(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, content=b"x" * 5000)
+
+    fetcher = mock_fetcher(big, discovery_max_response_bytes=1000)
+    with pytest.raises(DiscoveryError, match="cap"):
+        fetcher.fetch("https://mcit.gov.eg/", ["mcit.gov.eg"])
+
+
+# --------------------------------------------------------- dedupe / upsert
+
+def _draft(**overrides) -> CandidateDraft:
+    draft = CandidateDraft(
+        title="Free training for graduates",
+        provider="MCIT",
+        source_url="https://mcit.gov.eg/news/1",
+        status="pending",
+        fingerprint="fp-1",
+    )
+    for key, value in overrides.items():
+        setattr(draft, key, value)
+    return draft
+
+
+def test_duplicate_detection_vs_opportunities_and_candidates():
+    draft = _draft()
+    duplicate = find_duplicate(
+        draft, candidates=[],
+        opportunities=[{
+            "id": "opp-1", "title": "Other", "provider": "MCIT",
+            "source_url": "https://mcit.gov.eg/news/1?utm_source=x",
+            "application_url": None, "status": "published",
+        }],
+    )
+    assert duplicate["kind"] == "opportunity" and duplicate["match"] == "url"
+
+    duplicate = find_duplicate(
+        draft,
+        candidates=[{
+            "id": "cand-1", "title": "Free training for graduates",
+            "provider": "MCIT", "source_url": "https://mcit.gov.eg/news/2",
+            "application_url": None, "status": "pending",
+            "fingerprint": "fp-other",
+        }],
+        opportunities=[],
+    )
+    assert duplicate["kind"] == "candidate"
+    assert duplicate["match"] == "title_provider"
+
+
+def test_rejected_and_approved_candidates_are_not_resurrected():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    now = datetime.now(timezone.utc)
+    for status in ("rejected", "approved"):
+        draft = _draft(fingerprint=f"fp-{status}", status="pending")
+        row = draft.to_row(run_id=None, now=now)
+        row["status"] = status
+        row["review_notes"] = "admin decision"
+        store.insert_candidate(row)
+        action = upsert_candidate(store, draft, run_id=None, now=now)
+        assert action == "preserved"
+        stored = store.get_candidate_by_fingerprint(f"fp-{status}")
+        assert stored["status"] == status
+        assert stored["review_notes"] == "admin decision"
+        assert stored["evidence"]["last_seen"]["at"] == now.isoformat()
+
+
+def test_upsert_created_then_updated_and_duplicate_status():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    now = datetime.now(timezone.utc)
+    draft = _draft()
+    assert upsert_candidate(store, draft, run_id=None, now=now) == "created"
+    assert upsert_candidate(store, draft, run_id=None, now=now) == "updated"
+
+    other = _draft(fingerprint="fp-2", source_url="https://mcit.gov.eg/news/2")
+    action = upsert_candidate(
+        store, other, run_id=None, now=now,
+        duplicate_of={"kind": "opportunity", "id": "opp-1", "match": "url"},
+    )
+    assert action == "duplicate"
+    assert store.get_candidate_by_fingerprint("fp-2")["status"] == "duplicate"
+
+
+# -------------------------------------------------------------------- runs
+
+def test_run_dry_run_writes_nothing_and_never_publishes():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler), dry_run=True,
+    ))
+    assert summary.status == "completed"
+    assert summary.sources_checked == 1
+    assert summary.candidates_found == 1
+    assert summary.candidates_created == 1  # would-be count
+    assert summary.candidates[0]["status"] == "pending"
+    # Dry run: zero writes anywhere.
+    assert store.candidates == {}
+    assert store.runs == []
+    assert store.sources[0].last_checked_at is None
+    assert store.opportunity_writes == 0
+
+
+def test_run_write_persists_candidates_only():
+    store = MemoryDiscoveryStore(
+        sources=[SOURCE],
+        opportunities=[{
+            "id": "opp-1", "title": "Existing", "provider": "MCIT",
+            "source_url": "https://mcit.gov.eg/old",
+            "application_url": None, "status": "published",
+        }],
+    )
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler), dry_run=False,
+    ))
+    assert summary.run_id
+    assert len(store.candidates) == 1
+    candidate = next(iter(store.candidates.values()))
+    assert candidate["status"] in {"pending", "needs_review"}
+    assert candidate["status"] != "published"
+    assert store.runs[0]["status"] == "completed"
+    assert store.sources[0].last_success_at is not None
+    # No auto-publish: opportunities snapshot untouched, no writes recorded.
+    assert store.opportunity_writes == 0
+    assert len(store.opportunities_snapshot) == 1
+
+    # Second run updates the same candidate instead of duplicating it.
+    again = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler), dry_run=False,
+    ))
+    assert again.candidates_updated == 1
+    assert len(store.candidates) == 1
+
+
+def test_scheduled_run_respects_frequency_and_enabled():
+    recent = DiscoverySource(
+        **{**SOURCE.__dict__,
+           "last_checked_at": datetime.now(timezone.utc) - timedelta(hours=1)}
+    )
+    disabled = DiscoverySource(
+        **{**SOURCE.__dict__, "slug": "isf", "enabled": False}
+    )
+    store = MemoryDiscoveryStore(sources=[recent, disabled])
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler),
+        trigger_type="scheduled", dry_run=True,
+    ))
+    assert summary.sources_checked == 0
+    assert summary.sources_skipped == 2
+
+
+def test_run_source_error_is_partial_not_fatal():
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(503, text="down")
+
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(handler), dry_run=True,
+    ))
+    assert summary.status == "failed"
+    assert summary.errors == 1
+    assert summary.source_errors[0]["source"] == "mcit-news"
+
+
+# ---------------------------------------------------------------- endpoint
+
+@pytest.fixture()
+def discovery_overrides():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    app.dependency_overrides[discovery_store_dependency] = lambda: store
+    app.dependency_overrides[discovery_fetcher_dependency] = (
+        lambda: mock_fetcher(site_handler)
+    )
+    yield store
+    app.dependency_overrides.pop(discovery_store_dependency, None)
+    app.dependency_overrides.pop(discovery_fetcher_dependency, None)
+
+
+def test_discovery_endpoint_requires_admin(
+    client, student_headers, discovery_overrides
+):
+    response = client.post(
+        "/api/v1/admin/discovery/run", json={}, headers=student_headers
+    )
+    assert response.status_code == 403
+    response = client.post("/api/v1/admin/discovery/run", json={})
+    assert response.status_code == 401
+
+
+def test_discovery_endpoint_admin_dry_run_default(
+    client, admin_headers, discovery_overrides
+):
+    store = discovery_overrides
+    response = client.post(
+        "/api/v1/admin/discovery/run", json={}, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["dry_run"] is True
+    assert body["status"] == "completed"
+    assert body["candidates_created"] == 1
+    assert store.candidates == {}  # dry run wrote nothing
+    assert store.opportunity_writes == 0
+
+    response = client.post(
+        "/api/v1/admin/discovery/run",
+        json={"dry_run": False, "source_slugs": ["mcit-news"]},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert len(store.candidates) == 1
+    assert store.opportunity_writes == 0

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AdminDiscovery } from "@/components/admin-discovery";
 import { AdminFooterEditor } from "@/components/admin-footer-editor";
 import { AdminOpportunityForm } from "@/components/admin-opportunity-form";
 import { AdminMinistryApps } from "@/components/admin-ministry-apps";
@@ -371,8 +372,9 @@ export default function AdminPage() {
         <div className="min-w-0">
           <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
           <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
-            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص وتطبيقات
-            الوزارات وتطبيقات الجامعة والفوتر وطلبات تغيير المرحلة.
+            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص واكتشاف
+            الفرص ومراجعتها وتطبيقات الوزارات وتطبيقات الجامعة والفوتر
+            وطلبات تغيير المرحلة.
           </p>
         </div>
         <LogoutButton className="min-h-11 rounded-full border border-violet-700 px-4 py-2" />
@@ -384,6 +386,7 @@ export default function AdminPage() {
       >
         {[
           ["#opportunities-admin", "الفرص"],
+          ["#discovery-admin", "اكتشاف الفرص"],
           ["#ministry-apps-admin", "تطبيقات الوزارات"],
           ["#university-apps-admin", "تطبيقات الجامعة"],
           ["#footer-editor", "الفوتر"],
@@ -589,6 +592,16 @@ export default function AdminPage() {
         )}
       </Card>
 
+      <AdminDiscovery
+        adminId={admin.id}
+        onOpportunityCreated={(created) =>
+          setOpportunities((current) =>
+            [...current.filter((item) => item.id !== created.id), created].sort(
+              (a, b) => a.deadline.localeCompare(b.deadline),
+            ),
+          )
+        }
+      />
       <AdminMinistryApps adminId={admin.id} />
       <AdminUniversityApps adminId={admin.id} />
       <AdminFooterEditor adminId={admin.id} />

@@ -22,6 +22,8 @@
 --   unrestricted only within that row's stage.
 -- * Site settings (currently the editable footer) are publicly readable so
 --   signed-out visitors see the same footer; only admins may write them.
+-- * Opportunity discovery tables (sources/runs/candidates) are admin-only;
+--   candidates are a review queue and are never auto-published.
 
 begin;
 
@@ -1003,5 +1005,235 @@ comment on table public.saved_university_apps is 'Saved university applications;
 comment on table public.ministry_apps is 'Stage-isolated ministry applications directory; each row belongs to one stage and empty eligibility arrays are unrestricted only within that stage.';
 comment on table public.saved_ministry_apps is 'Saved ministry applications; insert requires current exact-segment visibility.';
 comment on table public.site_settings is 'Publicly readable, admin-editable site configuration; key=footer stores the bilingual editable footer.';
+
+-- ---------------------------------------------------------------------------
+-- Opportunity discovery (admin review queue; never auto-publishes)
+--
+-- discovery_sources: official listing pages/feeds an admin has approved for
+--   fetching. discovery_runs: one row per manual/scheduled/CLI pass.
+--   opportunity_candidates: extracted announcements awaiting admin review.
+--   Approving a candidate is a separate admin action that creates the real
+--   opportunity; nothing here is student-visible.
+-- All three tables are admin-only through RLS (public.is_admin()); the
+-- backend scheduler writes with the service role. Authenticated users get
+-- table privileges so admins can manage the queue through the Data API,
+-- but RLS restricts every operation to admins.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.discovery_sources (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique
+    check (slug ~ '^[a-z0-9][a-z0-9-]{1,63}$'),
+  name_ar text not null check (char_length(btrim(name_ar)) between 1 and 200),
+  name_en text not null check (char_length(btrim(name_en)) between 1 and 200),
+  provider text not null check (char_length(btrim(provider)) between 1 and 200),
+  url text not null check (url ~* '^https://'),
+  parser_type text not null default 'html'
+    check (parser_type in ('rss', 'atom', 'sitemap', 'html')),
+  allowed_domains text[] not null default '{}',
+  enabled boolean not null default false,
+  frequency_hours integer not null default 24
+    check (frequency_hours between 1 and 720),
+  disabled_reason text,
+  last_checked_at timestamptz,
+  last_success_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.discovery_runs (
+  id uuid primary key default gen_random_uuid(),
+  trigger_type text not null
+    check (trigger_type in ('manual', 'scheduled', 'cli')),
+  dry_run boolean not null default true,
+  status text not null default 'running'
+    check (status in ('running', 'completed', 'partial', 'failed')),
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  sources_checked integer not null default 0 check (sources_checked >= 0),
+  pages_fetched integer not null default 0 check (pages_fetched >= 0),
+  candidates_found integer not null default 0 check (candidates_found >= 0),
+  candidates_created integer not null default 0 check (candidates_created >= 0),
+  candidates_updated integer not null default 0 check (candidates_updated >= 0),
+  duplicates integer not null default 0 check (duplicates >= 0),
+  errors integer not null default 0 check (errors >= 0),
+  error_summary text,
+  initiated_by uuid references public.profiles(id) on delete set null,
+  metadata jsonb not null default '{}'::jsonb
+);
+
+create table if not exists public.opportunity_candidates (
+  id uuid primary key default gen_random_uuid(),
+  source_id uuid references public.discovery_sources(id) on delete set null,
+  run_id uuid references public.discovery_runs(id) on delete set null,
+  status text not null default 'needs_review'
+    check (status in (
+      'pending', 'needs_review', 'approved', 'rejected', 'duplicate', 'expired'
+    )),
+  title text not null check (char_length(btrim(title)) between 1 and 500),
+  provider text,
+  description text,
+  category text,
+  stage public.stage_kind,
+  grades text[] not null default '{}',
+  education_systems text[] not null default '{}',
+  tracks text[] not null default '{}',
+  interests text[] not null default '{}',
+  governorates text[] not null default '{}',
+  deadline date,
+  application_url text check (
+    application_url is null or application_url ~* '^https://'
+  ),
+  source_url text not null check (source_url ~* '^https://'),
+  requirements text,
+  evidence jsonb not null default '{}'::jsonb,
+  warnings text[] not null default '{}',
+  confidence integer not null default 0 check (confidence between 0 and 100),
+  fingerprint text not null unique,
+  content_hash text,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  review_notes text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  approved_opportunity_id uuid
+    references public.opportunities(id) on delete set null,
+  extraction_method text not null default 'deterministic'
+    check (extraction_method in ('deterministic', 'gemini', 'manual')),
+  raw_excerpt text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists discovery_sources_enabled_checked_idx
+  on public.discovery_sources(enabled, last_checked_at);
+create index if not exists discovery_runs_started_idx
+  on public.discovery_runs(started_at desc);
+create index if not exists discovery_runs_status_idx
+  on public.discovery_runs(status, started_at desc);
+create index if not exists opportunity_candidates_status_deadline_idx
+  on public.opportunity_candidates(status, deadline);
+create index if not exists opportunity_candidates_source_idx
+  on public.opportunity_candidates(source_id, last_seen_at desc);
+create index if not exists opportunity_candidates_run_idx
+  on public.opportunity_candidates(run_id);
+create index if not exists opportunity_candidates_last_seen_idx
+  on public.opportunity_candidates(last_seen_at desc);
+
+drop trigger if exists discovery_sources_set_updated_at
+  on public.discovery_sources;
+create trigger discovery_sources_set_updated_at
+before update on public.discovery_sources
+for each row execute function public.set_updated_at();
+
+drop trigger if exists opportunity_candidates_set_updated_at
+  on public.opportunity_candidates;
+create trigger opportunity_candidates_set_updated_at
+before update on public.opportunity_candidates
+for each row execute function public.set_updated_at();
+
+alter table public.discovery_sources enable row level security;
+alter table public.discovery_runs enable row level security;
+alter table public.opportunity_candidates enable row level security;
+
+drop policy if exists discovery_sources_admin_all on public.discovery_sources;
+create policy discovery_sources_admin_all on public.discovery_sources
+for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists discovery_runs_admin_all on public.discovery_runs;
+create policy discovery_runs_admin_all on public.discovery_runs
+for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists opportunity_candidates_admin_all
+  on public.opportunity_candidates;
+create policy opportunity_candidates_admin_all
+  on public.opportunity_candidates
+for all using (public.is_admin()) with check (public.is_admin());
+
+revoke all on
+  public.discovery_sources,
+  public.discovery_runs,
+  public.opportunity_candidates
+from anon;
+
+-- Table privileges let an admin manage sources/runs/candidates through the
+-- Data API; the admin-only RLS policies above restrict every row operation
+-- to admins, so students can neither read nor write the review queue.
+grant select, insert, update, delete on
+  public.discovery_sources,
+  public.discovery_runs,
+  public.opportunity_candidates
+to authenticated;
+
+grant all on
+  public.discovery_sources,
+  public.discovery_runs,
+  public.opportunity_candidates
+to service_role;
+
+-- Conservative seed: official Egyptian sources only, HTML listing/home
+-- pages (no invented RSS/Atom feeds). A source is enabled only where the
+-- page plausibly lists announcements/courses; ISF stays disabled until an
+-- admin verifies the live listing page after its domain transition.
+-- ON CONFLICT DO NOTHING keeps admin edits intact on migration re-runs.
+insert into public.discovery_sources (
+  slug, name_ar, name_en, provider, url, parser_type,
+  allowed_domains, enabled, frequency_hours, disabled_reason
+) values
+  (
+    'mcit-news', 'وزارة الاتصالات وتكنولوجيا المعلومات',
+    'Ministry of Communications and Information Technology', 'MCIT',
+    'https://mcit.gov.eg/', 'html',
+    array['mcit.gov.eg'], true, 12, null
+  ),
+  (
+    'moe-news', 'وزارة التربية والتعليم والتعليم الفني',
+    'Ministry of Education and Technical Education', 'MOE',
+    'https://moe.gov.eg/what-s-on/news', 'html',
+    array['moe.gov.eg'], true, 24, null
+  ),
+  (
+    'mohesr-news', 'وزارة التعليم العالي والبحث العلمي',
+    'Ministry of Higher Education and Scientific Research', 'MOHESR',
+    'https://mohesr.gov.eg/en/all-news', 'html',
+    array['mohesr.gov.eg'], true, 24, null
+  ),
+  (
+    'emys', 'وزارة الشباب والرياضة', 'Ministry of Youth and Sports', 'EMYS',
+    'https://www.emys.gov.eg/', 'html',
+    array['emys.gov.eg'], true, 24, null
+  ),
+  (
+    'iti', 'معهد تكنولوجيا المعلومات', 'Information Technology Institute',
+    'ITI', 'https://iti.gov.eg/', 'html',
+    array['iti.gov.eg'], true, 24, null
+  ),
+  (
+    'mahara-tech-courses', 'مهارة-تك — كل الدورات',
+    'Mahara-Tech — All courses', 'ITI Mahara-Tech',
+    'https://maharatech.gov.eg/course/index.php?categoryid=1', 'html',
+    array['maharatech.gov.eg'], true, 72, null
+  ),
+  (
+    'nti', 'المعهد القومي للاتصالات',
+    'National Telecommunication Institute', 'NTI',
+    'https://www.nti.sci.eg/', 'html',
+    array['nti.sci.eg'], true, 24, null
+  ),
+  (
+    'isf', 'صندوق رعاية المبتكرين والنوابغ', 'Innovators Support Fund', 'ISF',
+    'https://www.isf.gov.eg/', 'html',
+    array['isf.gov.eg', 'isf.org.eg'], false, 24,
+    'Domain transition isf.org.eg -> isf.gov.eg; verify the live listing page and robots.txt before enabling.'
+  )
+on conflict (slug) do nothing;
+
+comment on table public.discovery_sources is
+  'Admin-approved official listing pages/feeds for opportunity discovery; enabled sources are fetched on their frequency, robots.txt permitting.';
+comment on table public.discovery_runs is
+  'One row per manual/scheduled/CLI discovery pass with counters; dry runs are not persisted by the backend.';
+comment on table public.opportunity_candidates is
+  'Extracted opportunity announcements awaiting admin review. Never student-visible and never auto-published; approval creates a separate opportunities row.';
 
 commit;

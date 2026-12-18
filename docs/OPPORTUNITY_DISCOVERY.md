@@ -1,0 +1,160 @@
+# اكتشاف الفرص — Opportunity Discovery
+
+نظام يجلب إعلانات الفرص من صفحات رسمية مصرية معتمدة، ويحوّلها إلى
+**مرشّحات للمراجعة** (`opportunity_candidates`) فقط. لا ينشر النظام أي فرصة
+تلقائيًا أبدًا: النشر قرار أدمن منفصل بعد مراجعة المصدر والموعد والأهلية.
+
+Discovery fetches announcements from admin-approved official Egyptian
+listing pages and turns them into **review candidates** only. It never
+creates or publishes an `opportunities` row; approval is a separate admin
+action after checking the source, deadline, and eligibility.
+
+## المتطلبات — Prerequisites
+
+1. طبّق هجرة قاعدة البيانات أولًا (مرة واحدة، من Supabase SQL Editor أو
+   `supabase db push`) — لم تُطبَّق تلقائيًا من هذا العمل:
+
+   `supabase/migrations/202612180001_student_workspace.sql`
+
+   تنشئ الهجرة جداول `discovery_sources` و`discovery_runs`
+   و`opportunity_candidates` مع RLS للأدمن فقط (`is_admin()`)، وتبذر مصادر
+   رسمية محافظة (MCIT، MOE، MOHESR، EMYS، ITI، Mahara-Tech، NTI مفعّلة؛
+   ISF معطّل حتى التحقق من صفحته بعد انتقال النطاق). إعادة تشغيل الهجرة لا
+   تمسح تعديلات الأدمن على المصادر (`ON CONFLICT DO NOTHING`).
+
+   Apply the migration first (once). It creates the three discovery tables
+   with admin-only RLS and seeds conservative official sources. This work
+   did **not** run live SQL.
+
+2. إعدادات الخادم (أسرار في بيئة الاستضافة فقط، لا في الريبو):
+
+   ```env
+   REPOSITORY_BACKEND=supabase
+   SUPABASE_URL=...
+   SUPABASE_SERVICE_ROLE_KEY=...   # server-only, bypasses RLS
+   DISCOVERY_ENABLED=true
+   DISCOVERY_MAX_SOURCES=10
+   DISCOVERY_MAX_PAGES=60
+   DISCOVERY_MAX_CANDIDATES_PER_SOURCE=25
+   DISCOVERY_TIMEOUT_SECONDS=15
+   DISCOVERY_MAX_RESPONSE_BYTES=2000000
+   DISCOVERY_USER_AGENT=SUMM-Discovery/1.0
+   DISCOVERY_RESPECT_ROBOTS=true
+   DISCOVERY_GEMINI_ENABLED=false  # optional, needs GEMINI_API_KEY too
+   DISCOVERY_GEMINI_MAX_CANDIDATES=10
+   ```
+
+## التشغيل اليدوي — Manual / dry-run
+
+الوضع الافتراضي دائمًا **dry-run**: يجلب ويستخرج ويطبع ملخص JSON دون أي
+كتابة في قاعدة البيانات. الكتابة تتطلب `--write` صراحة (CLI) أو
+`dry_run=false` (API).
+
+```bash
+cd backend
+python -m app.jobs.discover_opportunities                 # dry run, all enabled
+python -m app.jobs.discover_opportunities --source moe-news
+python -m app.jobs.discover_opportunities --max-sources 3 --max-pages 20
+python -m app.jobs.discover_opportunities --write         # persist candidates
+python -m app.jobs.discover_opportunities --scheduled --write
+```
+
+- `--scheduled` يحترم `frequency_hours` و`last_checked_at` لكل مصدر ولا
+  يفحص إلا المصادر المفعّلة المستحقة.
+- تسمية مصدر صراحة (`--source slug`) تفحصه حتى لو كان معطّلًا، لاختبار
+  الأدمن قبل التفعيل.
+- `--write` يرفض العمل على مخزن الذاكرة المحلي؛ يتطلب إعداد Supabase.
+
+واجهة الأدمن (JWT أدمن فقط، الطالب يحصل على 403):
+
+```http
+POST /api/v1/admin/discovery/run
+{ "dry_run": true, "source_slugs": ["mcit-news"], "max_sources": 5, "max_pages": 30 }
+```
+
+الرد ملخص التشغيل: `status` (`completed|partial|failed`)، عدّادات
+المصادر/الصفحات/المرشّحات (جديد/محدّث/مكرر/محفوظ)، أخطاء كل مصدر، ومعاينة
+المرشّحات. يُسجَّل التشغيل في سجل التدقيق (`discovery.run`).
+
+## الجدولة لاحقًا — Azure Container Apps Job (later)
+
+لا تُنشئ الجدولة قبل تطبيق الهجرة وتجربة dry-run ثم `--write` يدويًا مرة
+واحدة على الأقل. عند الجاهزية، أنشئ Job مجدولًا يستخدم نفس صورة الباك إند:
+
+- **Command:** `python -m app.jobs.discover_opportunities --scheduled --write`
+- **Schedule:** كل 6 ساعات مثلًا (`0 */6 * * *`)؛ التكرار الفعلي لكل مصدر
+  تحكمه `frequency_hours`، فالتشغيل الزائد يتخطى المصادر غير المستحقة.
+- **Scale:** نسخة واحدة كحد أقصى (`parallelism=1`, `replicaCompletionCount=1`)،
+  موارد صغيرة (0.25 vCPU / 0.5 GiB مثل خدمة الـ API الحالية)، مهلة تنفيذ
+  قصيرة (مثلًا 600 ثانية) وبدون إعادة محاولة عدوانية (`replicaRetryLimit=1`).
+- **Env/secrets:** نفس أسرار خدمة الـ API من Azure secrets/Key Vault
+  (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, اختياريًا `GEMINI_API_KEY`)
+  ومتغيرات `DISCOVERY_*` غير السرية. لا تضع أي سر في الريبو أو في تعريف
+  الـ Job كنص صريح.
+- راقب `discovery_runs` (`status`, `errors`, `error_summary`) و
+  `discovery_sources.last_error` بعد أول تشغيلات مجدولة.
+
+Create the scheduled job only after the migration is applied and a manual
+dry-run + one `--write` run look sane. One replica, small resources,
+secrets from Azure secret store — never in the repo.
+
+## سياسة المصادر وrobots — Source policy
+
+- مصادر رسمية فقط يضيفها/يقرّها الأدمن في `discovery_sources`. لا feeds
+  مخترعة: `parser_type` يكون `html` ما لم يوجد RSS/Atom/sitemap رسمي موثّق.
+- الجلب **https فقط** ومقيّد بـ `allowed_domains` لكل مصدر (النطاق نفسه أو
+  نطاقاته الفرعية)، وإعادة التوجيه تُعاد إعادة التحقق منها في كل خطوة.
+- يُحترم `robots.txt` دائمًا (`DISCOVERY_RESPECT_ROBOTS=true`): المنع يُطاع،
+  وغياب الملف (404) يعني لا قيود، وأي فشل آخر في جلبه يعني **عدم الجلب**
+  (fail-closed). يعرّف النظام نفسه بـ `SUMM-Discovery/1.0`.
+- حدود صارمة: مهلة لكل طلب، سقف لحجم الرد، سقف لعدد الصفحات والمصادر
+  والمرشّحات لكل مصدر في التشغيل الواحد. خطأ مصدر واحد لا يوقف الباقي
+  (النتيجة `partial`).
+- قبل تفعيل أي مصدر جديد: افتح صفحته يدويًا، تأكد أنها صفحة قائمة
+  إعلانات فعلية، راجع `robots.txt`، ثم شغّل dry-run بمصدر واحد وراجع
+  المرشّحات قبل `--write`.
+
+## الاستخراج والثقة — Extraction rules
+
+- **حتمي أولًا** (بدون أي تبعية جديدة): RSS/Atom/sitemap بـ XML، وHTML
+  بـ `html.parser` (عناوين، روابط، meta description، نص).
+- كلمات مفتاحية عربية/إنجليزية للصلة (منحة/مسابقة/تدريب/دورة/فتح باب
+  التقديم…)؛ الروابط غير ذات الصلة تُتجاهل.
+- **الموعد النهائي لا يُخترع**: يُستخرج فقط من تاريخ صريح بجوار عبارة موعد
+  (آخر موعد/الموعد النهائي/التقديم حتى/deadline/apply by…) بصيغ ISO أو
+  يوم/شهر/سنة أو أسماء شهور عربية/إنجليزية. تاريخ النشر ليس موعدًا نهائيًا.
+- المرحلة/الصف/النظام/الشعبة/التصنيف/الاهتمامات من كلمات صريحة فقط وضمن
+  تصنيف SUMM؛ الغامض أو غير المذكور يبقى فارغًا مع تحذير (`warnings`) وحالة
+  `needs_review`. «السنة النهائية» لا تُحوَّل إلى سنة محددة بالتخمين.
+- درجة الثقة (`confidence`) جمع شفاف موثّق في `evidence.confidence_parts`
+  وبسقف 95 — التحقق البشري دائمًا مطلوب.
+- منع التكرار: بصمة (`fingerprint`) من الرابط المُطبَّع + العنوان/الجهة/
+  الموعد، إضافة إلى مطابقة الرابط أو العنوان+الجهة ضد المرشّحات والفرص
+  الحالية (قراءة فقط). المكرر يُحفظ بحالة `duplicate` مع دليل `duplicate_of`.
+- المرشّح المرفوض/المعتمد **لا يُبعث من جديد**: إعادة اكتشافه تحدّث
+  `last_seen_at` ودليل المشاهدة فقط.
+
+### Gemini الاختياري — Optional Gemini
+
+مع `DISCOVERY_GEMINI_ENABLED=true` ومفتاح خادم، تُثرى المرشّحات
+`needs_review` فقط (بسقف لكل تشغيل) بطلب JSON صارم مؤسَّس على المقتطف.
+تُتحقق القيم ضد قوائم التصنيف، ولا يُقبل موعد أو أهلية (مرحلة/صف/نظام/
+شعبة) إلا إذا كانت صريحة أصلًا في المقتطف؛ العنوان/الجهة/الروابط/الوصف
+لا تأتي من Gemini أبدًا. أي فشل يعود للمرشّح الحتمي كما هو، ويُوثَّق
+المقبول/المرفوض في `evidence.gemini_*`.
+
+## سير مراجعة الأدمن — Review workflow
+
+1. شغّل dry-run وراجع المعاينة، ثم `--write` (أو `dry_run=false`).
+2. راجع `opportunity_candidates` بحالة `needs_review` ثم `pending`:
+   افتح `source_url`، تحقق من الموعد والأهلية الدقيقة (مرحلة/صف/نظام/
+   شعبة) ورابط التقديم، وصحّح الحقول الناقصة يدويًا. انتبه لتحذيرات مثل
+   `deadline_not_explicit` و`ambiguous_stage` و`possible_duplicate`.
+3. عند الاعتماد: أنشئ الفرصة الحقيقية من نموذج إدارة الفرص الحالي
+   (مسودة ثم نشر بقرارك)، وحدّث المرشّح إلى `approved` مع
+   `approved_opportunity_id` و`reviewed_by/at` وملاحظاتك.
+4. عند الرفض: `rejected` مع `review_notes` — لن يعيده الاكتشاف لاحقًا.
+5. `duplicate` و`expired` تبقى للتدقيق؛ لا تُنشر.
+
+الطلاب لا يرون أيًا من هذا: الجداول الثلاثة للأدمن فقط عبر RLS، والفرص
+المنشورة وحدها تصل للطالب ضمن عزل مرحلته/صفه/نظامه/شعبته كالمعتاد.

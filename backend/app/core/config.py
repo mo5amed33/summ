@@ -65,6 +65,28 @@ class Settings:
         self.whatsapp_deadline_template_language = os.getenv(
             "WHATSAPP_DEADLINE_TEMPLATE_LANGUAGE", "ar_EG"
         ).strip()
+        # Opportunity discovery (admin review only; never auto-publishes).
+        # All limits are hard caps enforced again in the discovery service.
+        self.discovery_enabled = _bool("DISCOVERY_ENABLED", True)
+        self.discovery_max_sources = _int("DISCOVERY_MAX_SOURCES", 10)
+        self.discovery_max_pages = _int("DISCOVERY_MAX_PAGES", 60)
+        self.discovery_max_candidates_per_source = _int(
+            "DISCOVERY_MAX_CANDIDATES_PER_SOURCE", 25
+        )
+        self.discovery_timeout_seconds = _float("DISCOVERY_TIMEOUT_SECONDS", 15.0)
+        self.discovery_max_response_bytes = _int(
+            "DISCOVERY_MAX_RESPONSE_BYTES", 2_000_000
+        )
+        self.discovery_user_agent = os.getenv(
+            "DISCOVERY_USER_AGENT", "SUMM-Discovery/1.0"
+        ).strip() or "SUMM-Discovery/1.0"
+        self.discovery_respect_robots = _bool("DISCOVERY_RESPECT_ROBOTS", True)
+        # Gemini enrichment is opt-in on top of a configured server key; the
+        # deterministic extractor always runs first and remains the fallback.
+        self.discovery_gemini_enabled = _bool("DISCOVERY_GEMINI_ENABLED")
+        self.discovery_gemini_max_candidates = _int(
+            "DISCOVERY_GEMINI_MAX_CANDIDATES", 10
+        )
         self.cors_origins = [
             origin.strip().rstrip("/")
             for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
@@ -82,6 +104,10 @@ class Settings:
             "supabase_service_role": bool(self.supabase_service_role_key),
             "supabase_jwt": bool(self.supabase_jwt_secret or self.supabase_jwks_url),
             "gemini": bool(self.gemini_api_key),
+            "discovery": bool(self.discovery_enabled),
+            "discovery_gemini": bool(
+                self.discovery_gemini_enabled and self.gemini_api_key
+            ),
             "whatsapp": bool(
                 self.whatsapp_verify_token
                 and self.whatsapp_app_secret
@@ -119,6 +145,22 @@ class Settings:
             errors.append("GEMINI_MAX_OUTPUT_TOKENS must be positive")
         if self.ai_daily_message_limit < 0 or self.ai_daily_tool_limit < 0:
             errors.append("AI daily limits cannot be negative")
+        if not 1 <= self.discovery_max_sources <= 50:
+            errors.append("DISCOVERY_MAX_SOURCES must be between 1 and 50")
+        if not 1 <= self.discovery_max_pages <= 500:
+            errors.append("DISCOVERY_MAX_PAGES must be between 1 and 500")
+        if not 1 <= self.discovery_max_candidates_per_source <= 200:
+            errors.append(
+                "DISCOVERY_MAX_CANDIDATES_PER_SOURCE must be between 1 and 200"
+            )
+        if self.discovery_timeout_seconds <= 0:
+            errors.append("DISCOVERY_TIMEOUT_SECONDS must be positive")
+        if not 10_000 <= self.discovery_max_response_bytes <= 20_000_000:
+            errors.append(
+                "DISCOVERY_MAX_RESPONSE_BYTES must be between 10000 and 20000000"
+            )
+        if self.discovery_gemini_max_candidates < 0:
+            errors.append("DISCOVERY_GEMINI_MAX_CANDIDATES cannot be negative")
         return errors
 
     def validate(self) -> None:
