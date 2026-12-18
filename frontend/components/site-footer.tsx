@@ -1,0 +1,256 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useLanguage } from "@/lib/i18n";
+import {
+  defaultFooterSettings,
+  isSafeExternalUrl,
+  isSafeFooterHref,
+  localizedFooterText,
+  normalizeFooterSettings,
+  type FooterLink,
+  type FooterSettings,
+} from "@/lib/site-settings";
+import { supabase } from "@/lib/supabase";
+
+const socialGlyphs: Record<string, string> = {
+  facebook: "f",
+  instagram: "◎",
+  x: "X",
+  twitter: "X",
+  youtube: "▶",
+  linkedin: "in",
+  tiktok: "♪",
+  whatsapp: "☎",
+  telegram: "➤",
+  github: "GH",
+  website: "↗",
+};
+
+function FooterAnchor({
+  link,
+  className,
+}: {
+  link: FooterLink;
+  className: string;
+}) {
+  const { language } = useLanguage();
+  const label = localizedFooterText(language, link.labelAr, link.labelEn);
+  if (!label || !isSafeFooterHref(link.href)) return null;
+
+  if (link.href.startsWith("/") && !link.href.startsWith("//")) {
+    return (
+      <Link href={link.href} className={className}>
+        {label}
+      </Link>
+    );
+  }
+
+  const external = /^https?:\/\//i.test(link.href);
+  return (
+    <a
+      href={link.href}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noreferrer" : undefined}
+      className={className}
+    >
+      {label}
+    </a>
+  );
+}
+
+export function SiteFooter() {
+  const { language, tr } = useLanguage();
+  const [settings, setSettings] = useState<FooterSettings>(defaultFooterSettings);
+  const year = new Date().getFullYear();
+
+  useEffect(() => {
+    let active = true;
+    async function loadSettings() {
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", "footer")
+        .maybeSingle();
+      // Before the migration is applied (or if the row is absent), the
+      // bundled defaults keep the public footer complete and safe.
+      if (!active || error || !data) return;
+      setSettings(normalizeFooterSettings(data.value));
+    }
+    void loadSettings();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const brandName =
+    localizedFooterText(language, settings.brandNameAr, settings.brandNameEn) ||
+    "SUMM";
+  const description = localizedFooterText(
+    language,
+    settings.descriptionAr,
+    settings.descriptionEn,
+  );
+  const copyright = (
+    localizedFooterText(language, settings.copyrightAr, settings.copyrightEn) ||
+    `© {year} ${brandName}.`
+  ).replaceAll("{year}", String(year));
+  const addresses = settings.addresses
+    .map((address) => localizedFooterText(language, address.ar, address.en))
+    .filter(Boolean);
+  const hasContact = Boolean(settings.email || settings.phone || addresses.length);
+  const socialLinks = settings.socialLinks.filter(
+    (link) =>
+      isSafeExternalUrl(link.url) &&
+      localizedFooterText(language, link.labelAr, link.labelEn),
+  );
+  const columns = settings.columns.filter(
+    (column) =>
+      localizedFooterText(language, column.titleAr, column.titleEn) &&
+      column.links.some(
+        (link) =>
+          localizedFooterText(language, link.labelAr, link.labelEn) &&
+          isSafeFooterHref(link.href),
+      ),
+  );
+
+  return (
+    <footer className="mt-10 overflow-hidden bg-[#0b1730] text-slate-200 [background-image:radial-gradient(circle_at_85%_0%,rgba(91,75,219,0.35),transparent_34%),radial-gradient(circle_at_0%_100%,rgba(45,212,191,0.16),transparent_30%)]">
+      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-7 sm:px-5 lg:pb-8">
+        <div className="grid min-w-0 gap-7 lg:grid-cols-[1.35fr_repeat(auto-fit,minmax(145px,1fr))]">
+          <div className="min-w-0">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center gap-2 text-lg font-extrabold text-white sm:text-xl"
+            >
+              <span
+                aria-hidden="true"
+                className="summ-float-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-lg"
+              >
+                ◎
+              </span>
+              <span className="break-words">{brandName}</span>
+            </Link>
+            {description && (
+              <p className="mt-2 max-w-sm break-words text-[15px] leading-7 text-slate-300">
+                {description}
+              </p>
+            )}
+            <div aria-hidden="true" className="mt-4 flex items-center gap-2">
+              <span className="h-2 w-10 rounded-full bg-violet-500" />
+              <span className="h-2 w-5 rounded-full bg-teal-300" />
+              <span className="h-2.5 w-2.5 rotate-45 rounded-[3px] bg-amber-300" />
+            </div>
+
+            {socialLinks.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {socialLinks.map((link, index) => {
+                  const label = localizedFooterText(
+                    language,
+                    link.labelAr,
+                    link.labelEn,
+                  );
+                  return (
+                    <a
+                      key={`${link.platform}-${link.url}-${index}`}
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={label}
+                      title={label}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[13px] font-extrabold text-slate-200 transition hover:border-violet-300 hover:bg-white/10 hover:text-white"
+                    >
+                      <span aria-hidden="true">
+                        {socialGlyphs[link.platform.toLowerCase()] ?? "↗"}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-7 lg:contents">
+            {columns.map((column, columnIndex) => {
+              const title = localizedFooterText(
+                language,
+                column.titleAr,
+                column.titleEn,
+              );
+              return (
+                <nav
+                  key={`${title}-${columnIndex}`}
+                  aria-label={title}
+                  className="min-w-0"
+                >
+                  <h2 className="break-words text-[15px] font-extrabold text-white">
+                    {title}
+                  </h2>
+                  <ul className="mt-2.5 grid gap-0.5">
+                    {column.links.map((link, linkIndex) => (
+                      <li key={`${link.href}-${linkIndex}`} className="min-w-0">
+                        <FooterAnchor
+                          link={link}
+                          className="inline-flex min-h-10 items-center break-words py-1 text-sm leading-6 text-slate-300 transition hover:text-white"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              );
+            })}
+
+            {hasContact && (
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-extrabold text-white">
+                  {tr("تواصل معنا", "Contact us")}
+                </h2>
+                <div className="mt-2.5 grid gap-1 text-sm leading-6 text-slate-300">
+                  {settings.email && (
+                    <a
+                      href={`mailto:${settings.email}`}
+                      className="inline-flex min-h-10 items-center break-all py-1 transition hover:text-white"
+                      dir="ltr"
+                    >
+                      {settings.email}
+                    </a>
+                  )}
+                  {settings.phone && (
+                    <a
+                      href={`tel:${settings.phone.replace(/[^\d+]/g, "")}`}
+                      className="inline-flex min-h-10 items-center break-words py-1 transition hover:text-white"
+                      dir="ltr"
+                    >
+                      {settings.phone}
+                    </a>
+                  )}
+                  {addresses.map((address, index) => (
+                    <p key={`${address}-${index}`} className="break-words py-1">
+                      {address}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-7 flex min-w-0 flex-col gap-2 border-t border-white/10 pt-4 text-sm leading-6 text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+          <p className="break-words">{copyright}</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <FooterAnchor
+              link={settings.privacy}
+              className="inline-flex min-h-10 items-center transition hover:text-white"
+            />
+            <FooterAnchor
+              link={settings.terms}
+              className="inline-flex min-h-10 items-center transition hover:text-white"
+            />
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

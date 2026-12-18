@@ -3,9 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { useLanguage } from "@/lib/i18n";
 
 export function LogoutButton({ className = "" }: { className?: string }) {
   const router = useRouter();
+  const { tr } = useLanguage();
   const [loading, setLoading] = useState(false);
 
   async function logout() {
@@ -23,7 +25,7 @@ export function LogoutButton({ className = "" }: { className?: string }) {
       disabled={loading}
       className={`font-bold text-violet-800 disabled:opacity-50 ${className}`}
     >
-      {loading ? "جاري تسجيل الخروج..." : "تسجيل الخروج"}
+      {loading ? tr("جاري تسجيل الخروج...", "Logging out...") : tr("تسجيل الخروج", "Log out")}
     </button>
   );
 }

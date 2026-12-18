@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AdminFooterEditor } from "@/components/admin-footer-editor";
 import { AdminOpportunityForm } from "@/components/admin-opportunity-form";
+import { AdminUniversityApps } from "@/components/admin-university-apps";
 import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -363,17 +365,37 @@ export default function AdminPage() {
   }
 
   return (
-    <section className="py-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-black">إدارة SUMM</h1>
-          <p className="mt-3 leading-7 text-slate-600">
-            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص وتراجع طلبات
-            تغيير المرحلة. النشر بيظهر الفرصة بس للطلاب المطابقين لاستهدافها.
+    <section className="py-4 sm:py-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">إدارة SUMM</h1>
+          <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">
+            أهلًا {admin.first_name || "بيك"}. من هنا تدير الفرص ودليل تطبيقات
+            الجامعة والفوتر وطلبات تغيير المرحلة.
           </p>
         </div>
-        <LogoutButton className="rounded-xl border border-violet-700 px-4 py-2" />
+        <LogoutButton className="min-h-11 rounded-full border border-violet-700 px-4 py-2" />
       </div>
+
+      <nav
+        aria-label="أقسام الإدارة"
+        className="mt-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {[
+          ["#opportunities-admin", "الفرص"],
+          ["#university-apps-admin", "تطبيقات الجامعة"],
+          ["#footer-editor", "الفوتر"],
+          ["#stage-requests-admin", "طلبات المرحلة"],
+        ].map(([href, label]) => (
+          <a
+            key={href}
+            href={href}
+            className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
 
       {message && (
         <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
@@ -381,10 +403,10 @@ export default function AdminPage() {
         </p>
       )}
 
-      <Card className="mt-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <Card id="opportunities-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-3xl font-black">الفرص</h2>
+            <h2 className="text-xl font-extrabold sm:text-2xl">الفرص</h2>
             <p className="mt-2 text-slate-600">
               {opportunities.length} فرصة إجمالًا •{" "}
               {opportunities.filter((item) => item.status === "published").length}{" "}
@@ -565,8 +587,11 @@ export default function AdminPage() {
         )}
       </Card>
 
-      <Card className="mt-8">
-        <h2 className="text-3xl font-black">طلبات تغيير المرحلة قيد المراجعة</h2>
+      <AdminUniversityApps adminId={admin.id} />
+      <AdminFooterEditor adminId={admin.id} />
+
+      <Card id="stage-requests-admin" className="mt-6 scroll-mt-20 p-4 sm:p-5">
+        <h2 className="text-xl font-extrabold sm:text-2xl">طلبات تغيير المرحلة قيد المراجعة</h2>
         <p className="mt-2 leading-7 text-slate-600">
           الموافقة بتحدّث بيانات الطالب المقفولة الأول، وبعد نجاحها بس بنعلّم
           الطلب كمقبول. الرفض مش بيغيّر بيانات الطالب.

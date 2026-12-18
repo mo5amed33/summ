@@ -1,0 +1,66 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+export type Language = "ar" | "en";
+
+type LanguageContextValue = {
+  language: Language;
+  locale: "ar-EG" | "en-US";
+  dir: "rtl" | "ltr";
+  setLanguage: (language: Language) => void;
+  tr: (arabic: string, english: string) => string;
+};
+
+const STORAGE_KEY = "summ-language";
+const LanguageContext = createContext<LanguageContextValue>({
+  language: "ar",
+  locale: "ar-EG",
+  dir: "rtl",
+  setLanguage: () => undefined,
+  tr: (arabic) => arabic,
+});
+
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  const [language, setLanguageState] = useState<Language>("ar");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === "en" || saved === "ar") setLanguageState(saved);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+  }, [language]);
+
+  const setLanguage = useCallback((next: Language) => {
+    setLanguageState(next);
+    window.localStorage.setItem(STORAGE_KEY, next);
+  }, []);
+
+  const value = useMemo<LanguageContextValue>(
+    () => ({
+      language,
+      locale: language === "ar" ? "ar-EG" : "en-US",
+      dir: language === "ar" ? "rtl" : "ltr",
+      setLanguage,
+      tr: (arabic, english) => (language === "ar" ? arabic : english),
+    }),
+    [language, setLanguage],
+  );
+
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+}
+
+export function useLanguage() {
+  return useContext(LanguageContext);
+}

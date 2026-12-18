@@ -59,6 +59,12 @@ class Settings:
         self.whatsapp_app_secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
         self.whatsapp_access_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
         self.whatsapp_phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        self.whatsapp_deadline_template_name = os.getenv(
+            "WHATSAPP_DEADLINE_TEMPLATE_NAME", "summ_deadline_reminder"
+        ).strip()
+        self.whatsapp_deadline_template_language = os.getenv(
+            "WHATSAPP_DEADLINE_TEMPLATE_LANGUAGE", "ar_EG"
+        ).strip()
         self.cors_origins = [
             origin.strip().rstrip("/")
             for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")

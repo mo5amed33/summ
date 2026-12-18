@@ -4,9 +4,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiUrl, backendAuthHeaders } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n";
 
 export default function AssistantPage() {
-  const [message, setMessage] = useState("إيه الفرص المناسبة ليا؟");
+  const { language, tr } = useLanguage();
+  const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -19,41 +21,48 @@ export default function AssistantPage() {
           "Content-Type": "application/json",
           ...(await backendAuthHeaders()),
         },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({
+          message:
+            language === "en"
+              ? `Please reply in English. ${message || "What opportunities are right for me?"}`
+              : message || "إيه الفرص المناسبة ليا؟",
+          language,
+        }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
-        setAnswer("لازم تسجل دخولك الأول عشان بوصلة تقدر تشوف الفرص المناسبة لبياناتك.");
+        setAnswer(tr("لازم تسجل دخولك الأول عشان بوصلة تقدر تشوف الفرص المناسبة لبياناتك.", "Log in first so Bousala can see opportunities matching your profile."));
       } else if (response.status === 409) {
-        setAnswer("كمّل بياناتك الأول، وبعدها بوصلة هتقدر ترد من الفرص المناسبة لمرحلتك وصفك.");
+        setAnswer(tr("كمّل بياناتك الأول، وبعدها بوصلة هتقدر ترد من الفرص المناسبة لمرحلتك وصفك.", "Complete your profile first so Bousala can answer from opportunities matching your stage and grade."));
       } else if (response.status === 429) {
-        setAnswer("وصلت لحد استخدام بوصلة النهارده. جرّب تاني بكرة أو تواصل مع الدعم.");
+        setAnswer(tr("وصلت لحد استخدام بوصلة النهارده. جرّب تاني بكرة أو تواصل مع الدعم.", "You reached today’s Bousala limit. Try again tomorrow or contact support."));
       } else if (!response.ok) {
-        setAnswer("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.");
+        setAnswer(tr("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.", "Bousala is unavailable right now. Try again shortly."));
       } else {
-        setAnswer(data.answer ?? "تعذر الحصول على رد.");
+        setAnswer(data.answer ?? tr("تعذر الحصول على رد.", "Could not get a reply."));
       }
     } catch {
-      setAnswer("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.");
+      setAnswer(tr("بوصلة غير متاحة حاليًا. جرّب تاني بعد شوية.", "Bousala is unavailable right now. Try again shortly."));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <section className="mx-auto max-w-3xl py-8">
-      <h1 className="text-4xl font-black">بوصلة</h1>
-      <p className="mt-3 text-slate-600">مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.</p>
-      <Card className="mt-8">
+    <section className="mx-auto max-w-3xl py-4 sm:py-6">
+      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">{tr("بوصلة", "Bousala")}</h1>
+      <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM’s assistant answers only from opportunities visible to your profile.")}</p>
+      <Card className="mt-4">
         <textarea
-          className="min-h-32 w-full rounded-xl border border-slate-300 p-4"
+          className="min-h-24 w-full rounded-2xl border border-slate-300 p-3.5 text-base leading-6 outline-none focus:border-violet-600 focus:ring-4 focus:ring-violet-100"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
+          placeholder={tr("إيه الفرص المناسبة ليا؟", "What opportunities are right for me?")}
         />
         <Button className="mt-4" onClick={ask} disabled={loading}>
-          {loading ? "جاري التفكير..." : "اسأل بوصلة"}
+          {loading ? tr("جاري التفكير...", "Thinking...") : tr("اسأل بوصلة", "Ask Bousala")}
         </Button>
-        {answer && <p className="mt-5 rounded-2xl bg-violet-50 p-5 leading-8">{answer}</p>}
+        {answer && <p className="mt-4 rounded-2xl bg-violet-50 p-4 text-[15px] leading-7">{answer}</p>}
       </Card>
     </section>
   );

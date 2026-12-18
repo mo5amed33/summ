@@ -127,3 +127,6 @@ class ToolExecute(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
+    # UI language. The assistant route should use this to select the reply
+    # language while keeping the same segment-isolation checks.
+    language: str = Field(default="ar", pattern="^(ar|en)$")

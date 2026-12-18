@@ -1,0 +1,359 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { LogoutButton } from "@/components/logout-button";
+import {
+  ChoiceCards,
+  MessageBanner,
+  StateCard,
+  WorkspaceHeader,
+  inputClass,
+  labelClass,
+  secondaryButtonClass,
+  useWorkspaceProfile,
+} from "@/components/workspace-ui";
+import {
+  friendlyWorkspaceError,
+  preferenceColumns,
+  type StudyReminderPreferences,
+} from "@/lib/student-workspace";
+import { supabase } from "@/lib/supabase";
+import { useLanguage } from "@/lib/i18n";
+
+type SettingsForm = {
+  whatsapp_number: string;
+  whatsapp_opt_in: boolean;
+  timezone: string;
+  reminder_mode: StudyReminderPreferences["reminder_mode"];
+  remind_hours_before: string;
+  study_time: string;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  whatsapp_enabled: boolean;
+  daily_digest_enabled: boolean;
+  daily_digest_time: string;
+};
+
+const defaultForm: SettingsForm = {
+  whatsapp_number: "",
+  whatsapp_opt_in: false,
+  timezone: "Africa/Cairo",
+  reminder_mode: "both",
+  remind_hours_before: "24",
+  study_time: "20:00",
+  quiet_hours_start: "23:00",
+  quiet_hours_end: "08:00",
+  whatsapp_enabled: false,
+  daily_digest_enabled: false,
+  daily_digest_time: "09:00",
+};
+
+function timeValue(value: string | null, fallback: string) {
+  return value ? value.slice(0, 5) : fallback;
+}
+
+export default function SettingsPage() {
+  const { profile, setProfile, loadingProfile, profileError } = useWorkspaceProfile();
+  const { language, locale, tr } = useLanguage();
+  const [form, setForm] = useState<SettingsForm>(defaultForm);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+
+  useEffect(() => {
+    if (!profile || !supabase) return;
+    let active = true;
+    async function load() {
+      setLoading(true);
+      const { data, error } = await supabase!
+        .from("study_reminder_preferences")
+        .select(preferenceColumns)
+        .eq("user_id", profile!.id)
+        .maybeSingle();
+      if (!active) return;
+      if (error) {
+        setMessage(friendlyWorkspaceError(error, "تعذر تحميل إعدادات التذكير."));
+        setMessageTone("error");
+      } else {
+        const preferences = data as StudyReminderPreferences | null;
+        setForm({
+          whatsapp_number: profile!.whatsapp_number ?? "",
+          whatsapp_opt_in: profile!.whatsapp_opt_in,
+          timezone: preferences?.timezone ?? "Africa/Cairo",
+          reminder_mode: preferences?.reminder_mode ?? "both",
+          remind_hours_before: String(preferences?.remind_hours_before ?? 24),
+          study_time: timeValue(preferences?.study_time ?? null, "20:00"),
+          quiet_hours_start: timeValue(preferences?.quiet_hours_start ?? null, "23:00"),
+          quiet_hours_end: timeValue(preferences?.quiet_hours_end ?? null, "08:00"),
+          whatsapp_enabled: preferences?.whatsapp_enabled ?? false,
+          daily_digest_enabled: preferences?.daily_digest_enabled ?? false,
+          daily_digest_time: timeValue(preferences?.daily_digest_time ?? null, "09:00"),
+        });
+      }
+      setLoading(false);
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!profile || !supabase || saving) return;
+
+    const normalizedNumber = form.whatsapp_number.replace(/[\s()-]/g, "");
+    const wantsWhatsApp = form.whatsapp_enabled || form.whatsapp_opt_in;
+    if (wantsWhatsApp && !/^\+[1-9]\d{7,14}$/.test(normalizedNumber)) {
+      setMessage("اكتب رقم WhatsApp بصيغة دولية صحيحة، مثال: +2010xxxxxxxx");
+      setMessageTone("error");
+      return;
+    }
+    const hours = Number(form.remind_hours_before);
+    if (!Number.isInteger(hours) || hours < 0 || hours > 720) {
+      setMessage("عدد ساعات التذكير لازم يكون بين 0 و720.");
+      setMessageTone("error");
+      return;
+    }
+    if (form.reminder_mode !== "hours_before" && !form.study_time) {
+      setMessage("اختر وقت المذاكرة اللي تحب التذكير يوصلك فيه.");
+      setMessageTone("error");
+      return;
+    }
+    if (
+      (form.quiet_hours_start && !form.quiet_hours_end) ||
+      (!form.quiet_hours_start && form.quiet_hours_end) ||
+      (form.quiet_hours_start && form.quiet_hours_start === form.quiet_hours_end)
+    ) {
+      setMessage("راجع بداية ونهاية ساعات الهدوء.");
+      setMessageTone("error");
+      return;
+    }
+
+    setSaving(true);
+    setMessage("");
+    const profileResult = await supabase
+      .from("profiles")
+      .update({
+        whatsapp_number: normalizedNumber || null,
+        whatsapp_opt_in: form.whatsapp_enabled && form.whatsapp_opt_in,
+        notification_channel: form.whatsapp_enabled ? "whatsapp" : "web",
+        reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
+      })
+      .eq("id", profile.id);
+    if (profileResult.error) {
+      setSaving(false);
+      setMessage(friendlyWorkspaceError(profileResult.error, "تعذر حفظ رقم WhatsApp."));
+      setMessageTone("error");
+      return;
+    }
+
+    const preferencesResult = await supabase.from("study_reminder_preferences").upsert(
+      {
+        user_id: profile.id,
+        timezone: form.timezone,
+        reminder_mode: form.reminder_mode,
+        remind_hours_before: hours,
+        study_time: form.reminder_mode === "hours_before" ? null : form.study_time,
+        quiet_hours_start: form.quiet_hours_start || null,
+        quiet_hours_end: form.quiet_hours_end || null,
+        whatsapp_enabled: form.whatsapp_enabled && form.whatsapp_opt_in,
+        daily_digest_enabled: form.daily_digest_enabled,
+        daily_digest_time: form.daily_digest_enabled ? form.daily_digest_time : null,
+      },
+      { onConflict: "user_id" },
+    );
+    setSaving(false);
+    if (preferencesResult.error) {
+      setMessage(friendlyWorkspaceError(preferencesResult.error, "تعذر حفظ إعدادات التذكير."));
+      setMessageTone("error");
+      return;
+    }
+
+    setProfile({
+      ...profile,
+      whatsapp_number: normalizedNumber || null,
+      whatsapp_opt_in: form.whatsapp_enabled && form.whatsapp_opt_in,
+      notification_channel: form.whatsapp_enabled ? "whatsapp" : "web",
+    });
+    setMessage(
+      form.whatsapp_enabled
+        ? "تم حفظ إعداداتك. هنبعت تذكيرات WhatsApp حسب مواعيدك وساعات الهدوء بعد تفعيل خدمة الرسائل."
+        : "تم حفظ إعداداتك، وتذكيرات WhatsApp متوقفة.",
+    );
+    setMessageTone("success");
+  }
+
+  if (loadingProfile || loading) {
+    return <StateCard title={tr("جاري تحميل الإعدادات...", "Loading settings...")} description={tr("بنراجع تفضيلات التذكير بتاعتك.", "Checking your reminder preferences.")} />;
+  }
+  if (profileError) return <StateCard title={tr("تعذر فتح الإعدادات", "Could not open Settings")} description={profileError} />;
+
+  return (
+    <section className="mx-auto max-w-3xl py-4 sm:py-6">
+      <WorkspaceHeader
+        title={tr("الإعدادات", "Settings")}
+        description={tr("ظبط وقت المذاكرة وتذكيرات الديدلاين على WhatsApp. مش هنبعت أي رسالة من غير موافقتك، وتقدر توقفها في أي وقت.", "Set your study time and WhatsApp deadline reminders. Nothing is sent without your consent, and you can stop it anytime.")}
+      />
+      <MessageBanner message={message} tone={messageTone} />
+
+      <Card className="mt-4 p-4 sm:p-5">
+        <h2 className="text-xl font-extrabold">تذكيرات الكورسات والمهام</h2>
+        <form className="mt-4 grid min-w-0 gap-4" onSubmit={submit}>
+          <label className={labelClass}>
+            {tr("رقم WhatsApp بالصيغة الدولية", "WhatsApp number (international format)")}
+            <input
+              className={inputClass}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              dir="ltr"
+              value={form.whatsapp_number}
+              onChange={(event) => setForm({ ...form, whatsapp_number: event.target.value })}
+              placeholder="+2010xxxxxxxx"
+            />
+          </label>
+
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              checked={form.whatsapp_enabled}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  whatsapp_enabled: event.target.checked,
+                  whatsapp_opt_in: event.target.checked ? form.whatsapp_opt_in : false,
+                })
+              }
+            />
+            تفعيل تذكيرات WhatsApp للمهام والديدلاين
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              checked={form.whatsapp_opt_in}
+              disabled={!form.whatsapp_enabled}
+              onChange={(event) => setForm({ ...form, whatsapp_opt_in: event.target.checked })}
+            />
+            أوافق على استلام رسائل تذكير مخصصة من SUMM على الرقم ده
+          </label>
+
+          <ChoiceCards
+            label={tr("إمتى نفكرك؟", "When should we remind you?")}
+            value={form.reminder_mode}
+            onChange={(reminder_mode) => setForm({ ...form, reminder_mode })}
+            options={[
+              { value: "hours_before", label: "قبل الموعد", hint: "بعد عدد ساعات" },
+              { value: "study_time", label: "وقت المذاكرة", hint: "في يوم الاستحقاق" },
+              { value: "both", label: "الاتنين", hint: "تذكيرين" },
+            ]}
+          />
+
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <label className={labelClass}>
+              {tr("التذكير قبل الموعد بكام ساعة؟", "Remind me how many hours before?")}
+              <input
+                className={inputClass}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max="720"
+                value={form.remind_hours_before}
+                onChange={(event) => setForm({ ...form, remind_hours_before: event.target.value })}
+              />
+            </label>
+            <label className={labelClass}>
+              {tr("وقت المذاكرة", "Study time")}
+              <input
+                className={inputClass}
+                type="time"
+                value={form.study_time}
+                onChange={(event) => setForm({ ...form, study_time: event.target.value })}
+              />
+            </label>
+          </div>
+
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <label className={labelClass}>
+              {tr("بداية ساعات الهدوء", "Quiet hours start")}
+              <input
+                className={inputClass}
+                type="time"
+                value={form.quiet_hours_start}
+                onChange={(event) => setForm({ ...form, quiet_hours_start: event.target.value })}
+              />
+            </label>
+            <label className={labelClass}>
+              {tr("نهاية ساعات الهدوء", "Quiet hours end")}
+              <input
+                className={inputClass}
+                type="time"
+                value={form.quiet_hours_end}
+                onChange={(event) => setForm({ ...form, quiet_hours_end: event.target.value })}
+              />
+            </label>
+          </div>
+
+          <label className={labelClass}>
+            {tr("المنطقة الزمنية", "Time zone")}
+            <select
+              className={inputClass}
+              value={form.timezone}
+              onChange={(event) => setForm({ ...form, timezone: event.target.value })}
+            >
+              <option value="Africa/Cairo">القاهرة (Africa/Cairo)</option>
+              <option value="Asia/Riyadh">الرياض (Asia/Riyadh)</option>
+              <option value="Asia/Dubai">دبي (Asia/Dubai)</option>
+              <option value="Europe/London">لندن (Europe/London)</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </label>
+
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] font-bold leading-7">
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 shrink-0 accent-violet-700"
+              checked={form.daily_digest_enabled}
+              onChange={(event) => setForm({ ...form, daily_digest_enabled: event.target.checked })}
+            />
+            ملخص يومي بالمطلوب النهارده
+          </label>
+          {form.daily_digest_enabled && (
+            <label className={labelClass}>
+              {tr("وقت الملخص اليومي", "Daily summary time")}
+              <input
+                className={inputClass}
+                type="time"
+                value={form.daily_digest_time}
+                onChange={(event) => setForm({ ...form, daily_digest_time: event.target.value })}
+              />
+            </label>
+          )}
+
+          <Button type="submit" disabled={saving} className="w-full min-[430px]:w-auto">
+            {saving ? tr("جاري الحفظ...", "Saving...") : tr("حفظ الإعدادات", "Save settings")}
+          </Button>
+        </form>
+      </Card>
+
+      <Card className="mt-3 p-4 sm:p-5">
+        <h2 className="text-xl font-black">الحساب والبيانات الأكاديمية</h2>
+        <p className="mt-2 leading-7 text-slate-600">
+          مرحلتك وصفك ونظام تعليمك مقفولين لحماية العزل. تغييرهم بيتم بطلب مراجعة، لكن اهتماماتك تقدر تغيرها من فرصي.
+        </p>
+        <div className="mt-4 flex flex-col gap-2 min-[430px]:flex-row min-[430px]:flex-wrap">
+          <Link href="/stage-change-request" className={secondaryButtonClass}>
+            {tr("طلب تغيير المرحلة", "Request a stage change")}
+          </Link>
+          <LogoutButton className="inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2" />
+        </div>
+      </Card>
+    </section>
+  );
+}

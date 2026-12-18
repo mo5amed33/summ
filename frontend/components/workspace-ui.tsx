@@ -1,0 +1,167 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { Card } from "@/components/ui/card";
+import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
+import { supabase } from "@/lib/supabase";
+
+export const inputClass =
+  "min-h-11 w-full min-w-0 rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-base leading-6 outline-none transition focus:border-violet-600 focus:ring-4 focus:ring-violet-100";
+export const labelClass = "grid min-w-0 gap-1.5 text-[15px] font-bold text-slate-800";
+export const secondaryButtonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-4 py-2 text-center font-bold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50";
+export const dangerButtonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-red-300 px-4 py-2 text-center font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50";
+
+export function useWorkspaceProfile() {
+  const router = useRouter();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [profileError, setProfileError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      if (!supabase) {
+        if (active) {
+          setProfileError("Supabase غير مضبوط بعد.");
+          setLoadingProfile(false);
+        }
+        return;
+      }
+      const user = await getCurrentUser();
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+      try {
+        const loaded = await ensureProfile(user);
+        if (!loaded.onboarding_completed) {
+          router.replace("/onboarding");
+          return;
+        }
+        if (active) setProfile(loaded);
+      } catch {
+        if (active) setProfileError("تعذر تحميل حسابك الآن. حدّث الصفحة وحاول تاني.");
+      } finally {
+        if (active) setLoadingProfile(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  return { profile, setProfile, loadingProfile, profileError };
+}
+
+export function WorkspaceHeader({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="summ-enter flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0">
+        <div aria-hidden="true" className="mb-2 flex items-center gap-1.5">
+          <span className="summ-float-soft block h-2.5 w-2.5 rounded-full bg-violet-600" />
+          <span className="block h-2 w-7 rounded-full bg-violet-200" />
+          <span className="block h-2.5 w-2.5 rotate-45 rounded-[3px] bg-amber-300" />
+        </div>
+        <h1 className="break-words text-[22px] font-extrabold leading-7 sm:text-2xl">{title}</h1>
+        <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">{description}</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+export function StateCard({
+  title,
+  description,
+  actionHref,
+  actionLabel,
+}: {
+  title: string;
+  description: string;
+  actionHref?: string;
+  actionLabel?: string;
+}) {
+  return (
+    <Card className="mt-4 overflow-hidden p-4 sm:p-5">
+      <div aria-hidden="true" className="mb-3 flex items-center gap-2">
+        <span className="summ-float-soft flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-lg text-violet-800">◎</span>
+        <span className="h-2 w-10 rounded-full bg-violet-100" />
+        <span className="h-2 w-5 rounded-full bg-amber-200" />
+      </div>
+      <h2 className="text-lg font-extrabold sm:text-xl">{title}</h2>
+      <p className="mt-2 leading-7 text-slate-600">{description}</p>
+      {actionHref && actionLabel && (
+        <Link href={actionHref} className={`${secondaryButtonClass} mt-4`}>
+          {actionLabel}
+        </Link>
+      )}
+    </Card>
+  );
+}
+
+export function MessageBanner({ message, tone = "info" }: { message: string; tone?: "info" | "error" | "success" }) {
+  if (!message) return null;
+  const classes =
+    tone === "error"
+      ? "bg-red-50 text-red-900"
+      : tone === "success"
+        ? "bg-emerald-50 text-emerald-900"
+        : "bg-amber-50 text-amber-900";
+  return (
+    <p role={tone === "error" ? "alert" : "status"} className={`mt-4 break-words rounded-2xl p-3.5 text-[15px] leading-6 ${classes}`}>
+      {message}
+    </p>
+  );
+}
+
+export function ChoiceCards<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Array<{ value: T; label: string; hint?: string }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 font-bold text-slate-800">{label}</legend>
+      <div className="grid grid-cols-2 gap-2 min-[430px]:grid-cols-4">
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onChange(option.value)}
+              className={`min-h-11 min-w-0 rounded-full border px-3 py-2 text-[15px] font-bold leading-5 transition ${
+                selected
+                  ? "border-violet-700 bg-violet-700 text-white"
+                  : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
+              }`}
+            >
+              <span className="block break-words">{option.label}</span>
+              {option.hint && <span className="block text-xs font-normal opacity-80">{option.hint}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}

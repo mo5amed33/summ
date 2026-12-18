@@ -1,0 +1,131 @@
+# SUMM student workspace
+
+This update adds the mobile-first student workspace: hamburger drawer,
+bottom navigation, notes, courses, deadline tracking, reminder settings,
+and the university-only applications directory.
+
+## Database
+
+Apply this migration once, after the foundation migration:
+
+```text
+supabase/migrations/202612180001_student_workspace.sql
+```
+
+It creates:
+
+- `courses`
+- `course_tasks`
+- `notes`
+- `study_reminder_preferences`
+- `notification_jobs`
+- `notification_deliveries`
+- `university_apps`
+- `saved_university_apps`
+- `site_settings`
+
+Personal rows are owner-only through RLS. Notification jobs and deliveries
+are owner-readable but backend-written. University applications are visible
+only to an onboarded university profile whose exact year (`grade`),
+faculty/track, and education system match the app's eligibility arrays. An
+empty eligibility array means unrestricted within that dimension; it never
+makes the directory visible to youth or secondary profiles.
+
+No university applications are seeded. The admin page now provides full
+create/edit/delete/publish/archive CRUD for the directory, including exact
+eligibility arrays, registration steps/requirements, links, pricing, sort
+order, and verification fields. The UI only allows publishing when the entry
+is marked verified and has a source URL plus `last_verified_at`.
+
+`site_settings` stores the editable footer under `key='footer'` as structured
+JSON. It is publicly readable (including signed-out visitors) and writable
+only by admins through RLS. The migration seeds safe SUMM defaults with empty
+contact/social fields; Mohamed can add his real email, phone, addresses,
+social links, ordered bilingual link columns, privacy/terms links, and
+copyright text from `/admin`. If the table/row is unavailable before the
+migration is applied, the frontend renders bundled defaults.
+
+## Frontend routes
+
+- `/courses` — personal course CRUD.
+- `/deadlines` — task/deadline CRUD, today/week/overdue filters, and a
+  deterministic weekly plan from stored due dates and priorities.
+- `/notes` — private notes, optional course link, pinning, and search.
+- `/university-apps` — university-only directory and saved apps.
+- `/settings` — WhatsApp number/opt-in, reminder mode, study time, quiet
+  hours, timezone, and daily-digest preference.
+
+The drawer contains فرصي، بوصلة، ملاحظاتي، متابعة المواعيد، كورساتي،
+دليل تطبيقات الجامعة (university profiles only), الإعدادات, and logout.
+The mobile bottom navigation contains فرصي، بوصلة، مواعيدي، كورساتي and
+respects the device safe area.
+
+## WhatsApp reminder scheduler
+
+The scheduler is intentionally separate from `app.main` and
+`app.services.repository`:
+
+- `app/services/notifications.py` — deterministic trigger calculation,
+  timezone/quiet-hours handling, opt-in checks, idempotency keys, Arabic
+  fallback copy, Meta text/template payloads, and the processor.
+- `app/services/notification_store.py` — Supabase PostgREST candidate
+  loading and atomic job claiming/delivery ledger writes.
+- `app/jobs/send_course_reminders.py` — scheduler entrypoint.
+
+Dry run (default; no job claims and no Meta calls):
+
+```bash
+cd backend
+python -m app.jobs.send_course_reminders
+```
+
+Actual sending, after Meta credentials and the approved template exist:
+
+```bash
+cd backend
+python -m app.jobs.send_course_reminders --send
+```
+
+Run the `--send` command every five minutes from an Azure Container Apps
+Job or another scheduler, using the same backend image and server-only
+environment variables as `summ-api`:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`)
+- `WHATSAPP_ACCESS_TOKEN`
+- `WHATSAPP_PHONE_NUMBER_ID`
+- `WHATSAPP_DEADLINE_TEMPLATE_NAME`
+- `WHATSAPP_DEADLINE_TEMPLATE_LANGUAGE`
+
+Outside Meta's 24-hour customer-service window, the approved utility
+template body parameters are:
+
+1. Course name
+2. Required task
+3. Time remaining
+4. Direct lesson/task link
+
+Inside the 24-hour window, the processor sends concise free-form Arabic
+text with the same fields. `study_reminder_preferences.whatsapp_last_inbound_at`
+must be updated by the future WhatsApp webhook handler when a student
+messages SUMM; until then, reminders safely use the approved template path.
+
+Gemini is optional. The processor accepts an injected summarizer, but the
+scheduler currently passes `None`, so the deterministic Arabic fallback is
+used and no deadline can be invented by a model. A later integration can
+summarize/prioritize the already-authorized task list while keeping the
+deterministic eligibility and scheduling logic unchanged.
+
+## Mobile acceptance checks
+
+The workspace is designed for 360px, 390px, and 430px widths:
+
+- No intentional horizontal page scroll; long Arabic/URLs wrap.
+- Header is compact (56px content height plus safe-area inset).
+- Drawer rows and primary actions use approximately 44px touch targets.
+- Bottom navigation includes `env(safe-area-inset-bottom)`.
+- Form controls use 16px text to avoid iOS focus zoom.
+- Cards use 16–20px radius and compact padding; layouts collapse to one
+  column before expanding on larger screens.
+- Filter chips may scroll horizontally within their own row without making
+  the page scroll sideways.
