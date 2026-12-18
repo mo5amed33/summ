@@ -49,11 +49,11 @@ export function CollapsibleSection({
         aria-controls={panelId}
         aria-label={`${title} — ${open ? tr("اطوِ القسم", "Collapse section") : tr("افتح القسم", "Expand section")}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 w-full items-center justify-between gap-2.5 px-2.5 py-1.5 text-start"
+        className="summ-row w-full justify-between text-start"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           {icon && <PastelIcon name={icon} tone={tone} />}
-          <span className="truncate text-[15px] font-extrabold">{title}</span>
+          <span className="summ-row-title truncate">{title}</span>
           {badge && (
             <span className="shrink-0 rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-extrabold text-white">
               {badge}

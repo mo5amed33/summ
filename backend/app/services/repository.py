@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from threading import RLock
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -10,6 +10,7 @@ import httpx
 from fastapi import Depends
 
 from app.core.config import Settings, get_settings
+from app.core.time import cairo_day_bounds_utc, cairo_today
 from app.domain.models import Opportunity, Profile, Role, Stage, now
 
 
@@ -132,7 +133,7 @@ def opportunity_matches_student(item: Opportunity, profile: Profile) -> bool:
         profile.role in {Role.student, Role.admin}
         and profile.onboarding_completed
         and item.status == "published"
-        and item.deadline >= date.today()
+        and item.deadline >= cairo_today()
         and item.stage == profile.stage
         and profile.grade in item.grades
         and (not item.education_systems or profile.education_system in item.education_systems)
@@ -164,7 +165,7 @@ class InMemoryRepository:
                 role=Role.admin, onboarding_completed=True,
             ),
         }
-        deadline = date.today() + timedelta(days=14)
+        deadline = cairo_today() + timedelta(days=14)
         self.opportunities: dict[str, Opportunity] = {
             "opp-secondary-ai": Opportunity(
                 id="opp-secondary-ai", title="تدريب أساسيات الذكاء الاصطناعي",
@@ -291,7 +292,7 @@ class InMemoryRepository:
         self.saved.add((user_id, opportunity_id))
 
     def create_reminder(self, profile: Profile, opportunity: Opportunity, days_before: int) -> dict[str, Any]:
-        remind_at = datetime.combine(opportunity.deadline, datetime.min.time(), tzinfo=timezone.utc) - timedelta(days=days_before)
+        remind_at = cairo_day_bounds_utc(opportunity.deadline)[0] - timedelta(days=days_before)
         item = {
             "id": str(uuid4()), "user_id": profile.id, "opportunity_id": opportunity.id,
             "remind_at": remind_at.isoformat(), "channel": profile.notification_channel,
@@ -324,13 +325,24 @@ class InMemoryRepository:
         })
 
     def usage_count_today(self, user_id: str, kind_prefix: str) -> int:
-        today = now().date().isoformat()
-        return sum(
-            int(record["quantity"]) for record in self.usage_records
-            if record["user_id"] == user_id
-            and str(record["kind"]).startswith(kind_prefix)
-            and str(record["created_at"]).startswith(today)
-        )
+        start, end = cairo_day_bounds_utc()
+        total = 0
+        for record in self.usage_records:
+            if record["user_id"] != user_id or not str(
+                record["kind"]
+            ).startswith(kind_prefix):
+                continue
+            try:
+                created = datetime.fromisoformat(
+                    str(record["created_at"]).replace("Z", "+00:00")
+                )
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if start <= created < end:
+                total += int(record["quantity"])
+        return total
 
     def list_audit_logs(self, limit: int = 200) -> list[dict[str, Any]]:
         return self.audit_logs[-limit:]
@@ -472,7 +484,7 @@ class SupabaseRepository:
                 "status": "eq.published",
                 "stage": f"eq.{profile.stage.value}",
                 "grades": f"cs.{{{profile.grade}}}",
-                "deadline": f"gte.{date.today().isoformat()}",
+                "deadline": f"gte.{cairo_today().isoformat()}",
                 "or": (
                     f"(education_systems.eq.{{}},education_systems.cs.{{{profile.education_system}}})"
                 ),
@@ -636,7 +648,7 @@ class SupabaseRepository:
         )
 
     def create_reminder(self, profile: Profile, opportunity: Opportunity, days_before: int) -> dict[str, Any]:
-        remind_at = datetime.combine(opportunity.deadline, datetime.min.time(), tzinfo=timezone.utc) - timedelta(days=days_before)
+        remind_at = cairo_day_bounds_utc(opportunity.deadline)[0] - timedelta(days=days_before)
         idempotency_key = hashlib.sha256(
             f"{profile.id}:{opportunity.id}:{remind_at.isoformat()}:{profile.notification_channel}".encode()
         ).hexdigest()
@@ -705,13 +717,17 @@ class SupabaseRepository:
         )
 
     def usage_count_today(self, user_id: str, kind_prefix: str) -> int:
-        start = datetime.combine(now().date(), datetime.min.time(), tzinfo=timezone.utc)
+        # Daily limits reset at Cairo midnight, not UTC midnight.
+        start, end = cairo_day_bounds_utc()
         rows = self._rows(self._request(
             "GET", "usage_records",
-            params={
-                "select": "kind,quantity", "user_id": f"eq.{user_id}",
-                "kind": f"like.{kind_prefix}%", "created_at": f"gte.{start.isoformat()}",
-            },
+            params=[
+                ("select", "kind,quantity"),
+                ("user_id", f"eq.{user_id}"),
+                ("kind", f"like.{kind_prefix}%"),
+                ("created_at", f"gte.{start.isoformat()}"),
+                ("created_at", f"lt.{end.isoformat()}"),
+            ],
         ))
         return int(sum(float(row.get("quantity") or 0) for row in rows))
 

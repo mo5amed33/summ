@@ -186,11 +186,11 @@ export default function SignupPage() {
 
   return (
     <section className="mx-auto max-w-md py-10">
-      <Link href="/" className="font-bold text-violet-800">
+      <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
       <Card className="mt-5">
-        <h1 className="text-3xl font-black">إنشاء حساب</h1>
+        <h1 className="summ-page-title">إنشاء حساب</h1>
         <p className="mt-3 text-slate-600">
           بعد إنشاء الحساب هنسألك عن مرحلتك وصفك ونظام تعليمك عشان تشوف الفرص المناسبة ليك بس.
         </p>
@@ -253,15 +253,27 @@ export default function SignupPage() {
               required
             />
           </label>
-          <label className="mt-5 flex items-start gap-3 font-bold">
-            <input
-              type="checkbox"
-              className="mt-1 h-5 w-5 accent-violet-700"
-              checked={acceptedTerms}
-              onChange={(event) => setAcceptedTerms(event.target.checked)}
-            />
-            <span>أوافق على شروط الاستخدام وسياسة الخصوصية.</span>
-          </label>
+          <div className="mt-3 flex min-h-11 items-center gap-3 font-bold">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0 accent-violet-700"
+                checked={acceptedTerms}
+                onChange={(event) => setAcceptedTerms(event.target.checked)}
+              />
+              <span>أوافق على</span>
+            </label>
+            <span>
+              <Link href="/terms" target="_blank" className="inline-flex min-h-11 items-center text-violet-800 underline underline-offset-4">
+                شروط الاستخدام
+              </Link>{" "}
+              و{" "}
+              <Link href="/privacy" target="_blank" className="inline-flex min-h-11 items-center text-violet-800 underline underline-offset-4">
+                سياسة الخصوصية
+              </Link>
+              .
+            </span>
+          </div>
           <Button className="mt-6 w-full" type="submit" disabled={loading}>
             {loading ? "جاري إنشاء الحساب..." : "إنشاء حساب"}
           </Button>
@@ -299,7 +311,7 @@ export default function SignupPage() {
               type="button"
               onClick={resendConfirmation}
               disabled={resending || resendCooldown > 0}
-              className="mt-3 font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
+              className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
             >
               {resending
                 ? "جاري الإرسال..."
@@ -311,12 +323,12 @@ export default function SignupPage() {
         )}
         <p className="mt-6 text-slate-600">
           عندك حساب بالفعل؟{" "}
-          <Link href="/login" className="font-bold text-violet-800">
+          <Link href="/login" className="inline-flex min-h-11 items-center font-bold text-violet-800">
             سجّل الدخول
           </Link>
         </p>
       </Card>
-      <Link href="/" className="mt-5 inline-block font-bold text-violet-800">
+      <Link href="/" className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
     </section>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { profileAvatarColor, profileAvatarUrl, profileCompleteness, type Profile } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { governorateOptions, interestOptions } from "@/lib/taxonomy";
 
 export const AVATAR_COLORS = ["violet", "teal", "orange", "pink", "blue", "green"] as const;
@@ -17,7 +17,7 @@ const SKILL_OPTIONS = [
 ];
 
 const chip = (active: boolean) =>
-  `inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
+  `inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
     active
       ? "border-violet-700 bg-violet-700 text-white"
       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300"
@@ -54,6 +54,7 @@ export function PersonalDetails({
   const photoUrl = profileAvatarUrl(profile);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
+  const [noteIsError, setNoteIsError] = useState(false);
 
   const draft: Profile = {
     ...profile, institution_name: institution, governorate, city,
@@ -84,32 +85,74 @@ export function PersonalDetails({
     }
     setSaving(true);
     setNote("");
+    setNoteIsError(false);
     // Institution first: NOT VALID mandatory constraint rejects any update
     // of an old onboarded row still missing it.
-    const extended = await supabase
-      .from("profiles")
-      .update({
-        institution_name: institution.trim(),
-        skills,
-        ...(avatarColorDirty ? { avatar_style: avatar } : {}),
-      })
-      .eq("id", profile.id);
-    const base = await supabase
-      .from("profiles")
-      .update({ governorate, city: city.trim(), interests })
-      .eq("id", profile.id);
+    let extendedError: unknown = null;
+    let baseError: unknown = null;
+    try {
+      const extended = await withTimeout(
+        supabase
+          .from("profiles")
+          .update({
+            institution_name: institution.trim(),
+            skills,
+            ...(avatarColorDirty ? { avatar_style: avatar } : {}),
+          })
+          .eq("id", profile.id),
+      );
+      extendedError = extended.error;
+    } catch (error) {
+      extendedError = error;
+    }
+    try {
+      const base = await withTimeout(
+        supabase
+          .from("profiles")
+          .update({ governorate, city: city.trim(), interests })
+          .eq("id", profile.id),
+      );
+      baseError = base.error;
+    } catch (error) {
+      baseError = error;
+    }
     setSaving(false);
-    if (base.error && extended.error) {
+    // Any failure must surface as a failure — never a fake "Saved." —
+    // and onSaved only receives the parts that actually persisted.
+    if (baseError && extendedError) {
+      setNoteIsError(true);
       setNote(tr("تعذر الحفظ، حاول تاني.", "Could not save, try again."));
       return;
     }
-    onSaved(extended.error ? { ...draft, institution_name: profile.institution_name, skills: profile.skills } : draft);
-    setNote(
-      extended.error
-        ? tr("اتحفظت المحافظة والمدينة والاهتمامات. اسم الجامعة/المدرسة والمهارات والأفاتار محتاجين تشغيل ملف SQL من الإدارة الأول.",
-             "Governorate, city and interests saved. Institution, skills and avatar need the admin SQL file first.")
-        : tr("تم الحفظ.", "Saved."),
-    );
+    if (baseError) {
+      onSaved({
+        ...profile,
+        institution_name: institution.trim(),
+        skills,
+        avatar_style: draft.avatar_style,
+      });
+      setNoteIsError(true);
+      setNote(
+        tr(
+          "اتحفظ اسم الجامعة/المدرسة والمهارات، لكن تعذر حفظ المحافظة والمدينة والاهتمامات. حاول تاني.",
+          "Institution and skills saved, but governorate, city and interests could not be saved. Try again.",
+        ),
+      );
+      return;
+    }
+    if (extendedError) {
+      onSaved({ ...draft, institution_name: profile.institution_name, skills: profile.skills, avatar_style: profile.avatar_style });
+      setNoteIsError(true);
+      setNote(
+        tr(
+          "اتحفظت المحافظة والمدينة والاهتمامات، لكن تعذر حفظ اسم الجامعة/المدرسة والمهارات والأفاتار. لو المشكلة استمرت كلّم إدارة SUMM.",
+          "Governorate, city and interests saved, but institution, skills and avatar could not be saved. Contact SUMM admin if it persists.",
+        ),
+      );
+      return;
+    }
+    onSaved(draft);
+    setNote(tr("تم الحفظ.", "Saved."));
   }
 
   return (
@@ -213,7 +256,7 @@ export function PersonalDetails({
         </div>
       </div>
 
-      {note && <p role="status" className="rounded-xl bg-violet-50 px-3 py-2 text-[13px] font-bold leading-5 text-violet-900">{note}</p>}
+      {note && <p role={noteIsError ? "alert" : "status"} className={`rounded-xl px-3 py-2 text-[13px] font-bold leading-5 ${noteIsError ? "bg-red-50 text-red-900" : "bg-violet-50 text-violet-900"}`}>{note}</p>}
       <button type="button" onClick={() => void save()} disabled={saving}
         className="min-h-11 rounded-full bg-violet-700 px-4 text-sm font-extrabold text-white disabled:opacity-60">
         {saving ? tr("جاري الحفظ...", "Saving...") : tr("حفظ البيانات", "Save details")}

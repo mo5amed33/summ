@@ -9,7 +9,10 @@ import { YearlyGoals } from "@/components/yearly-goals";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
+import { cairoDaysLeft, cairoTodayKey } from "@/lib/dates";
+import { isHttpUrl } from "@/lib/links";
 import {
   categoryLabel,
   opportunityCategoryOptions,
@@ -33,12 +36,9 @@ type Opportunity = {
 
 const CLOSING_WINDOW_DAYS = 14;
 
-function daysLeft(deadline: string) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(`${deadline}T00:00:00`);
-  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
-}
+// Deadlines are Egyptian calendar dates: count days in Cairo time,
+// not the device timezone.
+const daysLeft = cairoDaysLeft;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -65,12 +65,12 @@ export default function DashboardPage() {
         }
         return;
       }
-      const user = await getCurrentUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
       try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
         const loadedProfile = await ensureProfile(user);
         // Study/university data is mandatory: an incomplete profile can
         // never enter the student space, even if onboarding_completed was
@@ -82,7 +82,7 @@ export default function DashboardPage() {
         if (!active) return;
         setProfile(loadedProfile);
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = cairoTodayKey();
         let queryBuilder = supabase
           .from("opportunities")
           .select(
@@ -100,9 +100,9 @@ export default function DashboardPage() {
           ? queryBuilder.or(`tracks.eq.{},tracks.cs.{${loadedProfile.track}}`)
           : queryBuilder.eq("tracks", "{}");
 
-        const { data, error } = await queryBuilder.order("deadline", {
-          ascending: true,
-        });
+        const { data, error } = await withTimeout(
+          queryBuilder.order("deadline", { ascending: true }),
+        );
         if (error) throw error;
 
         // Defense in depth: re-check the exact segment client-side (an
@@ -191,7 +191,7 @@ export default function DashboardPage() {
             day: "numeric",
             month: "long",
             year: "numeric",
-          }).format(new Date(`${opportunity.deadline}T00:00:00`))}
+          }).format(new Date(`${opportunity.deadline}T12:00:00`))}
           {" • "}
           <span className={days <= 14 ? "text-orange-600" : ""}>
             {days <= 0
@@ -238,22 +238,30 @@ export default function DashboardPage() {
                 : ""}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a
-                className="inline-flex min-h-11 items-center rounded-full bg-violet-700 px-4 py-1.5 text-[13px] font-bold text-white"
-                href={opportunity.application_url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {tr("رابط التقديم", "Apply now")}
-              </a>
-              <a
-                className="inline-flex min-h-11 items-center rounded-full border border-violet-700 px-4 py-1.5 text-[13px] font-bold text-violet-800"
-                href={opportunity.source_url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {tr("المصدر", "Source")}
-              </a>
+              {isHttpUrl(opportunity.application_url) ? (
+                <a
+                  className="inline-flex min-h-11 items-center rounded-full bg-violet-700 px-4 py-1.5 text-[13px] font-bold text-white"
+                  href={opportunity.application_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {tr("رابط التقديم", "Apply now")}
+                </a>
+              ) : (
+                <span className="inline-flex min-h-11 items-center rounded-full bg-slate-100 px-4 py-1.5 text-[13px] font-bold text-slate-500">
+                  {tr("رابط التقديم مش متاح حاليًا", "Application link unavailable")}
+                </span>
+              )}
+              {isHttpUrl(opportunity.source_url) && (
+                <a
+                  className="inline-flex min-h-11 items-center rounded-full border border-violet-700 px-4 py-1.5 text-[13px] font-bold text-violet-800"
+                  href={opportunity.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {tr("المصدر", "Source")}
+                </a>
+              )}
             </div>
           </div>
         )}
@@ -279,7 +287,7 @@ export default function DashboardPage() {
 
   return (
     <section className="py-3 sm:py-5">
-      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">
+      <h1 className="summ-page-title">
         {tr(
           `أهلًا، ${profile?.first_name || "بيك"}`,
           `Hello, ${profile?.first_name || "there"}`,
@@ -319,12 +327,14 @@ export default function DashboardPage() {
               [
                 {
                   id: "goals" as const,
-                  icon: "◎",
+                  icon: "target" as PastelIconName,
+                  tone: "violet" as PastelTone,
                   label: tr("أهداف السنة", "Yearly goals"),
                 },
                 {
                   id: "badges" as const,
-                  icon: "★",
+                  icon: "award" as PastelIconName,
+                  tone: "amber" as PastelTone,
                   label: tr("شاراتك التحفيزية", "Your badges"),
                 },
               ]
@@ -336,16 +346,14 @@ export default function DashboardPage() {
                 onClick={() =>
                   setOpenTile((current) => (current === tile.id ? null : tile.id))
                 }
-                className={`flex max-h-24 min-h-[76px] w-full flex-col items-center justify-center gap-1.5 rounded-2xl border p-2 text-center shadow-sm transition ${
+                className={`flex min-h-[88px] w-full min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border p-2 text-center shadow-sm transition ${
                   openTile === tile.id
                     ? "border-violet-700 bg-violet-700 text-white"
                     : "border-slate-200 bg-white text-slate-800 hover:border-violet-300 hover:bg-violet-50"
                 }`}
               >
-                <span aria-hidden="true" className="text-xl leading-none">
-                  {tile.icon}
-                </span>
-                <span className="break-words text-[13px] font-extrabold leading-4 sm:text-sm">
+                <PastelIcon name={tile.icon} tone={tile.tone} />
+                <span className="max-w-full break-words text-[13px] font-extrabold leading-4 [overflow-wrap:anywhere] sm:text-sm">
                   {tile.label}
                 </span>
                 <span
@@ -358,10 +366,10 @@ export default function DashboardPage() {
             ))}
             <Link
               href="/university-apps"
-              className="flex max-h-24 min-h-[76px] w-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 text-center text-slate-800 shadow-sm transition hover:border-violet-300 hover:bg-violet-50"
+              className="flex min-h-[88px] w-full min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 text-center text-slate-800 shadow-sm transition hover:border-violet-300 hover:bg-violet-50"
             >
-              <span aria-hidden="true" className="text-xl leading-none">⌂</span>
-              <span className="break-words text-[13px] font-extrabold leading-4 sm:text-sm">
+              <PastelIcon name="apps" tone="teal" />
+              <span className="max-w-full break-words text-[13px] font-extrabold leading-4 [overflow-wrap:anywhere] sm:text-sm">
                 {tr("تطبيقات هتساعدك", "Apps that can help you")}
               </span>
               <span aria-hidden="true" className="text-sm leading-none text-violet-700">
@@ -382,9 +390,16 @@ export default function DashboardPage() {
       )}
 
       {message && (
-        <p className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
-          {message}
-        </p>
+        <div role="alert" className="mt-5 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
+          <p>{message}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-1 inline-flex min-h-11 items-center rounded-full border border-amber-700 px-4 py-1.5 text-[13px] font-extrabold text-amber-900"
+          >
+            {tr("حاول تاني", "Try again")}
+          </button>
+        </div>
       )}
 
       <div className="mt-3">
@@ -397,7 +412,7 @@ export default function DashboardPage() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={tr("ابحث في فرصك...", "Search your opportunities...")}
-          className="min-h-10 w-full rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base"
+          className="min-h-11 w-full rounded-full border border-slate-300 bg-white px-4 py-2.5 text-base"
         />
       </div>
 
@@ -409,7 +424,7 @@ export default function DashboardPage() {
             ({closingSoon.length.toLocaleString(locale)})
           </span>
         </h2>
-        {closingSoon.length === 0 ? (
+        {closingSoon.length === 0 && !message ? (
           <Card className="mt-4">
             <p className="leading-7 text-slate-600">
               {filtered.length === 0 && opportunities.length > 0
@@ -447,7 +462,7 @@ export default function DashboardPage() {
             aria-label={tr("فرز حسب النوع", "Filter by type")}
             title={tr("فرز حسب النوع", "Filter by type")}
             onClick={() => setFiltersOpen((open) => !open)}
-            className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 py-1 text-sm font-bold transition ${
+            className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-sm font-bold transition ${
               category
                 ? "border-violet-700 bg-violet-700 text-white"
                 : "border-slate-200 bg-white text-violet-800 hover:border-violet-400 hover:bg-violet-50"
@@ -499,7 +514,7 @@ export default function DashboardPage() {
       </div>
           </div>
         )}
-        {rest.length === 0 ? (
+        {rest.length === 0 && !message ? (
           <Card className="mt-4">
             <p className="leading-7 text-slate-600">
               {opportunities.length === 0

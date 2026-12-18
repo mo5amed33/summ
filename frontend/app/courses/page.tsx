@@ -24,7 +24,8 @@ import {
   validOptionalUrl,
   type Course,
 } from "@/lib/student-workspace";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { isHttpUrl } from "@/lib/links";
 import { useLanguage } from "@/lib/i18n";
 
 type CourseForm = {
@@ -65,11 +66,13 @@ export default function CoursesPage() {
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
     setLoading(true);
-    const { data, error } = await supabase
-      .from("courses")
-      .select(courseColumns)
-      .eq("user_id", profile.id)
-      .order("updated_at", { ascending: false });
+    const { data, error } = await withTimeout(
+      supabase
+        .from("courses")
+        .select(courseColumns)
+        .eq("user_id", profile.id)
+        .order("updated_at", { ascending: false }),
+    ).catch(() => ({ data: null, error: new Error("timeout") }));
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر تحميل كورساتك الآن."));
       setMessageTone("error");
@@ -278,7 +281,7 @@ export default function CoursesPage() {
 
       {loading ? (
         <StateCard title={tr("جاري تحميل الكورسات...", "Loading courses...")} description={tr("بنراجع كورساتك المحفوظة.", "Checking your saved courses.")} />
-      ) : courses.length === 0 ? (
+      ) : courses.length === 0 && messageTone !== "error" ? (
         <StateCard
           title={tr("لسه ما ضفتش كورسات", "No courses yet")}
           description={tr("ضيف أول كورس من زرار «إضافة كورس» اللي فوق، وبعدها اربط مهامه بمواعيد نهائية عشان مساعد SUMM يتابعك.", "Add your first course with the button above, then connect its tasks to deadlines so SUMM Assistant can follow up.")}
@@ -287,7 +290,7 @@ export default function CoursesPage() {
         <div className="mt-3 grid min-w-0 gap-2.5 md:grid-cols-2">
           {courses.map((course) => (
             <Card key={course.id} className="min-w-0 p-2.5">
-              <div className="flex min-h-11 min-w-0 items-center gap-2.5"><PastelIcon name="book" tone="emerald" /><h2 className="min-w-0 flex-1 break-words text-[15px] font-extrabold">{course.title}</h2><button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="flex min-h-11 w-11 shrink-0 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button></div>
+              <div className="summ-row min-w-0"><PastelIcon name="book" tone="emerald" /><h2 className="summ-row-title min-w-0 flex-1 break-words">{course.title}</h2><button type="button" aria-expanded={expandedId === course.id} onClick={() => setExpandedId(expandedId === course.id ? null : course.id)} className="flex min-h-11 w-11 shrink-0 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === course.id ? "▴" : "▾"}</button></div>
               {course.provider && <p className="mt-1 text-[13px] font-bold text-violet-700">{course.provider}</p>}
               <p className="mt-1 text-[13px] leading-5 text-slate-500">{tr("تاريخ البداية", "Start date")}: {formatDate(course.starts_on, locale)}</p>
               {expandedId === course.id && (<>
@@ -298,7 +301,7 @@ export default function CoursesPage() {
                 <Link href={`/deadlines?course=${course.id}`} className={secondaryButtonClass}>
                   {tr("إضافة مهمة", "Add task")}
                 </Link>
-                {course.course_url && (
+                {isHttpUrl(course.course_url) && (
                   <a href={course.course_url} target="_blank" rel="noreferrer" className={secondaryButtonClass}>
                     {tr("فتح الكورس", "Open course")}
                   </a>

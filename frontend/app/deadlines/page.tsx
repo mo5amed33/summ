@@ -31,7 +31,9 @@ import {
   type Course,
   type CourseTask,
 } from "@/lib/student-workspace";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { isHttpUrl } from "@/lib/links";
+import { cairoDateKey, cairoTodayKey, shiftDateKey } from "@/lib/dates";
 import { ClosingCalendar } from "@/components/closing-calendar";
 import { useLanguage } from "@/lib/i18n";
 
@@ -85,7 +87,7 @@ function DeadlinesContent() {
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
     setLoading(true);
-    const [coursesResult, tasksResult] = await Promise.all([
+    const [coursesResult, tasksResult] = await withTimeout(Promise.all([
       supabase
         .from("courses")
         .select(courseColumns)
@@ -97,7 +99,10 @@ function DeadlinesContent() {
         .select(taskColumns)
         .eq("user_id", profile.id)
         .order("due_at", { ascending: true }),
-    ]);
+    ])).catch(() => [
+      { data: null, error: new Error("timeout") },
+      { data: null, error: new Error("timeout") },
+    ] as const);
     const error = coursesResult.error ?? tasksResult.error;
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر تحميل مواعيدك الآن."));
@@ -119,13 +124,12 @@ function DeadlinesContent() {
 
   const groups = useMemo(() => {
     const now = new Date();
-    const endToday = new Date(now);
-    endToday.setHours(23, 59, 59, 999);
-    const endWeek = new Date(now.getTime() + 7 * 86_400_000);
+    const todayKey = cairoTodayKey();
+    const weekKey = shiftDateKey(todayKey, 7);
     const open = tasks.filter((task) => !["completed", "cancelled"].includes(task.status));
     return {
-      today: open.filter((task) => new Date(task.due_at) <= endToday),
-      week: open.filter((task) => new Date(task.due_at) <= endWeek),
+      today: open.filter((task) => cairoDateKey(new Date(task.due_at)) <= todayKey),
+      week: open.filter((task) => cairoDateKey(new Date(task.due_at)) <= weekKey),
       overdue: open.filter((task) => new Date(task.due_at) < now),
       completed: tasks.filter((task) => task.status === "completed"),
       all: tasks,
@@ -297,7 +301,7 @@ function DeadlinesContent() {
           {courses.length === 0 && (
             <p className="leading-7 text-slate-600">
               لسه ما ضفتش كورسات. تقدر تضيف مهمة دلوقتي أو{" "}
-              <Link href="/courses" className="font-bold text-violet-800 underline">
+              <Link href="/courses" className="inline-flex min-h-11 items-center font-bold text-violet-800 underline">
                 تضيف كورس الأول
               </Link>
               .
@@ -415,7 +419,7 @@ function DeadlinesContent() {
 
       {loading ? (
         <StateCard title={tr("جاري تحميل المهام...", "Loading tasks...")} description={tr("بنرتب مواعيدك حسب الأقرب.", "Sorting by the nearest deadline.")} />
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && messageTone !== "error" ? (
         <StateCard
           title={tr("مفيش مهام في القسم ده", "No tasks here")}
           description={tr("غيّر الفلتر أو ضيف مهمة جديدة بموعد نهائي من زرار «إضافة موعد» اللي فوق.", "Change the filter or add a task with a deadline using the button above.")}
@@ -425,11 +429,11 @@ function DeadlinesContent() {
           {visible.map((task) => {
             const overdue =
               new Date(task.due_at) < new Date() && !["completed", "cancelled"].includes(task.status);
-            const directUrl = task.task_url || task.courses?.course_url;
+            const directUrl = [task.task_url, task.courses?.course_url].find((url) => isHttpUrl(url));
             return (
               <Card key={task.id} className={`min-w-0 p-2.5 ${overdue ? "border-red-200" : ""}`}>
-                <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="clock" tone={overdue ? "rose" : "violet"} /><h2 className="min-w-0 break-words text-[15px] font-extrabold">{task.title}</h2></span>
+                <div className="summ-row min-w-0 flex-wrap justify-between">
+                  <span className="flex min-w-0 items-center gap-2.5"><PastelIcon name="clock" tone={overdue ? "rose" : "violet"} /><h2 className="summ-row-title min-w-0 break-words">{task.title}</h2></span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[12px] font-extrabold ${
                       overdue ? "bg-red-500 text-white" : "bg-violet-600 text-white"

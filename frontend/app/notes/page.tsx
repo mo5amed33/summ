@@ -22,7 +22,7 @@ import {
   type Note,
 } from "@/lib/student-workspace";
 import { PastelIcon } from "@/components/pastel-icon";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
 type NoteForm = {
@@ -54,7 +54,7 @@ export default function NotesPage() {
   const load = useCallback(async () => {
     if (!profile || !supabase) return;
     setLoading(true);
-    const [notesResult, coursesResult] = await Promise.all([
+    const [notesResult, coursesResult] = await withTimeout(Promise.all([
       supabase
         .from("notes")
         .select(noteColumns)
@@ -67,7 +67,10 @@ export default function NotesPage() {
         .eq("user_id", profile.id)
         .neq("status", "archived")
         .order("title"),
-    ]);
+    ])).catch(() => [
+      { data: null, error: new Error("timeout") },
+      { data: null, error: new Error("timeout") },
+    ] as const);
     const error = notesResult.error ?? coursesResult.error;
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر تحميل ملاحظاتك الآن."));
@@ -269,7 +272,7 @@ export default function NotesPage() {
 
       {loading ? (
         <StateCard title={tr("جاري تحميل الملاحظات...", "Loading notes...")} description={tr("بنرتب المثبتة والأحدث الأول.", "Pinned and newest notes first.")} />
-      ) : visibleNotes.length === 0 ? (
+      ) : visibleNotes.length === 0 && messageTone !== "error" ? (
         <StateCard
           title={notes.length === 0 ? "لسه ما كتبتش ملاحظات" : "مفيش نتيجة مطابقة"}
           description={
@@ -282,9 +285,9 @@ export default function NotesPage() {
         <div className="mt-3 grid min-w-0 gap-2">
           {visibleNotes.map((note) => (
             <Card key={note.id} className="min-w-0 p-2.5">
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="summ-row min-w-0">
                 <PastelIcon name="note" tone={note.is_pinned ? "amber" : "violet"} />
-                <h2 className="min-w-0 flex-1 break-words text-[15px] font-extrabold">{note.title}</h2>
+                <h2 className="summ-row-title min-w-0 flex-1 break-words">{note.title}</h2>
                 {note.is_pinned && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">مثبتة</span>}
                 <button type="button" aria-expanded={expandedId === note.id} onClick={() => setExpandedId(expandedId === note.id ? null : note.id)} className="flex min-h-11 w-11 items-center justify-center text-lg text-violet-700" aria-label={tr("التفاصيل", "Details")}>{expandedId === note.id ? "▴" : "▾"}</button>
               </div>

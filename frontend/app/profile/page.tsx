@@ -28,10 +28,11 @@ import {
   type Profile,
 } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
+import { cairoYear } from "@/lib/dates";
 import { goalOptions, gradeOptions, optionLabel, stageOptions } from "@/lib/taxonomy";
 
 const chip = (active: boolean) =>
-  `inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
+  `inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
     active
       ? "border-violet-700 bg-violet-700 text-white"
       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300"
@@ -395,7 +396,7 @@ function ProfileForm({
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
-      <h1 className="text-[22px] font-extrabold leading-7 sm:text-2xl">
+      <h1 className="summ-page-title">
         {tr("الملف الشخصي", "My profile")}
       </h1>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">
@@ -639,8 +640,8 @@ function ProfileForm({
                 className={inputClass}
                 type="number"
                 inputMode="numeric"
-                min="1990"
-                max={new Date().getFullYear()}
+                min="1950"
+                max={cairoYear()}
                 placeholder="2007"
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
@@ -648,8 +649,8 @@ function ProfileForm({
             </label>
             {saveButton("birth", async () => {
               const parsed = birthYear ? Number(birthYear) : null;
-              const currentYear = new Date().getFullYear();
-              if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1990 || parsed > currentYear)) {
+              const currentYear = cairoYear();
+              if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1950 || parsed > currentYear)) {
                 setNote("birth", tr("اكتب سنة ميلاد صحيحة.", "Enter a valid birth year."));
                 return false;
               }

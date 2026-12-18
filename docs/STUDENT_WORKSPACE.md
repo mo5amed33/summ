@@ -2,7 +2,7 @@
 
 This update adds the mobile-first student workspace: hamburger drawer,
 bottom navigation, notes, courses, deadline tracking, reminder settings,
-the university-only applications directory, and the stage-isolated ministry applications directory.
+the «تطبيقات هتساعدك» helpful-apps directory for every stage, and the stage-isolated ministry applications directory.
 
 ## Database
 
@@ -27,14 +27,21 @@ It creates:
 - `site_settings`
 
 Personal rows are owner-only through RLS. Notification jobs and deliveries
-are owner-readable but backend-written. University applications are visible
-only to an onboarded university profile whose exact year (`grade`),
-faculty/track, and education system match the app's eligibility arrays. An
-empty eligibility array means unrestricted within that dimension; it never
-makes the directory visible to youth or secondary profiles.
+are owner-readable but backend-written. Helpful apps
+(`university_apps`, despite the table name) carry one row per stage and
+are visible only to an onboarded profile in that exact stage whose
+grade/year, track/faculty, and education system match the row's
+eligibility arrays. For university rows both `faculties` and `tracks`
+restrictions are honored, so a pharmacy-only row never reaches an
+engineering student. An empty eligibility array means unrestricted
+within that dimension and that stage only; it never exposes another
+stage. The homepage `public_stats()` counter deduplicates these rows
+by slug base across stages and across both directories.
 
-The ministry directory (`ministry_apps`) is separate from the university-only
-directory so non-ministry university services keep their own eligibility model.
+The ministry directory (`ministry_apps`) is separate from the helpful-apps
+directory so official government services keep their own eligibility model.
+Ministry trainings/grants are opportunities, not directory rows: they reach
+فرصي only through discovery candidates and admin review.
 Each ministry row belongs to exactly one stage; initiatives spanning youth and
 secondary (Digital Egypt Cubs) are seeded as separate youth and secondary rows.
 RLS requires an onboarded profile in the row's stage with exact grade,
@@ -57,7 +64,8 @@ or phase is currently open. Egyptian Knowledge Bank was not seeded because a
 current official registration flow and unambiguous ministry ownership were not
 verified from an authoritative source during implementation.
 
-No university applications are seeded. The admin page now provides full
+Helpful apps are seeded for youth and secondary as well as university
+(`202612180006_helpful_apps_all_stages.sql`). The admin page provides full
 create/edit/delete/publish/archive CRUD for the directory, including exact
 eligibility arrays, registration steps/requirements, links, pricing, sort
 order, and verification fields. The UI only allows publishing when the entry
@@ -89,17 +97,29 @@ drawer, not on the admin page.
   deterministic weekly plan from stored due dates and priorities.
 - `/notes` — private notes, optional course link, pinning, and search.
 - `/ministry-apps` — official Egyptian government/ministry apps and services only (e.g. Digital Egypt, Egypt Pass, My NTRA), for every onboarded stage, with search, ministry/category filters derived only from visible entries, and saved apps. Ministry trainings/grants are never listed here; they reach فرصي only through discovery candidates and admin review.
-- `/university-apps` — «تطبيقات هتساعدك», the university-only apps directory and saved apps; listed before `/ministry-apps` in the drawer for university students and hidden from youth/secondary.
+- `/university-apps` — «تطبيقات هتساعدك», the helpful-apps directory for
+  every onboarded stage (exact stage/grade/track isolation) and saved apps.
+- `/profile` — photo/avatar, bio, links, governorate/city, interests and
+  skills, mandatory institution (school/university) name, and a
+  profile-completeness percentage from real filled fields. Stage data
+  stays locked except via an approved stage-change request.
 - `/settings` — WhatsApp number/opt-in, reminder mode, study time, quiet
   hours, timezone, and daily-digest preference.
 
 The drawer contains فرصي، مساعد SUMM، ملاحظاتي، متابعة المواعيد، كورساتي،
-تطبيقات هتساعدك (university profiles only), تطبيقات الوزارات, الإعدادات,
+تطبيقات هتساعدك, تطبيقات الوزارات, الإعدادات,
 طلب تغيير المرحلة, and logout.
 The mobile bottom navigation contains فرصي، مساعد SUMM، مواعيدي، كورساتي and
 respects the device safe area.
 
 ## WhatsApp reminder scheduler
+
+**Honest status (2026-12-19): no real WhatsApp reminders are sent yet.**
+The Meta app, business number, and webhook are configured, but the
+deadline-reminder template is still under Meta review and no payment
+method is attached. Until template approval + payment + Mohamed's
+explicit approval, reminders are in-app only and the UI must not claim
+otherwise. The scheduler below is ready to enable at that point.
 
 The scheduler is intentionally separate from `app.main` and
 `app.services.repository`:

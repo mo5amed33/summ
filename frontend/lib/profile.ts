@@ -1,5 +1,5 @@
 import type { User } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { isSegmentComplete, type Segment, type Stage } from "@/lib/taxonomy";
 
 export type Profile = {
@@ -94,7 +94,8 @@ export function profileSegment(profile: Profile | null): Segment {
 
 export async function getCurrentUser(): Promise<User | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.auth.getUser();
+  // A stalled auth request must not hang every page's loading state.
+  const { data, error } = await withTimeout(supabase.auth.getUser());
   if (error) return null;
   return data.user;
 }
@@ -109,11 +110,9 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
   // fullest set first and degrade tier by tier, so a not-yet-run migration
   // never breaks the app or hides fields from an earlier tier.
   for (const columns of [profileFullColumns, profileExtendedColumns, profileColumns]) {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select(columns)
-      .eq("id", userId)
-      .maybeSingle();
+    const { data, error } = await withTimeout(
+      supabase.from("profiles").select(columns).eq("id", userId).maybeSingle(),
+    );
     if (!error) return (data as Profile | null) ?? null;
     if (columns === profileColumns) throw error;
   }
@@ -150,17 +149,19 @@ export async function ensureProfile(user: User): Promise<Profile> {
   if (existing) return existing;
 
   const metadata = user.user_metadata ?? {};
-  const { data, error } = await supabase
-    .from("profiles")
-    .insert({
+  const { data, error } = await withTimeout(
+    supabase
+      .from("profiles")
+      .insert({
       id: user.id,
       email: user.email ?? null,
       first_name: typeof metadata.first_name === "string" ? metadata.first_name : "",
       last_name: typeof metadata.last_name === "string" ? metadata.last_name : "",
       role: "student",
     })
-    .select(profileColumns)
-    .single();
+      .select(profileColumns)
+      .single(),
+  );
 
   if (error) {
     // A parallel tab/request may have created the row first.

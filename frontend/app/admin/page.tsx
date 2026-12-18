@@ -29,7 +29,8 @@ import {
   profileSegment,
   type Profile,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { isHttpUrl } from "@/lib/links";
 import {
   categoryLabel,
   educationSystemOptions,
@@ -110,6 +111,7 @@ export default function AdminPage() {
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const tabsRef = useRef<HTMLElement | null>(null);
   const [tabsCanScroll, setTabsCanScroll] = useState(false);
   const [tabsAtEnd, setTabsAtEnd] = useState(false);
@@ -140,12 +142,12 @@ export default function AdminPage() {
         }
         return;
       }
-      const user = await getCurrentUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
       try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
         const profile = await ensureProfile(user);
         if (!active) return;
         if (profile.role !== "admin") {
@@ -155,7 +157,7 @@ export default function AdminPage() {
         setAdmin(profile);
         setAccess("admin");
 
-        const [opportunitiesResult, requestsResult] = await Promise.all([
+        const [opportunitiesResult, requestsResult] = await withTimeout(Promise.all([
           supabase
             .from("opportunities")
             .select(opportunityColumns)
@@ -165,7 +167,7 @@ export default function AdminPage() {
             .select(requestColumns)
             .eq("status", "pending")
             .order("created_at", { ascending: true }),
-        ]);
+        ]));
         if (opportunitiesResult.error) throw opportunitiesResult.error;
         if (requestsResult.error) throw requestsResult.error;
         if (!active) return;
@@ -265,17 +267,33 @@ export default function AdminPage() {
 
     try {
       if (decision === "rejected") {
-        const { data, error } = await supabase
-          .from("stage_change_requests")
-          .update({
-            status: "rejected",
-            reviewed_by: admin.id,
-            reviewed_at: reviewedAt,
-          })
-          .eq("id", request.id)
-          .eq("status", "pending")
-          .select("id")
-          .maybeSingle();
+        const reviewReason = (reviewReasons[request.id] ?? "").trim();
+        const reject = (withReason: boolean) =>
+          supabase!
+            .from("stage_change_requests")
+            .update({
+              status: "rejected",
+              reviewed_by: admin.id,
+              reviewed_at: reviewedAt,
+              ...(withReason && reviewReason
+                ? { review_reason: reviewReason }
+                : {}),
+            })
+            .eq("id", request.id)
+            .eq("status", "pending")
+            .select("id")
+            .maybeSingle();
+        let { data, error } = await reject(true);
+        if (error && reviewReason && /review_reason/.test(error.message ?? "")) {
+          // Column not migrated yet: still reject, but say the reason
+          // could not be saved for the student.
+          ({ data, error } = await reject(false));
+          if (!error && data) {
+            setRequests((current) => current.filter((item) => item.id !== request.id));
+            setMessage("تم رفض الطلب، لكن سبب الرفض ما اتحفظش للطالب لأن عمود review_reason لسه مش موجود في قاعدة البيانات.");
+            return;
+          }
+        }
         if (error || !data) throw error ?? new Error("request not pending");
         setRequests((current) => current.filter((item) => item.id !== request.id));
         setMessage("تم رفض الطلب، وبيانات الطالب الحالية ما اتغيرتش.");
@@ -367,11 +385,11 @@ export default function AdminPage() {
   if (access === "denied" || !admin) {
     return (
       <section className="mx-auto max-w-2xl py-10">
-        <Link href="/" className="font-bold text-violet-800">
+        <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
           رجوع للرئيسية
         </Link>
         <Card className="mt-5">
-          <h1 className="text-3xl font-black">مفيش صلاحية إدارة</h1>
+          <h1 className="summ-page-title">مفيش صلاحية إدارة</h1>
           <p className="mt-3 leading-7 text-slate-600">
             الصفحة دي متاحة بس للحسابات اللي دورها في SUMM هو أدمن. حسابك الحالي
             مش أدمن، وقواعد قاعدة البيانات كمان بتمنع الوصول لبيانات الإدارة.
@@ -396,7 +414,7 @@ export default function AdminPage() {
       {openSection ? (
         <button type="button" onClick={() => setOpenSection(null)} className="mb-2 flex min-h-11 items-center gap-1 text-[15px] font-extrabold text-violet-800">‹ إدارة SUMM</button>
       ) : (
-        <h1 className="text-[20px] font-extrabold leading-7">إدارة SUMM</h1>
+        <h1 className="summ-page-title">إدارة SUMM</h1>
       )}
 
       {message && (
@@ -409,7 +427,7 @@ export default function AdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className="flex min-h-11 items-center gap-1 text-sm font-bold text-slate-600">فرز {filtersOpen ? "▴" : "▾"}</button>
           {!showForm && (
-            <Button className="min-h-9 px-3 py-1 text-sm"
+            <Button className="min-h-11 px-3 py-1 text-sm"
               onClick={() => {
                 setEditing(null);
                 setShowForm(true);
@@ -514,23 +532,35 @@ export default function AdminPage() {
                               : "تنبيه: الموعد النهائي غير مؤكد بدليل توثيق كامل (توثيق/آخر تحقق/درجة ثقة ناقص)؛ راجع المصدر قبل الاعتماد عليه."}
                       </p>
                     )}
-                    <div className="mt-4 flex flex-wrap gap-4 font-bold">
-                      <a
-                        href={opportunity.application_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-violet-800"
-                      >
-                        رابط التقديم
-                      </a>
-                      <a
-                        href={opportunity.source_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-violet-800"
-                      >
-                        المصدر
-                      </a>
+                    <div className="mt-2 flex flex-wrap gap-x-4 font-bold">
+                      {isHttpUrl(opportunity.application_url) ? (
+                        <a
+                          href={opportunity.application_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-11 items-center text-violet-800"
+                        >
+                          رابط التقديم
+                        </a>
+                      ) : (
+                        <span className="inline-flex min-h-11 items-center text-red-700">
+                          رابط التقديم فاضي أو غير صالح
+                        </span>
+                      )}
+                      {isHttpUrl(opportunity.source_url) ? (
+                        <a
+                          href={opportunity.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-11 items-center text-violet-800"
+                        >
+                          المصدر
+                        </a>
+                      ) : (
+                        <span className="inline-flex min-h-11 items-center text-red-700">
+                          رابط المصدر فاضي أو غير صالح
+                        </span>
+                      )}
                     </div>
 
                     {confirmDeleteId === opportunity.id ? (
@@ -669,7 +699,21 @@ export default function AdminPage() {
                   <p className="mt-2 text-sm text-slate-500">
                     اتبعت في {new Date(request.created_at).toLocaleString("ar-EG")}
                   </p>
-                  <div className="mt-5 flex flex-wrap gap-3">
+                  <label className="mt-4 block text-[13px] font-extrabold text-slate-600">
+                    سبب الرفض (اختياري، بيظهر للطالب)
+                    <textarea
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base font-normal"
+                      value={reviewReasons[request.id] ?? ""}
+                      onChange={(event) =>
+                        setReviewReasons((current) => ({
+                          ...current,
+                          [request.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="مثال: البيانات المطلوبة مش مطابقة للمدرسة/الجامعة المسجلة"
+                    />
+                  </label>
+                  <div className="mt-4 flex flex-wrap gap-3">
                     <Button
                       disabled={busy}
                       onClick={() => reviewRequest(request, "approved")}

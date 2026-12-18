@@ -113,6 +113,13 @@ class Settings:
         self.discovery_gemini_max_candidates = _int(
             "DISCOVERY_GEMINI_MAX_CANDIDATES", 10
         )
+        # Hard daily ceiling across ALL discovery runs (manual, scheduled,
+        # CLI), counted per Africa/Cairo calendar day from persisted
+        # usage_records. The per-run cap above alone would allow
+        # 10/hour x 24 scheduled runs. 0 disables Gemini enrichment.
+        self.discovery_gemini_daily_limit = _int(
+            "DISCOVERY_GEMINI_DAILY_LIMIT", 50
+        )
         self.cors_origins = [
             origin.strip().rstrip("/")
             for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
@@ -214,6 +221,10 @@ class Settings:
             )
         if self.discovery_gemini_max_candidates < 0:
             errors.append("DISCOVERY_GEMINI_MAX_CANDIDATES cannot be negative")
+        if not 0 <= self.discovery_gemini_daily_limit <= 1000:
+            errors.append(
+                "DISCOVERY_GEMINI_DAILY_LIMIT must be between 0 and 1000"
+            )
         return errors
 
     def validate(self) -> None:

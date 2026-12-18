@@ -34,7 +34,7 @@ const socialPlatforms = [
 ];
 
 const smallButtonClass =
-  "inline-flex min-h-10 items-center justify-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600";
 
 function moveItem<T>(items: T[], index: number, direction: -1 | 1) {
   const target = index + direction;
@@ -176,7 +176,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
       ) : (
         <div className="mt-4 grid min-w-0 gap-3">
           <details open className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
-            <summary className="min-h-10 cursor-pointer font-extrabold">
+            <summary className="min-h-11 cursor-pointer font-extrabold">
               الاسم والوصف والتواصل
             </summary>
             <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
@@ -337,7 +337,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
           </details>
 
           <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
-            <summary className="min-h-10 cursor-pointer font-extrabold">
+            <summary className="min-h-11 cursor-pointer font-extrabold">
               SUMM Plus وعنا / ماذا نقدم
             </summary>
             <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
@@ -371,7 +371,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
           </details>
 
           <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
-            <summary className="min-h-10 cursor-pointer font-extrabold">
+            <summary className="min-h-11 cursor-pointer font-extrabold">
               روابط السوشيال ({settings.socialLinks.length})
             </summary>
             <div className="mt-3 grid gap-3">
@@ -500,7 +500,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
           </details>
 
           <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
-            <summary className="min-h-10 cursor-pointer font-extrabold">
+            <summary className="min-h-11 cursor-pointer font-extrabold">
               أعمدة الروابط ({settings.columns.length})
             </summary>
             <div className="mt-3 grid gap-3">
@@ -733,7 +733,7 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
           </details>
 
           <details className="rounded-[18px] border border-slate-200 p-3.5 sm:p-4">
-            <summary className="min-h-10 cursor-pointer font-extrabold">
+            <summary className="min-h-11 cursor-pointer font-extrabold">
               الخصوصية والشروط وحقوق النشر
             </summary>
             <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">

@@ -17,7 +17,7 @@ import {
   type UniversityApp,
 } from "@/lib/student-workspace";
 import { eligibilitySearchTerms, matchesSearch } from "@/lib/engagement";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
 const pricingLabels: Record<UniversityApp["pricing_model"], string> = {
@@ -58,17 +58,22 @@ export default function UniversityAppsPage() {
         .eq("status", "published")
         .order("sort_order", { ascending: true })
         .order("name", { ascending: true });
-    let appsResult = await fetchApps(`${universityAppColumns},stage,grades,tracks`);
-    if (appsResult.error) {
+    let appsResult = await withTimeout(
+      fetchApps(`${universityAppColumns},stage,grades,tracks,governorates`),
+    ).catch(() => ({ data: null, error: new Error("timeout") }));
+    if (appsResult.error && appsResult.error.message !== "timeout") {
+      appsResult = await fetchApps(`${universityAppColumns},stage,grades,tracks`);
+    }
+    if (appsResult.error && appsResult.error.message !== "timeout") {
       // Pre-migration database (no stage/grades/tracks yet): university rows only.
       appsResult = await fetchApps(universityAppColumns);
     }
-    const [savedResult] = await Promise.all([
+    const [savedResult] = await withTimeout(Promise.all([
       supabase
         .from("saved_university_apps")
         .select("university_app_id")
         .eq("user_id", profile.id),
-    ]);
+    ])).catch(() => [{ data: null, error: new Error("timeout") }] as const);
     const error = appsResult.error ?? savedResult.error;
     if (error) {
       setMessage(friendlyWorkspaceError(error, "تعذر تحميل دليل التطبيقات الآن."));
@@ -203,7 +208,7 @@ export default function UniversityAppsPage() {
 
       {loading ? (
         <StateCard title={tr("جاري تحميل التطبيقات...", "Loading apps...")} description={tr("بنطابق الدليل مع مرحلتك وصفك.", "Matching apps to your stage and grade.")} />
-      ) : visibleApps.length === 0 ? (
+      ) : visibleApps.length === 0 && messageTone !== "error" ? (
         <StateCard
           title={apps.length === 0 ? "الدليل لسه بيتبني" : "مفيش نتيجة مطابقة"}
           description={

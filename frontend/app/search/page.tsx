@@ -21,7 +21,8 @@ import {
   ministryAppMatchesProfile,
   type MinistryApp,
 } from "@/lib/ministry-apps";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { isHttpUrl } from "@/lib/links";
 import {
   courseColumns,
   noteColumns,
@@ -65,71 +66,116 @@ export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     if (!profile || !supabase) return;
     let active = true;
     async function load() {
-      try {
-        const [opportunities, ministry, university, courses, tasks, notes] =
-          await Promise.all([
-            fetchMyOpportunities(profile!).catch(() => [] as MyOpportunity[]),
-            supabase!
+      setLoading(true);
+      setMessage("");
+      setLoadFailed(false);
+      // Each source reports its own failure: a broken source must show
+      // as a load error, never as "no results".
+      const failed: string[] = [];
+      const track = async <T,>(label: string, run: () => PromiseLike<T>): Promise<T | null> => {
+        try {
+          return await withTimeout(run());
+        } catch {
+          failed.push(label);
+          return null;
+        }
+      };
+      const [opportunities, ministry, university, courses, tasks, notes] =
+        await Promise.all([
+          track(tr("فرصك", "your opportunities"), () =>
+            fetchMyOpportunities(profile!),
+          ),
+          track(tr("تطبيقات الوزارات", "ministry apps"), async () => {
+            // governorates column may not exist yet; degrade gracefully.
+            const withGov = await supabase!
+              .from("ministry_apps")
+              .select(`${ministryAppColumns},governorates`)
+              .eq("status", "published")
+              .eq("stage", profile!.stage as string);
+            if (!withGov.error) return withGov;
+            return supabase!
               .from("ministry_apps")
               .select(ministryAppColumns)
               .eq("status", "published")
-              .eq("stage", profile!.stage as string),
-            // Helpful apps are stage-scoped rows for every stage; the
-            // exact client filter below keeps only this student's segment.
-            supabase!
+              .eq("stage", profile!.stage as string);
+          }),
+          // Helpful apps are stage-scoped rows for every stage; the
+          // exact client filter below keeps only this student's segment
+          // (stage + grade/year + system + track/faculty + governorate).
+          track(tr("تطبيقات هتساعدك", "helpful apps"), async () => {
+            const full = await supabase!
+              .from("university_apps")
+              .select(`${universityAppColumns},stage,grades,tracks,governorates`)
+              .eq("status", "published");
+            if (!full.error) return full;
+            const staged = await supabase!
               .from("university_apps")
               .select(`${universityAppColumns},stage,grades,tracks`)
-              .eq("status", "published")
-              .then(async (result) =>
-                result.error
-                  ? // Pre-migration database: university rows only.
-                    supabase!
-                      .from("university_apps")
-                      .select(universityAppColumns)
-                      .eq("status", "published")
-                  : result,
-              ),
+              .eq("status", "published");
+            if (!staged.error) return staged;
+            // Pre-migration database: university rows only.
+            return supabase!
+              .from("university_apps")
+              .select(universityAppColumns)
+              .eq("status", "published");
+          }),
+          track(tr("كورساتك", "your courses"), () =>
             supabase!.from("courses").select(courseColumns).eq("user_id", profile!.id),
+          ),
+          track(tr("مواعيدك", "your deadlines"), () =>
             supabase!.from("course_tasks").select(taskColumns).eq("user_id", profile!.id),
+          ),
+          track(tr("ملاحظاتك", "your notes"), () =>
             supabase!.from("notes").select(noteColumns).eq("user_id", profile!.id),
-          ]);
-        if (!active) return;
-        setData({
-          opportunities,
-          ministryApps: ((ministry.data ?? []) as MinistryApp[]).filter((app) =>
-            ministryAppMatchesProfile(app, profile),
           ),
-          universityApps: ((university.data ?? []) as UniversityApp[]).filter(
-            (app) => universityAppMatchesProfile(app, profile),
-          ),
-          courses: (courses.data ?? []) as Course[],
-          tasks: (tasks.data ?? []) as unknown as CourseTask[],
-          notes: (notes.data ?? []) as unknown as Note[],
-        });
-      } catch {
-        if (active) {
-          setMessage(
-            tr(
-              "تعذر تحميل بيانات البحث. حدّث الصفحة وحاول تاني.",
-              "Couldn't load search data. Refresh and try again.",
-            ),
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
+        ]);
+      if (!active) return;
+      for (const [label, result] of [
+        [tr("تطبيقات الوزارات", "ministry apps"), ministry],
+        [tr("تطبيقات هتساعدك", "helpful apps"), university],
+        [tr("كورساتك", "your courses"), courses],
+        [tr("مواعيدك", "your deadlines"), tasks],
+        [tr("ملاحظاتك", "your notes"), notes],
+      ] as const) {
+        if (result && "error" in result && result.error) failed.push(label);
       }
+      setData({
+        opportunities: opportunities ?? [],
+        ministryApps: ((ministry?.data ?? []) as MinistryApp[]).filter((app) =>
+          ministryAppMatchesProfile(app, profile),
+        ),
+        universityApps: ((university?.data ?? []) as UniversityApp[]).filter(
+          (app) => universityAppMatchesProfile(app, profile),
+        ),
+        courses: (courses?.data ?? []) as Course[],
+        tasks: (tasks?.data ?? []) as unknown as CourseTask[],
+        notes: (notes?.data ?? []) as unknown as Note[],
+      });
+      if (failed.length > 0) {
+        setLoadFailed(true);
+        setMessage(
+          tr(
+            `تعذر تحميل بعض بيانات البحث (${[...new Set(failed)].join("، ")}). النتائج اللي تحت ممكن تكون ناقصة.`,
+            `Some search data could not be loaded (${[...new Set(failed)].join(", ")}). Results below may be incomplete.`,
+          ),
+        );
+      }
+      setLoading(false);
     }
     void load();
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile]);
+  }, [profile, reloadNonce]);
 
   const results = useMemo(() => {
     const needle = query.trim();
@@ -210,6 +256,8 @@ export default function SearchPage() {
     items: Array<{ id: string; title: string; hint: string; href: string; external?: boolean }>,
   ) {
     if (items.length === 0) return null;
+    const visible = visibleCounts[title] ?? 20;
+    const shown = items.slice(0, visible);
     return (
       <section key={title} aria-label={title} className="mt-6">
         <h2 className="text-lg font-extrabold">
@@ -219,13 +267,13 @@ export default function SearchPage() {
           </span>
         </h2>
         <div className="mt-3 grid gap-2.5">
-          {items.slice(0, 20).map((item) => {
+          {shown.map((item) => {
             const content = (
               <>
-                <span className="min-w-0">
-                  <span className="block font-extrabold leading-6">{item.title}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="summ-row-title block break-words">{item.title}</span>
                   {item.hint && (
-                    <span className="block text-sm leading-6 text-slate-500">
+                    <span className="summ-row-sub block break-words text-slate-500">
                       {item.hint}
                     </span>
                   )}
@@ -236,7 +284,7 @@ export default function SearchPage() {
               </>
             );
             const className =
-              "flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:border-violet-300 hover:bg-violet-50";
+              "summ-row justify-between border border-slate-200 bg-white shadow-sm transition hover:border-violet-300 hover:bg-violet-50";
             return item.external ? (
               <a
                 key={item.id}
@@ -254,6 +302,23 @@ export default function SearchPage() {
             );
           })}
         </div>
+        {items.length > shown.length && (
+          <button
+            type="button"
+            onClick={() =>
+              setVisibleCounts((current) => ({
+                ...current,
+                [title]: (current[title] ?? 20) + 20,
+              }))
+            }
+            className="mt-2 inline-flex min-h-11 items-center rounded-full border border-violet-700 px-4 py-1.5 text-[13px] font-extrabold text-violet-800"
+          >
+            {tr(
+              `عرض المزيد (${shown.length.toLocaleString(locale)} من ${items.length.toLocaleString(locale)})`,
+              `Show more (${shown.length.toLocaleString(locale)} of ${items.length.toLocaleString(locale)})`,
+            )}
+          </button>
+        )}
       </section>
     );
   }
@@ -269,9 +334,16 @@ export default function SearchPage() {
       />
 
       {message && (
-        <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
-          {message}
-        </p>
+        <div role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">
+          <p>{message}</p>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((value) => value + 1)}
+            className="mt-1 inline-flex min-h-11 items-center rounded-full border border-amber-700 px-4 py-1.5 text-[13px] font-extrabold text-amber-900"
+          >
+            {tr("حاول تاني", "Try again")}
+          </button>
+        </div>
       )}
 
       <label className="mt-4 block">
@@ -279,7 +351,7 @@ export default function SearchPage() {
         <input
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setQuery(event.target.value); setVisibleCounts({}); }}
           placeholder={tr("اكتب كلمة للبحث...", "Type to search...")}
           className={`${inputClass} !rounded-full px-5`}
           autoFocus
@@ -296,6 +368,7 @@ export default function SearchPage() {
           </p>
         </Card>
       ) : totalResults === 0 ? (
+        loadFailed ? null : (
         <Card className="mt-4 p-4">
           <p className="leading-7 text-slate-600">
             {tr(
@@ -304,6 +377,7 @@ export default function SearchPage() {
             )}
           </p>
         </Card>
+        )
       ) : (
         <>
           {group(
@@ -312,8 +386,10 @@ export default function SearchPage() {
               id: item.id,
               title: item.title,
               hint: `${item.provider} • ${tr("آخر موعد:", "Deadline:")} ${new Intl.DateTimeFormat(locale).format(new Date(`${item.deadline}T12:00:00`))}`,
-              href: item.application_url,
-              external: true,
+              href: isHttpUrl(item.application_url)
+                ? item.application_url
+                : "/dashboard",
+              external: isHttpUrl(item.application_url),
             })),
           )}
           {group(

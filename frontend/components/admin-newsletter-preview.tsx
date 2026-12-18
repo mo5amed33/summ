@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { cairoTodayKey } from "@/lib/dates";
 import { stageOptions } from "@/lib/taxonomy";
 
 type PreviewOpportunity = {
@@ -32,14 +33,16 @@ export function AdminNewsletterPreview() {
         setLoading(false);
         return;
       }
-      const today = new Date().toISOString().slice(0, 10);
-      const { data, error } = await supabase
-        .from("opportunities")
+      const today = cairoTodayKey();
+      const { data, error } = await withTimeout(
+        supabase
+          .from("opportunities")
         .select("id,title,provider,stage,deadline,created_at")
         .eq("status", "published")
         .gte("deadline", today)
         .order("created_at", { ascending: false })
-        .limit(60);
+          .limit(60),
+      ).catch(() => ({ data: null, error: new Error("timeout") }));
       if (!active) return;
       if (error) {
         setMessage("تعذر تحميل معاينة النشرة.");

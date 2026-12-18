@@ -111,11 +111,11 @@ const statusLabels: Record<AppStatus, string> = {
 };
 
 const smallPrimaryButtonClass =
-  "inline-flex min-h-8 items-center justify-center rounded-full bg-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-white transition hover:bg-violet-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700";
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-white transition hover:bg-violet-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700";
 const smallSecondaryButtonClass =
-  "inline-flex min-h-8 items-center justify-center rounded-full border border-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-violet-800 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-violet-700 px-3 py-1 text-[13px] font-bold leading-5 text-violet-800 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
 const smallDangerButtonClass =
-  "inline-flex min-h-8 items-center justify-center rounded-full border border-red-300 px-3 py-1 text-[13px] font-bold leading-5 text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-red-300 px-3 py-1 text-[13px] font-bold leading-5 text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600";
 
 const pricingOptions: Array<{ value: PricingModel; label: string }> = [
   { value: "free", label: "مجاني" },
@@ -267,7 +267,7 @@ function ChipPicker<T extends string>({
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
+              className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -314,7 +314,7 @@ function EligibilityPicker({
                     : [...value, option.value],
                 )
               }
-              className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
+              className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -335,7 +335,7 @@ function EligibilityPicker({
           <button
             type="button"
             onClick={() => onChange([])}
-            className="min-h-8 rounded-full px-2 text-xs font-bold text-violet-800 underline"
+            className="min-h-11 rounded-full px-2 text-xs font-bold text-violet-800 underline"
           >
             مسح الاختيار = الكل داخل المرحلة
           </button>
@@ -874,7 +874,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
           </div>
 
           <div className="grid min-w-0 gap-2.5 rounded-xl bg-slate-50 p-2.5 sm:grid-cols-[auto_1fr] sm:items-end">
-            <label className="flex min-h-9 items-center gap-2 text-sm font-bold text-slate-800">
+            <label className="flex min-h-11 items-center gap-2 text-sm font-bold text-slate-800">
               <input
                 type="checkbox"
                 className="h-4 w-4 accent-violet-700"
@@ -950,7 +950,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                   type="button"
                   aria-pressed={stageFilter === value}
                   onClick={() => setStageFilter(value)}
-                  className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
+                  className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
                     stageFilter === value
                       ? "border-violet-700 bg-violet-700 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -972,7 +972,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                   type="button"
                   aria-pressed={statusFilter === value}
                   onClick={() => setStatusFilter(value)}
-                  className={`min-h-8 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
+                  className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
                     statusFilter === value
                       ? "border-slate-800 bg-slate-800 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
@@ -1103,7 +1103,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                             href={app.registration_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-8 items-center text-violet-800"
+                            className="inline-flex min-h-11 items-center text-violet-800"
                           >
                             التسجيل
                           </a>
@@ -1113,7 +1113,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                             href={app.website_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-8 items-center text-violet-800"
+                            className="inline-flex min-h-11 items-center text-violet-800"
                           >
                             الموقع الرسمي
                           </a>
@@ -1123,7 +1123,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                             href={app.source_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-8 items-center text-violet-800"
+                            className="inline-flex min-h-11 items-center text-violet-800"
                           >
                             المصدر
                           </a>
@@ -1140,7 +1140,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                                 type="button"
                                 disabled={busyId === app.id}
                                 onClick={() => void deleteApp(app)}
-                                className="inline-flex min-h-8 items-center justify-center rounded-full bg-red-700 px-3 py-1 text-[13px] font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                                className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-3 py-1 text-[13px] font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
                               >
                                 {busyId === app.id ? "جاري الحذف..." : "أيوه، احذف"}
                               </button>

@@ -63,7 +63,7 @@ export function AssistantFab() {
       title={label}
       aria-hidden={heroVisible || undefined}
       tabIndex={heroVisible ? -1 : undefined}
-      className={`fixed end-3 z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-violet-200 bg-white shadow-lg shadow-violet-700/25 transition duration-200 [bottom:calc(4.25rem+env(safe-area-inset-bottom))] sm:end-4 lg:[bottom:calc(1.5rem+env(safe-area-inset-bottom))] ${
+      className={`fixed end-3 z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-violet-200 bg-white shadow-lg shadow-violet-700/25 transition duration-200 [bottom:calc(5.75rem+env(safe-area-inset-bottom))] sm:end-4 lg:[bottom:calc(1.5rem+env(safe-area-inset-bottom))] ${
         heroVisible
           ? "pointer-events-none translate-y-2 opacity-0"
           : "translate-y-0 opacity-100"

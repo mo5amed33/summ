@@ -10,7 +10,7 @@ import {
   friendlyAuthError,
   getCurrentUser,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -34,14 +34,14 @@ export default function AuthCallbackPage() {
 
       const code = params.get("code");
       if (code) {
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        const { error } = await withTimeout(supabase.auth.exchangeCodeForSession(code)).catch(() => ({ error: new Error("timeout") }));
         if (error) {
           if (active) setMessage(friendlyAuthError(error.message));
           return;
         }
       }
 
-      const user = await getCurrentUser();
+      const user = await getCurrentUser().catch(() => null);
       if (!user) {
         if (active) {
           setMessage("رابط التأكيد مش صالح أو انتهت صلاحيته. سجّل الدخول أو اطلب رسالة تأكيد جديدة.");
@@ -65,13 +65,13 @@ export default function AuthCallbackPage() {
 
   return (
     <section className="mx-auto max-w-md py-10">
-      <Link href="/" className="font-bold text-violet-800">
+      <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
       <Card className="mt-5 text-center">
-        <h1 className="text-3xl font-black">تأكيد الحساب</h1>
+        <h1 className="summ-page-title">تأكيد الحساب</h1>
         <p className="mt-4 leading-8 text-slate-600">{message}</p>
-        <Link href="/login" className="mt-6 inline-block font-bold text-violet-800">
+        <Link href="/login" className="mt-4 inline-flex min-h-11 items-center font-bold text-violet-800">
           الذهاب لتسجيل الدخول
         </Link>
       </Card>

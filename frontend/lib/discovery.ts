@@ -5,6 +5,7 @@ import {
   opportunityTrackOptions,
   type Stage,
 } from "@/lib/taxonomy";
+import { cairoDateKey } from "@/lib/dates";
 
 /**
  * Opportunity-discovery contract (admin review queue).
@@ -471,8 +472,8 @@ export const candidateValidationLabels: Record<
 
 export function isExpiredDeadline(deadline: string, today = new Date()) {
   if (!deadline) return false;
-  const todayKey = today.toISOString().slice(0, 10);
-  return deadline.slice(0, 10) < todayKey;
+  // Egyptian calendar day, not UTC.
+  return deadline.slice(0, 10) < cairoDateKey(today);
 }
 
 /**

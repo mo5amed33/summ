@@ -79,6 +79,8 @@ export type UniversityApp = {
   stage?: "youth" | "secondary" | "university" | null;
   grades?: string[] | null;
   tracks?: string[] | null;
+  /** Optional governorate restriction (empty/absent = nationwide). */
+  governorates?: string[] | null;
   education_systems: string[];
   registration_steps: string[];
   requirements: string[];
@@ -132,6 +134,12 @@ export function universityAppMatchesProfile(
   // Strict stage isolation: each row belongs to exactly one stage.
   const appStage = app.stage ?? "university";
   if (appStage !== profile.stage) return false;
+  const governorates = Array.isArray(app.governorates) ? app.governorates : [];
+  if (
+    governorates.length > 0 &&
+    !(profile.governorate && governorates.includes(profile.governorate))
+  )
+    return false;
   if (appStage !== "university") {
     const grades = Array.isArray(app.grades) ? app.grades : [];
     const tracks = Array.isArray(app.tracks) ? app.tracks : [];
@@ -160,6 +168,13 @@ export function universityAppMatchesProfile(
     return false;
   }
   if (faculties.length > 0 && !faculties.includes(profile?.track ?? "")) {
+    return false;
+  }
+  // University rows may also carry faculty restrictions in `tracks`
+  // (seeded that way by some SQL); honor both so a pharmacy-only row
+  // never renders for an engineering student.
+  const tracks = Array.isArray(app.tracks) ? app.tracks : [];
+  if (tracks.length > 0 && !tracks.includes(profile?.track ?? "")) {
     return false;
   }
   return (

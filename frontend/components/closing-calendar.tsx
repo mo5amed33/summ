@@ -11,6 +11,8 @@ import {
 } from "@/lib/engagement";
 import { useLanguage } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
+import { cairoTodayKey } from "@/lib/dates";
+import { isHttpUrl } from "@/lib/links";
 
 /**
  * «تقويم إغلاق الفرص» merged into مواعيدي: monthly closing deadlines of
@@ -50,8 +52,8 @@ export function ClosingCalendar({ profile }: { profile: Profile }) {
   }, [profile]);
 
   const monthDate = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    const [year, month] = cairoTodayKey().split("-").map(Number);
+    return new Date(year, month - 1 + monthOffset, 1);
   }, [monthOffset]);
 
   const byDay = useMemo(() => {
@@ -79,7 +81,7 @@ export function ClosingCalendar({ profile }: { profile: Profile }) {
     return result;
   }, [monthDate]);
 
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = cairoTodayKey();
   const monthOpportunities = opportunities.filter((opportunity) =>
     opportunity.deadline.startsWith(
       `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, "0")}`,
@@ -250,14 +252,20 @@ export function ClosingCalendar({ profile }: { profile: Profile }) {
                     year: "numeric",
                   }).format(new Date(`${opportunity.deadline}T12:00:00`))}
                 </p>
-                <a
-                  href={opportunity.application_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-4 py-2 text-sm font-bold text-white"
-                >
-                  {tr("رابط التقديم", "Apply now")}
-                </a>
+                {isHttpUrl(opportunity.application_url) ? (
+                  <a
+                    href={opportunity.application_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-4 py-2 text-sm font-bold text-white"
+                  >
+                    {tr("رابط التقديم", "Apply now")}
+                  </a>
+                ) : (
+                  <span className="mt-3 inline-flex min-h-11 items-center rounded-full bg-slate-100 px-4 py-2 text-sm font-bold text-slate-500">
+                    {tr("رابط التقديم مش متاح حاليًا", "Application link unavailable")}
+                  </span>
+                )}
               </Card>
             ))}
           </div>

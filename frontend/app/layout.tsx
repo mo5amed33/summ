@@ -93,7 +93,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <AuthNav />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-5 lg:pb-12">
+        <main className="mx-auto w-full max-w-6xl px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-5 lg:pb-12">
           {children}
         </main>
         <SiteFooter />

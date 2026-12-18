@@ -1,7 +1,8 @@
 # Accounts checklist
 
-Status after the Backend + Gemini code increment: code-ready, **not hosted and
-not connected to Gemini yet**. Do not paste secret values into chat or GitHub.
+Status as of 2026-12-19: **live in a closed pilot** — frontend on Vercel,
+backend on Azure Container Apps, Supabase Auth/DB, Gemini connected
+server-side. Do not paste secret values into chat or GitHub.
 
 ## Already done
 
@@ -11,31 +12,32 @@ not connected to Gemini yet**. Do not paste secret values into chat or GitHub.
 - [x] Admin profile promoted; draft/publish/year-isolation tested live
 - [x] FastAPI Supabase/PostgREST repository adapter implemented
 - [x] Supabase JWT HS256 + JWKS verification implemented
-- [x] Gemini server integration, fallback, usage/audit, and daily limits implemented
+- [x] Gemini server integration, fallback, usage/audit, and daily limits implemented and live
+- [x] Backend hosted on Azure Container Apps; `/ready` verified (Supabase persistence)
+- [x] Email confirmation on (link + 8-digit code) via Gmail custom SMTP; Spam placement is a known caveat
+- [x] Meta WhatsApp app/number/webhook configured and verified; secrets in Azure
+- [x] Closed pilot running with real students
 
-## Mohamed's next account/hosting steps, in order
+## Remaining steps, in order
 
-1. [ ] Choose backend hosting: Railway, Render, or VPS/Docker. Confirm any cost before paying.
-2. [ ] Create the backend service from the GitHub repository, using `backend/Dockerfile` / the `backend` folder as the service root according to the host UI.
-3. [ ] In Supabase dashboard, locate the project URL and server-only service-role/secret key. Do not send them in chat.
-4. [ ] In backend hosting secrets/environment variables, set the exact names from `backend/.env.example`:
-   `ENVIRONMENT=production`, `REPOSITORY_BACKEND=supabase`, `ALLOW_DEV_AUTH=false`,
-   `CORS_ORIGINS=https://summ-rose.vercel.app`, `SUPABASE_URL`,
-   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`),
-   and either `SUPABASE_JWT_SECRET` for legacy HS256 or leave JWKS derivation
-   from `SUPABASE_URL` / set `SUPABASE_JWKS_URL` explicitly.
-5. [ ] Deploy backend and verify `GET /health` and `GET /ready` on its HTTPS URL. `/ready` must report persistence `supabase`; do not proceed if it reports memory or not-ready.
-6. [ ] Create a Gemini API key in Google AI Studio/Google Cloud, set budget/alerts, and store it only as backend `GEMINI_API_KEY`. Optionally set `GEMINI_MODEL`, timeout/token/temperature, and daily AI limits.
-7. [ ] Redeploy backend, then set Vercel frontend `NEXT_PUBLIC_API_URL` to the backend HTTPS URL and `NEXT_PUBLIC_ENABLE_DEV_AUTH=false`; redeploy frontend.
-8. [ ] Log in as a student and test Bousala, exact-segment isolation, a confirmed AI tool, audit/usage rows, and Gemini fallback behavior.
-9. [ ] Test RLS/isolation with at least two student segments and, later, two provider organizations before public launch.
+1. [ ] Run `SUMM-remaining-fixes.sql` (migration `202612190003`) in the
+   Supabase SQL editor, then `supabase/tests/rls_isolation.sql`; expect
+   `SUMM RLS tests: PASS` and check the homepage app counter.
+2. [ ] Confirm the profile-personal SQL ran and, once existing students
+   fill `institution_name`, validate its constraint (the remaining-fixes
+   migration attempts this and reports a NOTICE if rows still violate).
+3. [ ] WhatsApp: wait for `summ_deadline_reminder` template approval,
+   then add a payment method and finish business verification. No real
+   sending before Mohamed's explicit approval; reminders stay in-app
+   until then.
+4. [ ] Transactional email with custom-domain SPF/DKIM to replace Gmail
+   SMTP (confirmation mail can land in Spam today).
+5. [ ] Custom domain deferred by decision; stay on
+   `https://summ-rose.vercel.app` for now (no domain registered, no card added).
 
 ## Later
 
-- [ ] Decide whether to make the GitHub repository private; add/sync CI and revised migration
-- [ ] Meta Developer App and WhatsApp Business Account
-- [ ] WhatsApp business number, webhook HTTPS callback, approved Arabic templates
-- [ ] Domain and DNS (`www`/`app` and `api`)
+- [ ] Decide whether to make the GitHub repository private
 - [ ] Privacy policy, terms, retention/deletion process
 - [ ] Backups, restore test, error monitoring, cost alerts
-- [ ] Closed pilot before public launch
+- [ ] Public launch after the closed pilot

@@ -24,7 +24,7 @@ import {
   localEgyptianWhatsappNumber,
   normalizeEgyptianWhatsappNumber,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
 type SettingsForm = {
@@ -99,11 +99,13 @@ export default function SettingsPage() {
     let active = true;
     async function load() {
       setLoading(true);
-      const { data, error } = await supabase!
-        .from("study_reminder_preferences")
-        .select(preferenceColumns)
-        .eq("user_id", profile!.id)
-        .maybeSingle();
+      const { data, error } = await withTimeout(
+        supabase!
+          .from("study_reminder_preferences")
+          .select(preferenceColumns)
+          .eq("user_id", profile!.id)
+          .maybeSingle(),
+      ).catch(() => ({ data: null, error: new Error("timeout") }));
       if (!active) return;
       if (error) {
         setMessage(friendlyWorkspaceError(error, "تعذر تحميل إعدادات التذكير."));
@@ -440,7 +442,7 @@ export default function SettingsPage() {
             </label>
           )}
 
-          <Button type="submit" disabled={saving} className="min-h-10 w-full px-4 py-1.5 text-sm min-[430px]:w-auto">
+          <Button type="submit" disabled={saving} className="min-h-11 w-full px-4 py-1.5 text-sm min-[430px]:w-auto">
             {saving ? tr("جاري الحفظ...", "Saving...") : tr("حفظ الإعدادات", "Save settings")}
           </Button>
         </form>

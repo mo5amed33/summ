@@ -559,3 +559,31 @@ a:active {
 .summ-row{display:flex;min-height:var(--summ-row-h);align-items:center;gap:10px;border-radius:var(--summ-row-radius);padding:6px 10px}
 .summ-row-title{font-size:var(--summ-title);font-weight:800;line-height:1.35}
 .summ-row-sub{font-size:var(--summ-sub);line-height:1.4}
+
+/* Unified page title (every non-hero screen): compact, one scale. */
+.summ-page-title{font-size:22px;font-weight:800;line-height:1.35;overflow-wrap:break-word}
+@media (min-width:640px){.summ-page-title{font-size:24px}}
+
+/* Touch targets: no interactive control below 44px tall. Explicit
+   min-h-* utilities (>=44px) still win where a surface needs more. */
+button,summary{min-height:44px}
+input:not([type="checkbox"]):not([type="radio"]),select,textarea{min-height:44px}
+.summ-admin input,.summ-admin select,.summ-admin textarea{min-height:44px}
+
+/* Pastel sky/rose (and friends) in dark mode: the light pastel fills
+   with mid-tone text fail contrast on dark surfaces, so remap both
+   the fill and the text like violet/teal/amber above. */
+.dark .bg-sky-50,.dark .bg-sky-100{background-color:#0c2d48}
+.dark .text-sky-700,.dark .text-sky-800,.dark .text-sky-900{color:#7dd3fc}
+.dark .border-sky-200,.dark .border-sky-300{border-color:#155e86}
+.dark .bg-rose-50,.dark .bg-rose-100{background-color:#3f1a24}
+.dark .text-rose-700,.dark .text-rose-800,.dark .text-rose-900{color:#fda4af}
+.dark .border-rose-200,.dark .border-rose-300{border-color:#7f2d3d}
+.dark .bg-pink-50,.dark .bg-pink-100{background-color:#3d1830}
+.dark .text-pink-700,.dark .text-pink-800,.dark .text-pink-900{color:#f9a8d4}
+.dark .bg-orange-50,.dark .bg-orange-100{background-color:var(--warning-soft)}
+.dark .text-orange-600,.dark .text-orange-700,.dark .text-orange-800,.dark .text-orange-900{color:var(--warning)}
+.dark .bg-blue-50,.dark .bg-blue-100{background-color:#16294d}
+.dark .text-blue-700,.dark .text-blue-800,.dark .text-blue-900{color:#93c5fd}
+.dark .text-teal-900,.dark .text-emerald-950{color:var(--accent)}
+.dark .bg-amber-500{background-color:#b45309}

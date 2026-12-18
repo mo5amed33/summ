@@ -57,7 +57,7 @@ export default function AssistantPage() {
     let active = true;
     async function checkAi() {
       try {
-        const response = await fetch(`${apiUrl}/ready`, { cache: "no-store" });
+        const response = await fetch(`${apiUrl}/ready`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
         const data = (await response.json().catch(() => ({}))) as {
           integrations_configured?: { gemini?: unknown };
           detail?: { integrations_configured?: { gemini?: unknown } };
@@ -120,6 +120,7 @@ export default function AssistantPage() {
     try {
       const response = await fetch(`${apiUrl}/api/v1/ai/chat`, {
         method: "POST",
+        signal: AbortSignal.timeout(45_000),
         headers: {
           "Content-Type": "application/json",
           ...(await backendAuthHeaders()),
@@ -195,7 +196,7 @@ export default function AssistantPage() {
 
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
-      <h1 className="flex items-center gap-2 text-[22px] font-extrabold leading-7 sm:text-2xl"><SummMark className="h-8 w-8 shrink-0" />{tr("مساعد SUMM", "SUMM Assistant")}</h1>
+      <h1 className="summ-page-title flex items-center gap-2"><SummMark className="h-8 w-8 shrink-0" />{tr("مساعد SUMM", "SUMM Assistant")}</h1>
       <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM Assistant answers only from opportunities visible to your profile.")}</p>
 
       {aiState === "off" && (
@@ -233,7 +234,7 @@ export default function AssistantPage() {
               key={suggestion}
               type="button"
               onClick={() => void ask(suggestion)}
-              className="inline-flex min-h-10 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
+              className="inline-flex min-h-11 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
             >
               {suggestion}
             </button>

@@ -2,7 +2,6 @@ import asyncio
 import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import Settings, get_settings
+from app.core.time import cairo_today
 from app.core.security import current_profile, require_admin
 from app.domain.models import (
     ChatRequest,
@@ -495,7 +495,7 @@ async def ai_chat(
             "notice": None,
         }
     else:
-        today = date.today()
+        today = cairo_today()
         context = "\n".join(
             f"{index}. {item.title} | {item.provider} | {item.category} | "
             f"deadline {item.deadline.isoformat()} | days_left {(item.deadline - today).days} | "

@@ -155,7 +155,6 @@ export function SiteFooter() {
         (link) =>
           // University apps entry is university-stage only, even in footer.
           (link.href !== "/university-apps" || hasStage) &&
-          (link.href !== "/stories" || signedIn) &&
           !(signedIn && ["/login", "/signup"].includes(link.href)) &&
           localizedFooterText(language, link.labelAr, link.labelEn) &&
           isSafeFooterHref(link.href),
@@ -207,7 +206,7 @@ export function SiteFooter() {
                       rel="noreferrer"
                       aria-label={label}
                       title={label}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-xs sm:h-10 sm:w-10 sm:rounded-xl sm:text-[13px] font-extrabold text-slate-200 transition hover:border-violet-300 hover:bg-white/10 hover:text-white"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[13px] font-extrabold text-slate-200 transition hover:border-violet-300 hover:bg-white/10 hover:text-white"
                     >
                       <span aria-hidden="true">
                         {socialGlyphs[link.platform.toLowerCase()] ?? "↗"}
@@ -263,7 +262,7 @@ export function SiteFooter() {
                       <li key={`${link.href}-${linkIndex}`} className="min-w-0">
                         <FooterAnchor
                           link={link}
-                          className="inline-flex min-h-9 items-center break-words py-0.5 text-[13px] leading-5 text-slate-300 transition hover:text-white sm:min-h-10 sm:py-1 sm:text-sm sm:leading-6"
+                          className="inline-flex min-h-11 items-center break-words py-0.5 text-[13px] leading-5 text-slate-300 transition hover:text-white sm:min-h-11 sm:py-1 sm:text-sm sm:leading-6"
                         />
                       </li>
                     ))}
@@ -283,7 +282,7 @@ export function SiteFooter() {
                       href={settings.whatsapp}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-9 items-center break-words py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
+                      className="inline-flex min-h-11 items-center break-words py-0.5 transition hover:text-white sm:min-h-11 sm:py-1"
                     >
                       {tr("واتساب", "WhatsApp")}
                     </a>
@@ -291,7 +290,7 @@ export function SiteFooter() {
                   {settings.email && (
                     <a
                       href={`mailto:${settings.email}`}
-                      className="inline-flex min-h-9 items-center break-all py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
+                      className="inline-flex min-h-11 items-center break-all py-0.5 transition hover:text-white sm:min-h-11 sm:py-1"
                       dir="ltr"
                     >
                       {settings.email}
@@ -300,7 +299,7 @@ export function SiteFooter() {
                   {settings.phone && (
                     <a
                       href={`tel:${settings.phone.replace(/[^\d+]/g, "")}`}
-                      className="inline-flex min-h-9 items-center break-words py-0.5 transition hover:text-white sm:min-h-10 sm:py-1"
+                      className="inline-flex min-h-11 items-center break-words py-0.5 transition hover:text-white sm:min-h-11 sm:py-1"
                       dir="ltr"
                     >
                       {settings.phone}
@@ -322,11 +321,11 @@ export function SiteFooter() {
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             <FooterAnchor
               link={settings.privacy}
-              className="inline-flex min-h-9 items-center transition hover:text-white sm:min-h-10"
+              className="inline-flex min-h-11 items-center transition hover:text-white sm:min-h-11"
             />
             <FooterAnchor
               link={settings.terms}
-              className="inline-flex min-h-9 items-center transition hover:text-white sm:min-h-10"
+              className="inline-flex min-h-11 items-center transition hover:text-white sm:min-h-11"
             />
           </div>
         </div>

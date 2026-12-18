@@ -126,11 +126,11 @@ export default function ResetPasswordPage() {
 
   return (
     <section className="mx-auto max-w-md py-10">
-      <Link href="/" className="font-bold text-violet-800">
+      <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
       <Card className="mt-5">
-        <h1 className="text-3xl font-black">تعيين كلمة مرور جديدة</h1>
+        <h1 className="summ-page-title">تعيين كلمة مرور جديدة</h1>
 
         {state === "checking" && (
           <p className="mt-4 leading-7 text-slate-600">
@@ -195,7 +195,7 @@ export default function ResetPasswordPage() {
           )}
         </div>
       </Card>
-      <Link href="/" className="mt-5 inline-block font-bold text-violet-800">
+      <Link href="/" className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
     </section>

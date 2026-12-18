@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { secondaryButtonClass } from "@/components/workspace-ui";
+import { isHttpUrl } from "@/lib/links";
 
 /**
  * Compact directory card shared by ministry apps and university apps.
@@ -149,7 +150,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`${props.detailsLabel}: ${props.name}`}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-2.5 py-1.5 text-start"
+          className="summ-row min-w-0 flex-1 text-start"
         >
           {showLogo ? (
             // Admin-provided logos can live on arbitrary verified hosts.
@@ -170,10 +171,10 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block break-words text-[15px] font-extrabold leading-5">
+            <span className="summ-row-title block break-words [overflow-wrap:anywhere]">
               {props.name}
             </span>
-            <span className="mt-0.5 line-clamp-2 block break-words text-[13px] leading-4 text-slate-600">
+            <span className="summ-row-sub mt-0.5 line-clamp-2 block break-words text-slate-600 [overflow-wrap:anywhere]">
               {props.brief}
             </span>
           </span>
@@ -293,7 +294,7 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               )}
 
               <div className="mt-4 flex flex-wrap gap-2">
-                {props.links.map((link) => (
+                {props.links.filter((link) => isHttpUrl(link.href)).map((link) => (
                   <a
                     key={`${link.label}-${link.href}`}
                     href={link.href}

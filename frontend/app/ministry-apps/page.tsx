@@ -28,7 +28,7 @@ import {
 } from "@/lib/ministry-apps";
 import { eligibilitySearchTerms, matchesSearch } from "@/lib/engagement";
 import { friendlyWorkspaceError } from "@/lib/student-workspace";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 
 const pricingLabels: Record<
   MinistryApp["pricing_model"],
@@ -63,19 +63,27 @@ export default function MinistryAppsPage() {
     // RLS returns only published rows matching the exact stage/grade/system/
     // track. The stage equality + exact client filter below are defense in
     // depth for admins, whose management policy can read every row.
-    const [appsResult, savedResult] = await Promise.all([
-      supabase
+    const fetchApps = (columns: string) =>
+      supabase!
         .from("ministry_apps")
-        .select(ministryAppColumns)
+        .select(columns)
         .eq("status", "published")
-        .eq("stage", profile.stage)
+        .eq("stage", profile.stage as string)
         .order("sort_order", { ascending: true })
-        .order("name_ar", { ascending: true }),
+        .order("name_ar", { ascending: true });
+    const [appsResult, savedResult] = await withTimeout(Promise.all([
+      (async () => {
+        const withGov = await fetchApps(`${ministryAppColumns},governorates`);
+        return withGov.error ? fetchApps(ministryAppColumns) : withGov;
+      })(),
       supabase
         .from("saved_ministry_apps")
         .select("ministry_app_id")
         .eq("user_id", profile.id),
-    ]);
+    ])).catch(() => [
+      { data: null, error: new Error("timeout") },
+      { data: null, error: new Error("timeout") },
+    ] as const);
     const error = appsResult.error ?? savedResult.error;
     if (error) {
       setMessage(
@@ -86,7 +94,7 @@ export default function MinistryAppsPage() {
       );
       setMessageTone("error");
     } else {
-      const exactApps = ((appsResult.data ?? []) as MinistryApp[]).filter((app) =>
+      const exactApps = ((appsResult.data ?? []) as unknown as MinistryApp[]).filter((app) =>
         ministryAppMatchesProfile(app, profile),
       );
       setApps(exactApps);
@@ -328,7 +336,7 @@ export default function MinistryAppsPage() {
           title={tr("جاري تحميل التطبيقات...", "Loading apps...")}
           description={tr("بنطابق الدليل مع بياناتك بالضبط.", "Matching the directory to your exact profile.")}
         />
-      ) : visibleApps.length === 0 ? (
+      ) : visibleApps.length === 0 && messageTone !== "error" ? (
         <StateCard
           title={
             apps.length === 0

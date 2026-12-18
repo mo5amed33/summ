@@ -12,7 +12,7 @@ import {
   profileSegment,
   type Profile,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 import {
   emptySegment,
   isSegmentComplete,
@@ -28,13 +28,20 @@ type StageChangeRequest = {
   requested_track: string | null;
   reason: string | null;
   status: "pending" | "approved" | "rejected" | "cancelled";
+  /** Admin's decision note, when the column exists. */
+  review_reason?: string | null;
+  reviewed_at?: string | null;
   created_at: string;
 };
+
+const requestColumns =
+  "id,requested_stage,requested_grade,requested_education_system,requested_track,reason,status,created_at";
 
 export default function StageChangeRequestPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [pending, setPending] = useState<StageChangeRequest | null>(null);
+  const [latest, setLatest] = useState<StageChangeRequest | null>(null);
   const [segment, setSegment] = useState<Segment>(emptySegment);
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(true);
@@ -48,29 +55,37 @@ export default function StageChangeRequestPage() {
         setLoading(false);
         return;
       }
-      const user = await getCurrentUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
       try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
         const loaded = await ensureProfile(user);
         if (!loaded.onboarding_completed) {
           router.replace("/onboarding");
           return;
         }
-        const { data, error } = await supabase
-          .from("stage_change_requests")
-          .select(
-            "id,requested_stage,requested_grade,requested_education_system,requested_track,reason,status,created_at",
-          )
-          .eq("user_id", loaded.id)
-          .eq("status", "pending")
-          .maybeSingle();
-        if (error) throw error;
+        // Latest request of any status, so the student sees the result
+        // (approved/rejected/cancelled + reason), not just pending.
+        const fetchLatest = (columns: string) =>
+          withTimeout(
+            supabase!
+              .from("stage_change_requests")
+              .select(columns)
+              .eq("user_id", loaded.id)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+          );
+        let result = await fetchLatest(`${requestColumns},review_reason,reviewed_at`);
+        if (result.error) result = await fetchLatest(requestColumns);
+        if (result.error) throw result.error;
         if (!active) return;
+        const data = (result.data as StageChangeRequest | null) ?? null;
         setProfile(loaded);
-        setPending((data as StageChangeRequest | null) ?? null);
+        setLatest(data);
+        setPending(data?.status === "pending" ? data : null);
       } catch {
         if (active) setMessage("تعذر تحميل طلباتك. حدّث الصفحة وحاول تاني.");
       } finally {
@@ -103,9 +118,13 @@ export default function StageChangeRequestPage() {
     }
 
     setSaving(true);
-    const { data, error } = await supabase
-      .from("stage_change_requests")
-      .insert({
+    let data: StageChangeRequest | null = null;
+    let error: unknown = null;
+    try {
+      const result = await withTimeout(
+        supabase
+          .from("stage_change_requests")
+          .insert({
         user_id: profile.id,
         current_stage: profile.stage,
         current_grade: profile.grade,
@@ -116,34 +135,52 @@ export default function StageChangeRequestPage() {
         requested_education_system: segment.educationSystem,
         requested_track: segment.track || null,
         reason: reason.trim() || null,
-        status: "pending",
-      })
-      .select(
-        "id,requested_stage,requested_grade,requested_education_system,requested_track,reason,status,created_at",
-      )
-      .single();
+            status: "pending",
+          })
+          .select(requestColumns)
+          .single(),
+      );
+      data = result.data as StageChangeRequest | null;
+      error = result.error;
+    } catch (caught) {
+      error = caught;
+    }
     setSaving(false);
     if (error) {
       setMessage("تعذر إرسال الطلب. ممكن يكون عندك طلب قيد المراجعة بالفعل.");
       return;
     }
-    setPending(data as StageChangeRequest);
+    setPending(data);
+    setLatest(data);
     setMessage("تم إرسال طلبك. بياناتك ومساحتك الحالية هتفضل زي ما هي لحد ما الإدارة توافق.");
   }
 
   async function cancelPending() {
     if (!supabase || !pending || saving) return;
     setSaving(true);
-    const { error } = await supabase
-      .from("stage_change_requests")
-      .update({ status: "cancelled" })
-      .eq("id", pending.id);
+    let error: unknown = null;
+    try {
+      const result = await withTimeout(
+        supabase
+          .from("stage_change_requests")
+          .update({ status: "cancelled" })
+          .eq("id", pending.id),
+      );
+      error = result.error;
+    } catch (caught) {
+      error = caught;
+    }
     setSaving(false);
     if (error) {
       setMessage("تعذر إلغاء الطلب. حاول تاني.");
       return;
     }
     setPending(null);
+    setLatest((current) =>
+      current && current.id === pending.id
+        ? { ...current, status: "cancelled" }
+        : current,
+    );
     setMessage("تم إلغاء الطلب.");
   }
 
@@ -169,12 +206,12 @@ export default function StageChangeRequestPage() {
   return (
     <section className="mx-auto max-w-4xl py-8">
       <div>
-        <Link href="/dashboard" className="font-bold text-violet-800">
+        <Link href="/dashboard" className="inline-flex min-h-11 items-center font-bold text-violet-800">
           رجوع لفرصي
         </Link>
       </div>
       <Card className="mt-5">
-        <h1 className="text-[26px] font-black leading-8 sm:text-4xl">طلب تغيير البيانات الأكاديمية</h1>
+        <h1 className="summ-page-title">طلب تغيير البيانات الأكاديمية</h1>
         {profile && (
           <p className="mt-4 leading-8 text-slate-600">
             بياناتك الحالية:{" "}
@@ -183,6 +220,53 @@ export default function StageChangeRequestPage() {
             </strong>
             . مش هتتغير إلا بعد موافقة الإدارة على الطلب.
           </p>
+        )}
+
+        {latest && latest.status !== "pending" && (
+          <div
+            role="status"
+            className={`mt-4 rounded-2xl p-4 ${
+              latest.status === "approved"
+                ? "bg-emerald-50 text-emerald-950"
+                : latest.status === "rejected"
+                  ? "bg-red-50 text-red-950"
+                  : "bg-slate-50 text-slate-800"
+            }`}
+          >
+            <h2 className="text-[15px] font-extrabold">
+              {latest.status === "approved"
+                ? "آخر طلب: تمت الموافقة عليه"
+                : latest.status === "rejected"
+                  ? "آخر طلب: تم رفضه"
+                  : "آخر طلب: اتلغى"}
+            </h2>
+            <p className="mt-1 font-bold">
+              {segmentLabels({
+                stage: latest.requested_stage,
+                grade: latest.requested_grade,
+                educationSystem: latest.requested_education_system,
+                track: latest.requested_track ?? "",
+              }).join(" • ")}
+            </p>
+            {latest.reason && (
+              <p className="mt-1 leading-6">سبب طلبك: {latest.reason}</p>
+            )}
+            {latest.review_reason && (
+              <p className="mt-1 leading-6">
+                رد الإدارة: {latest.review_reason}
+              </p>
+            )}
+            {latest.status === "rejected" && !latest.review_reason && (
+              <p className="mt-1 leading-6">
+                بياناتك الحالية ما اتغيرتش. لو البيانات الجديدة صحيحة، ابعت طلب جديد واشرح السبب، أو كلّم إدارة SUMM من «تواصل معنا».
+              </p>
+            )}
+            {latest.reviewed_at && (
+              <p className="mt-1 text-[13px] opacity-80">
+                اتراجع في {new Date(latest.reviewed_at).toLocaleString("ar-EG")}
+              </p>
+            )}
+          </div>
         )}
 
         {pending && pendingSegment ? (

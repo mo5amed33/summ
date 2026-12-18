@@ -47,11 +47,11 @@ export default function ForgotPasswordPage() {
 
   return (
     <section className="mx-auto max-w-md py-10">
-      <Link href="/" className="font-bold text-violet-800">
+      <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
       <Card className="mt-5">
-        <h1 className="text-3xl font-black">نسيت كلمة المرور؟</h1>
+        <h1 className="summ-page-title">نسيت كلمة المرور؟</h1>
         <p className="mt-3 leading-7 text-slate-600">
           اكتب البريد اللي سجلت بيه، وهنبعتلك رابط آمن لتعيين كلمة مرور جديدة.
         </p>
@@ -79,12 +79,12 @@ export default function ForgotPasswordPage() {
         )}
         <p className="mt-6 text-slate-600">
           افتكرت كلمة المرور؟{" "}
-          <Link href="/login" className="font-bold text-violet-800">
+          <Link href="/login" className="inline-flex min-h-11 items-center font-bold text-violet-800">
             تسجيل الدخول
           </Link>
         </p>
       </Card>
-      <Link href="/" className="mt-5 inline-block font-bold text-violet-800">
+      <Link href="/" className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
     </section>

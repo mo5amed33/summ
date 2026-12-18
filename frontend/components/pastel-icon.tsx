@@ -39,7 +39,7 @@ export type PastelTone = keyof typeof tones;
 /** TaskPulse-style: small pastel rounded square + thin line icon. */
 export function PastelIcon({ name, tone = "violet", size = "md" }: { name: PastelIconName; tone?: PastelTone; size?: "sm" | "md" }) {
   return (
-    <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-[10px] ${tones[tone]} ${size === "sm" ? "h-8 w-8" : "h-9 w-9"}`}>
+    <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-[10px] ${tones[tone]} ${size === "sm" ? "h-8 w-8" : "h-[var(--summ-icon)] w-[var(--summ-icon)]"}`}>
       <svg viewBox="0 0 24 24" className={size === "sm" ? "h-[18px] w-[18px]" : "h-5 w-5"} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
     </span>
   );

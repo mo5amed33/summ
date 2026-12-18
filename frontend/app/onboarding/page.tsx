@@ -17,7 +17,8 @@ import {
   profileSegment,
   type Profile,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { cairoYear } from "@/lib/dates";
 import {
   emptySegment,
   goalOptions,
@@ -59,7 +60,7 @@ function ChoiceChips({
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={`rounded-full border px-4 py-2 font-bold transition ${
+              className={`min-h-11 rounded-full border px-4 py-2 font-bold transition ${
                 selected
                   ? "border-violet-700 bg-violet-700 text-white"
                   : "border-slate-200 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50"
@@ -101,12 +102,12 @@ export default function OnboardingPage() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const user = await getCurrentUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
       try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
         const loaded = await ensureProfile(user);
         if (!active) return;
         if (loaded.onboarding_completed) {
@@ -210,10 +211,10 @@ export default function OnboardingPage() {
       return;
     }
     const parsedBirthYear = Number(birthYear);
-    const currentYear = new Date().getFullYear();
+    const currentYear = cairoYear();
     if (
       !Number.isInteger(parsedBirthYear) ||
-      parsedBirthYear < 1990 ||
+      parsedBirthYear < 1950 ||
       parsedBirthYear > currentYear
     ) {
       setMessage(tr("اكتب سنة ميلاد صحيحة.", "Enter a valid birth year."));
@@ -244,7 +245,9 @@ export default function OnboardingPage() {
           email: profile.email,
           first_name: firstName.trim(),
           last_name: lastName.trim(),
-          role: "student",
+          // Preserve an existing role: an admin finishing onboarding
+          // must not be demoted to student by this upsert.
+          role: profile.role ?? "student",
           stage: segment.stage,
           grade: segment.grade,
           education_system: segment.educationSystem,
@@ -260,19 +263,32 @@ export default function OnboardingPage() {
           reminder_days_before: reminderDaysBefore,
           onboarding_completed: true,
     };
-    let { error } = await supabase
-      .from("profiles")
-      .upsert({ ...payload, institution_name: institution.trim() }, { onConflict: "id" })
-      .select("id")
-      .single();
+    let error: { message?: string } | null = null;
+    try {
+      ({ error } = await withTimeout(
+        supabase
+          .from("profiles")
+          .upsert({ ...payload, institution_name: institution.trim() }, { onConflict: "id" })
+          .select("id")
+          .single(),
+      ));
+    } catch {
+      error = { message: "timeout" };
+    }
     if (error && /institution_name/.test(error.message ?? "")) {
       // Column arrives via SUMM-profile-personal.sql; until it runs, do
       // not block signup — Settings prompts for the name afterwards.
-      ({ error } = await supabase
-        .from("profiles")
-        .upsert(payload, { onConflict: "id" })
-        .select("id")
-        .single());
+      try {
+        ({ error } = await withTimeout(
+          supabase
+            .from("profiles")
+            .upsert(payload, { onConflict: "id" })
+            .select("id")
+            .single(),
+        ));
+      } catch {
+        error = { message: "timeout" };
+      }
     }
     setSaving(false);
 
@@ -297,14 +313,14 @@ export default function OnboardingPage() {
   return (
     <section className="mx-auto max-w-4xl px-1 py-4 sm:py-8">
       <div>
-        <Link href="/" className="font-bold text-violet-800">
+        <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
           رجوع للرئيسية
         </Link>
       </div>
 
       <Card className="mt-5">
         <p className="font-bold text-violet-700">إكمال الملف</p>
-        <h1 className="mt-2 text-[26px] font-black leading-8 sm:text-4xl">خلّينا نعرف الفرص المناسبة ليك</h1>
+        <h1 className="summ-page-title mt-2">خلّينا نعرف الفرص المناسبة ليك</h1>
         <p className="mt-3 leading-8 text-slate-600">
           {tr(
             "بيانات الدراسة أو الجامعة إلزامية ومش اختيارية: المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية. هتتقفل بعد الحفظ، وتغييرها بعد كده بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.",
@@ -377,8 +393,8 @@ export default function OnboardingPage() {
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 type="number"
                 inputMode="numeric"
-                min="1990"
-                max={new Date().getFullYear()}
+                min="1950"
+                max={cairoYear()}
                 value={birthYear}
                 onChange={(event) => setBirthYear(event.target.value)}
                 required

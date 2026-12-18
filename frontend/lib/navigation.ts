@@ -84,7 +84,6 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "بحث موحّد",
     labelEn: "Unified search",
     icon: "⌕",
-    menuHidden: true,
     onboardedOnly: true,
   },
   {
@@ -141,6 +140,7 @@ export const navigationItems: readonly NavigationItem[] = [
     labelAr: "حكايات SUMM",
     labelEn: "SUMM Stories",
     icon: "★",
+    guestVisible: true,
   },
   {
     id: "settings",

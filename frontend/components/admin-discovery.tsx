@@ -63,6 +63,7 @@ import {
 import { useLanguage } from "@/lib/i18n";
 import { opportunityColumns, type Opportunity } from "@/lib/opportunities";
 import { supabase } from "@/lib/supabase";
+import { cairoDaysLeft } from "@/lib/dates";
 import {
   categoryLabel,
   educationSystemOptions,
@@ -90,7 +91,7 @@ type RunCandidatePreview = {
 type ConfirmAction = "publish" | "rejected" | "duplicate" | null;
 
 const chipClass = (selected: boolean) =>
-  `min-h-8 shrink-0 rounded-full border px-2.5 py-1 text-xs font-bold leading-4 transition ${
+  `min-h-11 shrink-0 rounded-full border px-2.5 py-1 text-xs font-bold leading-4 transition ${
     selected
       ? "border-violet-700 bg-violet-700 text-white"
       : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
@@ -129,7 +130,7 @@ function TechnicalDetails({
 }) {
   return (
     <details className="mt-2 min-w-0 rounded-xl bg-slate-50 p-2">
-      <summary className="min-h-8 cursor-pointer py-1 text-xs font-extrabold text-slate-600">
+      <summary className="min-h-11 cursor-pointer py-1 text-xs font-extrabold text-slate-600">
         {label}
       </summary>
       <div className="mt-1 grid min-w-0 gap-1 break-all text-xs leading-5 text-slate-500">
@@ -283,7 +284,7 @@ function MultiChips({
             onClick={() => onChange([])}
             aria-label="مسح الاختيار / Clear selection"
             title="مسح الاختيار / Clear selection"
-            className="ms-2 min-h-8 px-1 font-bold text-violet-800 underline"
+            className="ms-2 min-h-11 px-1 font-bold text-violet-800 underline"
           >
             ×
           </button>
@@ -981,13 +982,7 @@ export function AdminDiscovery({
     const checklist = candidateApprovalChecklist(draft, { confirmExpired });
     const missingCount = checklist.filter((entry) => !entry.ok).length;
     const candidateConfidence = normalizedConfidence(candidate.confidence);
-    const deadlineDays = draft.deadline
-      ? Math.round(
-          (new Date(`${draft.deadline}T12:00:00`).getTime() -
-            new Date().setHours(12, 0, 0, 0)) /
-            86_400_000,
-        )
-      : null;
+    const deadlineDays = draft.deadline ? cairoDaysLeft(draft.deadline) : null;
     const farDeadline = deadlineDays !== null && deadlineDays > 365;
 
     return (
@@ -1651,12 +1646,12 @@ export function AdminDiscovery({
                 href={candidate.source_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-10 items-center break-all text-violet-800"
+                className="inline-flex min-h-11 items-center break-all text-violet-800"
               >
                 {tr("رابط المصدر", "Source link")}
               </a>
             ) : (
-              <span className="inline-flex min-h-10 items-center break-all text-red-700">
+              <span className="inline-flex min-h-11 items-center break-all text-red-700">
                 {tr("رابط مصدر غير صالح — النص الكامل في تفاصيل تقنية", "Invalid source URL — full text in Technical details")}
               </span>
             ))}
@@ -1666,12 +1661,12 @@ export function AdminDiscovery({
                 href={candidate.application_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-10 items-center break-all text-violet-800"
+                className="inline-flex min-h-11 items-center break-all text-violet-800"
               >
                 {tr("رابط التقديم", "Application link")}
               </a>
             ) : (
-              <span className="inline-flex min-h-10 items-center break-all text-red-700">
+              <span className="inline-flex min-h-11 items-center break-all text-red-700">
                 {tr("رابط تقديم غير صالح — النص الكامل في تفاصيل تقنية", "Invalid application URL — full text in Technical details")}
               </span>
             ))}
@@ -2050,7 +2045,7 @@ export function AdminDiscovery({
                   <dt className="inline font-extrabold text-slate-800">{tr("الرابط: ", "URL: ")}</dt>
                   <dd className="inline">
                     {isHttpUrl(source.url) ? (
-                      <a href={source.url} target="_blank" rel="noreferrer" className="font-bold text-violet-800">
+                      <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-bold text-violet-800">
                         {source.url}
                       </a>
                     ) : (
@@ -2295,7 +2290,7 @@ export function AdminDiscovery({
   return (
     <Card
       id="discovery-admin"
-      className="mt-3 scroll-mt-20 p-2.5 sm:p-4 [&_a]:min-h-8 [&_button]:min-h-10 [&_button]:px-3 [&_button]:py-1 [&_button]:text-[13px] [&_button]:leading-5 [&_input:not([type='checkbox'])]:min-h-9 [&_input:not([type='checkbox'])]:rounded-xl [&_input:not([type='checkbox'])]:px-2.5 [&_input:not([type='checkbox'])]:py-1.5 [&_input:not([type='checkbox'])]:text-sm [&_label]:gap-1 [&_label]:text-[13px] [&_textarea]:rounded-xl [&_textarea]:px-2.5 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+      className="mt-3 scroll-mt-20 p-2.5 sm:p-4 [&_a]:min-h-11 [&_button]:min-h-11 [&_button]:px-3 [&_button]:py-1 [&_button]:text-[13px] [&_button]:leading-5 [&_input:not([type='checkbox'])]:min-h-11 [&_input:not([type='checkbox'])]:rounded-xl [&_input:not([type='checkbox'])]:px-2.5 [&_input:not([type='checkbox'])]:py-1.5 [&_input:not([type='checkbox'])]:text-sm [&_label]:gap-1 [&_label]:text-[13px] [&_textarea]:rounded-xl [&_textarea]:px-2.5 [&_textarea]:py-1.5 [&_textarea]:text-sm"
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
@@ -2379,7 +2374,7 @@ export function AdminDiscovery({
                 <p className="flex flex-wrap gap-x-3 gap-y-1">
                   {candidate.source_url && (
                     <a
-                      className="break-all font-bold text-violet-700 underline"
+                      className="inline-flex min-h-11 items-center break-all font-bold text-violet-700 underline"
                       href={candidate.source_url}
                       target="_blank"
                       rel="noreferrer"
@@ -2390,7 +2385,7 @@ export function AdminDiscovery({
                   {candidate.application_url &&
                     candidate.application_url !== candidate.source_url && (
                       <a
-                        className="break-all font-bold text-violet-700 underline"
+                        className="inline-flex min-h-11 items-center break-all font-bold text-violet-700 underline"
                         href={candidate.application_url}
                         target="_blank"
                         rel="noreferrer"

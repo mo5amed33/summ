@@ -119,7 +119,7 @@ export default function ConfirmEmailPage() {
         رجوع للرئيسية
       </Link>
       <Card className="mt-5">
-        <h1 className="text-3xl font-black">تأكيد البريد الإلكتروني</h1>
+        <h1 className="summ-page-title">تأكيد البريد الإلكتروني</h1>
         <p className="mt-3 leading-7 text-slate-600">
           لو عملت حساب ولسه ما أكدتش بريدك، اكتب نفس البريد هنا وهنبعتلك كود
           تأكيد جديد، أو اكتب الكود اللي وصلك قبل كده. راجع البريد الوارد

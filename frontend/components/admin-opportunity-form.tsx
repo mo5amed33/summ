@@ -11,6 +11,7 @@ import {
   type OpportunityStatus,
 } from "@/lib/opportunities";
 import { supabase } from "@/lib/supabase";
+import { cairoTodayKey } from "@/lib/dates";
 import {
   categoryLabel,
   educationSystemOptions,
@@ -255,7 +256,7 @@ export function AdminOpportunityForm({
       }
     }
     if (form.status === "published") {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = cairoTodayKey();
       if (form.deadline < today) {
         return "مش ممكن تنشر فرصة موعدها النهائي عدى. حدّث الموعد أو احفظها مسودة/مغلقة.";
       }
@@ -351,7 +352,7 @@ export function AdminOpportunityForm({
 
   return (
     <form onSubmit={submit}>
-      <h2 className="text-3xl font-black">
+      <h2 className="summ-page-title">
         {opportunity ? "تعديل فرصة" : "إضافة فرصة جديدة"}
       </h2>
 

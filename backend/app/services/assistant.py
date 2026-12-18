@@ -18,6 +18,7 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Any
 
+from app.core.time import cairo_today
 from app.domain.models import Opportunity, Profile, Role
 from app.services.repository import opportunity_matches_student
 
@@ -75,7 +76,7 @@ def isolated_opportunities(
     else:
         items = [
             item for item in visible
-            if item.status == "published" and item.deadline >= date.today()
+            if item.status == "published" and item.deadline >= cairo_today()
         ]
     return sorted(items, key=lambda item: (item.deadline, item.title))
 
@@ -313,10 +314,20 @@ Sections: My Opportunities, My Deadlines (tasks + opportunity closing calendar),
 Stage/grade/track data is locked after signup and changes only via an admin-approved stage-change request; interests can be changed.
 Saving opportunities is not available in the UI yet; add a deadline in My Deadlines instead. Reminders live in Settings under Reminders."""
 
+# Phrases that name a stage as an audience, not topical mentions:
+# "تدريب في كلية الهندسة" (at the faculty of engineering) or "للخريجين"
+# in a course description must not hijack the question into the
+# other-stage isolation reply.
 _STAGE_WORDS = {
-    "youth": ("نشء", "النشء", "ابتدائي", "اعدادي", "إعدادي", "youth", "primary", "preparatory"),
-    "secondary": ("ثانوي", "الثانوي", "ثانوية", "secondary", "high school"),
-    "university": ("جامعة", "الجامعة", "جامعي", "كلية", "خريج", "خريجين", "university", "college", "graduate"),
+    "youth": ("للنشء", "فرص النشء", "طلاب ابتدائي", "طلاب اعدادي",
+              "طلاب إعدادي", "youth students", "primary school students",
+              "preparatory students"),
+    "secondary": ("للثانوي", "فرص الثانوي", "طلاب الثانوي", "الثانوية العامة",
+                  "secondary students", "high school students",
+                  "secondary school"),
+    "university": ("للجامعة", "فرص الجامعة", "طلاب الجامعة", "طلاب جامعة",
+                   "university students", "college students",
+                   "for graduates", "للخريجين"),
 }
 _STAGE_LABEL_AR = {"youth": "النشء", "secondary": "الثانوي", "university": "الجامعة"}
 _STAGE_LABEL_EN = {"youth": "youth", "secondary": "secondary", "university": "university"}
@@ -424,7 +435,7 @@ def validate_gemini_answer(
     the reply cannot be trusted (caller uses the deterministic
     fallback instead).
     """
-    today = today or date.today()
+    today = today or cairo_today()
     allowed_dates = {item.deadline for item in visible} | {today}
     for value in extra_allowed_dates or []:
         if isinstance(value, date):
@@ -528,6 +539,29 @@ def validate_gemini_answer(
 
     cleaned = "\n".join(kept).strip()
     referenced = titles_in(cleaned)
+    if len(referenced) < len(visible):
+        # The model often quotes a shortened title («تدريب البرمجة» for
+        # «تدريب البرمجة الصيفي للطلاب»). A quoted phrase that is a
+        # substantial substring of exactly one visible title still
+        # references that opportunity — and only that one.
+        quoted = [
+            _norm_loose(match.group(1) or match.group(2))
+            for match in _QUOTED_RE.finditer(cleaned)
+        ]
+        for item in visible:
+            if item in referenced:
+                continue
+            title = _norm_loose(item.title)
+            if any(
+                len(quote) >= 10 and quote in title
+                and sum(
+                    1 for other in visible
+                    if quote in _norm_loose(other.title)
+                ) == 1
+                for quote in quoted
+            ):
+                referenced.append(item)
+        referenced.sort(key=lambda item: (item.deadline, item.title))
     if len(cleaned) < 15:
         return None
     if dropped and not referenced:
@@ -570,7 +604,7 @@ def deterministic_intent_answer(
     today: date | None = None,
 ) -> dict[str, Any] | None:
     """Answer factual intents from real data; None means ask the model."""
-    today = today or date.today()
+    today = today or cairo_today()
     text = _normalize(message)
     isolated = isolated_opportunities(profile, visible)
     en = language == "en"
@@ -579,7 +613,7 @@ def deterministic_intent_answer(
         return {"answer": answer, "referenced": referenced or [], "isolated": isolated}
 
     # Other-stage ask: explain isolation, never quote that stage's items.
-    if profile.stage is not None and _has(text, "فرص", "منح", "تدريب", "opportunit", "scholarship", "training"):
+    if profile.stage is not None and _has(text, "فرص", "منح", "تدريب", "مسابق", "opportunit", "scholarship", "training", "competition"):
         for stage, words in _STAGE_WORDS.items():
             if stage != profile.stage.value and _has(text, *words):
                 mine = _STAGE_LABEL_EN[profile.stage.value] if en else _STAGE_LABEL_AR[profile.stage.value]
@@ -599,8 +633,11 @@ def deterministic_intent_answer(
         return result(intro + (SUMM_KNOWLEDGE_EN if en else SUMM_KNOWLEDGE_AR))
 
     # Closing soon / deadlines: visible only, sorted, 14-day window.
-    if _has(text, "قربت تقفل", "هتقفل", "هيقفل", "يقفل", "تقفل قريب", "مواعيد الفرص", "اخر موعد", "المواعيد النهائية",
-            "closing soon", "deadline", "close soon"):
+    if _has(text, "قربت تقفل", "هيقفل قريب", "هتقفل قريب", "يقفل قريب",
+            "تقفل قريب", "اللي هيقفل", "اللي هتقفل", "مواعيد اغلاق الفرص",
+            "مواعيد إغلاق الفرص", "اقرب مواعيد", "أقرب مواعيد",
+            "closing soon", "close soon", "deadlines coming up",
+            "upcoming deadlines", "nearest deadline"):
         soon = [item for item in isolated if 0 <= _days_left(item, today) <= 14]
         if soon:
             head = ("Closing within 14 days, nearest first:" if en
@@ -620,19 +657,26 @@ def deterministic_intent_answer(
         )
 
     # Save / reminder / interests how-to, honest about current UI.
-    if _has(text, "احفظ", "حفظ الفرص", "save opportunit", "bookmark"):
+    if _has(text, "احفظ فرصة", "احفظ الفرصة", "احفظ الفرص", "حفظ الفرص",
+            "حفظ فرصة", "save opportunit", "bookmark opportunit",
+            "save this opportunit"):
         return result(
             "Saving opportunities is not available in the UI yet. For now, add the opportunity deadline in My Deadlines so you get reminded, and keep its application link there."
             if en else
             "حفظ الفرص لسه مش متاح في الواجهة. دلوقتي ضيف موعد الفرصة في «مواعيدي» عشان يوصلك تذكير، وحط رابط التقديم مع الموعد."
         )
-    if _has(text, "تذكير", "فكرني", "reminder", "remind me"):
+    if _has(text, "تذكير بالفرص", "تذكيرات الفرص", "اعدادات التذكير",
+            "إعدادات التذكير", "ازاي اعمل تذكير", "إزاي أعمل تذكير",
+            "كيف اضبط التذكير", "reminder settings", "set a reminder",
+            "set reminders", "deadline reminder"):
         return result(
             "Reminders are set in Settings under Reminders: pick email or WhatsApp and when to be reminded. Your tasks and deadlines themselves live in My Deadlines."
             if en else
             "التذكيرات بتتظبط من الإعدادات قسم «التذكيرات»: اختار إيميل أو واتساب وميعاد التذكير. ومهامك ومواعيدك نفسها في «مواعيدي»."
         )
-    if _has(text, "اهتمامات", "اهتمامي", "interests"):
+    if _has(text, "اهتماماتي", "اهتمامي", "اغير اهتماماتي", "أغير اهتماماتي",
+            "تغيير الاهتمامات", "my interests", "change my interests",
+            "edit my interests"):
         current = ", ".join(profile.interests) if profile.interests else ("not set" if en else "مش متحددة")
         return result(
             f"Your current interests: {current}. Interests can be changed freely and help rank what fits you; your stage, grade and track stay locked and change only via an admin-approved stage-change request."
@@ -641,7 +685,9 @@ def deterministic_intent_answer(
         )
 
     # Student's own courses, from their data only.
-    if _has(text, "كورساتي", "كورسات", "my courses", "courses"):
+    if _has(text, "كورساتي", "كورساتي المحفوظة", "الكورسات المحفوظة",
+            "كورسات سجلتها", "my courses", "my saved courses",
+            "courses i saved"):
         if courses is None:
             return result(
                 "I could not load your courses right now. Open My Courses to see them."

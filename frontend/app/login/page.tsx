@@ -72,11 +72,11 @@ export default function LoginPage() {
 
   return (
     <section className="mx-auto max-w-md py-10">
-      <Link href="/" className="font-bold text-violet-800">
+      <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
       <Card className="mt-5">
-        <h1 className="text-3xl font-black">تسجيل الدخول</h1>
+        <h1 className="summ-page-title">تسجيل الدخول</h1>
         <form onSubmit={submit}>
           <label className="mt-6 block font-bold">
             البريد الإلكتروني
@@ -140,12 +140,12 @@ export default function LoginPage() {
         )}
         <p className="mt-6 text-slate-600">
           لسه معندكش حساب؟{" "}
-          <Link href="/signup" className="font-bold text-violet-800">
+          <Link href="/signup" className="inline-flex min-h-11 items-center font-bold text-violet-800">
             إنشاء حساب
           </Link>
         </p>
       </Card>
-      <Link href="/" className="mt-5 inline-block font-bold text-violet-800">
+      <Link href="/" className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800">
         رجوع للرئيسية
       </Link>
     </section>

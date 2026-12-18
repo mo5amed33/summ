@@ -45,6 +45,8 @@ export type MinistryApp = {
   price_note_en: string | null;
   stage: Stage;
   grades: string[];
+  /** Optional governorate restriction (empty/absent = nationwide). */
+  governorates?: string[] | null;
   education_systems: string[];
   tracks: string[];
   registration_steps_ar: string[];
@@ -174,6 +176,12 @@ export function ministryAppMatchesProfile(
   // through discovery/admin review in فرصي, never as ministry-app rows.
   if (app.category === "training") return false;
   if (app.status !== "published" || app.stage !== profile.stage) return false;
+  const governorates = Array.isArray(app.governorates) ? app.governorates : [];
+  if (
+    governorates.length > 0 &&
+    !(profile.governorate && governorates.includes(profile.governorate))
+  )
+    return false;
   if (app.grades.length > 0 && !app.grades.includes(profile.grade ?? "")) {
     return false;
   }

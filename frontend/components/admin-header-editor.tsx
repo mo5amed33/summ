@@ -21,7 +21,7 @@ import { supabase } from "@/lib/supabase";
 import { SummLogo } from "@/components/summ-logo";
 
 const smallButtonClass =
-  "inline-flex min-h-10 items-center justify-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600";
 
 function catalogItem(id: string) {
   return isNavigationItemId(id) ? navigationItemById.get(id) : undefined;

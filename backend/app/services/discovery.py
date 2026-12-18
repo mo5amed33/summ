@@ -15,10 +15,19 @@ Safety contract (see docs/OPPORTUNITY_DISCOVERY.md):
 * Extraction is deterministic first. Deadlines and eligibility (stage,
   grade, system, track) are only taken from explicit text; anything not
   stated stays null/empty, adds a warning, and lands in ``needs_review``.
-* Gemini enrichment is optional and opt-in. Its JSON is validated against
-  the SUMM taxonomy allowlists, and deadline/eligibility values are only
-  accepted when the same fact is explicitly present in the source excerpt.
-  Any Gemini failure falls back to the deterministic candidate.
+* Gemini enrichment is optional and opt-in, runs only AFTER dedupe
+  (duplicates/tombstones/exact rediscoveries never consume it), and is
+  bounded by a per-run cap plus a persisted daily cap
+  (DISCOVERY_GEMINI_DAILY_LIMIT, Africa/Cairo day). Its JSON is validated
+  against the SUMM taxonomy allowlists, and deadline/eligibility values
+  are only accepted when the same fact is explicitly present in the
+  source excerpt. Any Gemini failure falls back to the deterministic
+  candidate.
+* Price/free, age, and nationality constraints are extracted
+  deterministically from explicit text into candidate fields, mirrored
+  into evidence (jsonb; no schema column yet) with warnings. SUMM lists
+  free opportunities only, so a candidate whose free status is not
+  explicitly confirmed — or that states a price — stays needs_review.
 """
 
 from __future__ import annotations
@@ -43,6 +52,7 @@ from xml.etree import ElementTree
 import httpx
 
 from app.core.config import Settings, get_settings
+from app.core.time import cairo_day_bounds_utc, cairo_today
 
 # --------------------------------------------------------------------------
 # Taxonomy allowlists (mirror frontend/lib/taxonomy.ts; keep in sync)
@@ -312,6 +322,7 @@ MISSING_FIELD_LABELS_AR: dict[str, str] = {
     "application_url": "رابط التقديم",
     "source_url": "رابط المصدر",
     "requirements": "شروط التقديم",
+    "free_confirmation": "تأكيد إنها مجانية",
 }
 # Missing any of these keeps a candidate in needs_review: an admin must
 # supply/verify them before approval. application_url/requirements are
@@ -320,6 +331,8 @@ MISSING_FIELD_LABELS_AR: dict[str, str] = {
 CORE_MISSING_FIELDS = {
     "title", "provider", "description", "category", "stage", "grades",
     "deadline", "source_url",
+    # SUMM is free-opportunities only: unconfirmed/paid never "pending".
+    "free_confirmation",
 }
 
 
@@ -346,6 +359,16 @@ class CandidateDraft:
     deadline: date | None = None
     application_url: str | None = None
     requirements: str | None = None
+    # Deterministic constraint extraction (explicit text only; None/empty
+    # = not stated, never guessed). No DB columns yet, so to_row mirrors
+    # these into evidence["constraints"] for the admin review queue.
+    is_free: bool | None = None
+    price_amount: float | None = None
+    price_currency: str | None = None
+    age_min: int | None = None
+    age_max: int | None = None
+    nationalities: list[str] = field(default_factory=list)
+    constraint_evidence: dict[str, Any] = field(default_factory=dict)
     evidence: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     # Core fields an admin still has to fill/verify before approval.
@@ -361,6 +384,17 @@ class CandidateDraft:
     source_id: str | None = None
     source_slug: str | None = None
 
+    def constraints_dict(self) -> dict[str, Any]:
+        return {
+            "is_free": self.is_free,
+            "price_amount": self.price_amount,
+            "price_currency": self.price_currency,
+            "age_min": self.age_min,
+            "age_max": self.age_max,
+            "nationalities": list(self.nationalities),
+            "evidence": dict(self.constraint_evidence),
+        }
+
     def to_row(self, *, run_id: str | None, now: datetime) -> dict[str, Any]:
         """Row for opportunity_candidates (never opportunities)."""
         evidence = dict(self.evidence)
@@ -369,6 +403,8 @@ class CandidateDraft:
             "missing_fields_ar",
             [MISSING_FIELD_LABELS_AR.get(f, f) for f in self.missing_fields],
         )
+        # Always reflect the current extraction, not a stale copy.
+        evidence["constraints"] = self.constraints_dict()
         return {
             "source_id": self.source_id,
             "run_id": run_id,
@@ -440,6 +476,9 @@ class RunSummary:
     sources_due: int = 0
     sources_selected: int = 0
     candidates: list[dict[str, Any]] = field(default_factory=list)
+    gemini_used: int = 0
+    gemini_skipped_duplicate: int = 0
+    gemini_skipped_daily_cap: int = 0
     timed_out: bool = False
     sources_timed_out: int = 0
     deadline_seconds: float | None = None
@@ -710,7 +749,7 @@ def is_closed_event_announcement(
     """Closed-event news is excluded unless a future open call is explicit."""
     if not closed_event_hits(title, text):
         return False
-    current = today or date.today()
+    current = today or cairo_today()
     return not (
         deadline is not None
         and deadline >= current
@@ -721,7 +760,7 @@ def is_closed_event_announcement(
 def old_or_report_hits(title: str, text: str = "", *, today: date | None = None) -> list[str]:
     """Old/report material: report cues or a clearly past year in title."""
     hits = _cue_hits(title, REPORT_CONTENT_CUES)
-    current = today or date.today()
+    current = today or cairo_today()
     years = [int(y) for y in re.findall(r"\b(20\d{2})\b", title.translate(_ARABIC_DIGITS))]
     if years and max(years) < current.year:
         hits.append(f"old_year:{max(years)}")
@@ -731,13 +770,13 @@ def old_or_report_hits(title: str, text: str = "", *, today: date | None = None)
 def is_old_or_report_content(title: str, text: str = "", *, deadline: date | None = None, today: date | None = None) -> bool:
     if not old_or_report_hits(title, text, today=today):
         return False
-    current = today or date.today()
+    current = today or cairo_today()
     return not (deadline is not None and deadline >= current and open_call_hits(title, text))
 
 
 def candidate_quality(draft: "CandidateDraft", *, today: date | None = None) -> tuple[str, int]:
     """Admin priority label + score; ready first, then near deadline."""
-    current = today or date.today()
+    current = today or cairo_today()
     missing = set(draft.missing_fields or compute_missing_fields(draft))
     if "old_or_report_content" in draft.warnings:
         return "قديمة محتملة", -100
@@ -1271,6 +1310,254 @@ def extract_requirements(text: str) -> str | None:
     return None
 
 
+# --------------------------------------------------------------------------
+# Deterministic constraint extraction: price/free, age, nationality.
+#
+# Grounded in explicit text only. A prize/stipend amount is not a price,
+# "feel free" is not free-of-charge, and an unstated constraint stays
+# None/empty with a warning for the admin — never guessed. Arabic-Indic
+# digits are accepted; spelled-out number words are not parsed.
+# --------------------------------------------------------------------------
+
+def _constraint_text(text: str | None) -> str:
+    cleaned = clean_navigation_text(text or "")
+    cleaned = cleaned.translate(_ARABIC_DIGITS)
+    cleaned = _DIACRITICS.sub("", cleaned)
+    cleaned = (
+        cleaned.replace("إ", "ا").replace("أ", "ا").replace("آ", "ا")
+        .replace("ى", "ي").replace("ة", "ه").replace("٫", ".")
+    )
+    return cleaned.casefold()
+
+
+def _snippet(text: str, match: re.Match) -> str:
+    start = max(0, match.start() - 60)
+    end = min(len(text), match.end() + 60)
+    return re.sub(r"\s+", " ", text[start:end]).strip()[:200]
+
+
+_AMOUNT = r"(\d{1,3}(?:[,\s]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+_CURRENCIES = (
+    (r"جنيه(?:ات|ا)?|ج\.?\s?م\.?|egp|\ble\b", "EGP"),
+    (r"دولار(?:ات|ا)?|usd|\$", "USD"),
+    (r"يورو|eur|€", "EUR"),
+    (r"ريال(?:ات|ا)?|sar", "SAR"),
+)
+_CURRENCY_RE = "|".join(f"(?:{pattern})" for pattern, _ in _CURRENCIES)
+_FEE_CUE = (
+    r"رسوم|تكلفه|سعر|مقابل مادي|قيمه الاشتراك|رسوم الاشتراك|"
+    r"application fee|registration fee|tuition|fee|cost|price|charge"
+)
+_FREE_PATTERNS = (
+    r"مجاني[اه]?\b", r"مجانا\b", r"بدون رسوم", r"دون رسوم",
+    r"لا توجد رسوم", r"بدون مقابل", r"free of charge",
+    r"no (?:application |registration )?fee", r"tuition[- ]free",
+    r"fully funded", r"منحه كامله التمويل", r"تمويل كامل",
+    r"\bfree\s+(?:training|program|programme|course|scholarship|"
+    r"workshop|competition|camp|internship|opportunit\w*|education|"
+    r"tuition|registration|application|access|certificate|webinar|event)\b",
+    r"\b(?:training|program|programme|course|scholarship|workshop|"
+    r"competition|camp|internship|opportunity|is|are|completely|"
+    r"totally|100%)\s+free\b",
+    r"\bfor free\b",
+)
+_NOT_FREE_PATTERNS = (
+    r"غير مجاني", r"ليس مجانيا", r"ليست مجانيه", r"مش مجاني",
+    r"\bnot free\b", r"بمقابل مادي", r"\bبرسوم\b",
+)
+
+
+def _currency_code(matched: str) -> str | None:
+    for pattern, code in _CURRENCIES:
+        if re.fullmatch(pattern, matched.strip()):
+            return code
+    return None
+
+
+def extract_constraints(text: str | None) -> dict[str, Any]:
+    """Explicit price/free, age, and nationality constraints in ``text``."""
+    normalized = _constraint_text(text)
+    evidence: dict[str, str] = {}
+    warnings: list[str] = []
+
+    # --- price / free -------------------------------------------------
+    price_amount: float | None = None
+    price_currency: str | None = None
+    price_match = None
+    for pattern in (
+        rf"(?:{_FEE_CUE})[^\n.]{{0,40}}?{_AMOUNT}\s*({_CURRENCY_RE})",
+        rf"{_AMOUNT}\s*({_CURRENCY_RE})[^\n.]{{0,30}}?(?:{_FEE_CUE})",
+    ):
+        price_match = re.search(pattern, normalized)
+        if price_match:
+            raw_amount, raw_currency = price_match.groups()
+            price_amount = float(raw_amount.replace(",", "").replace(" ", ""))
+            price_currency = _currency_code(raw_currency)
+            break
+    if price_match is None:
+        # Fee cue + bare amount (currency unstated). A year-like amount
+        # ("رسوم 2026") is not a price.
+        bare = re.search(
+            rf"(?:رسوم(?:\s+(?:التقديم|الاشتراك|التسجيل|البرنامج|الدوره))?|"
+            rf"application fee|registration fee|tuition fee)"
+            rf"\s*(?:قدرها|بقيمه|هي|:|=)?\s*{_AMOUNT}\b",
+            normalized,
+        )
+        if bare:
+            amount = float(bare.group(1).replace(",", "").replace(" ", ""))
+            if not (1900 <= amount <= 2100 and amount == int(amount)):
+                price_match, price_amount = bare, amount
+    if price_match is not None:
+        evidence["price"] = _snippet(normalized, price_match)
+
+    free_match = None
+    for pattern in _FREE_PATTERNS:
+        free_match = re.search(pattern, normalized)
+        if free_match:
+            # "غير مجاني" contains "مجاني": a negation right before the
+            # cue cancels it.
+            before = normalized[max(0, free_match.start() - 12):free_match.start()]
+            if re.search(r"(غير|ليس|ليست|مش|not)\s*$", before):
+                free_match = None
+                continue
+            break
+    not_free_match = None
+    for pattern in _NOT_FREE_PATTERNS:
+        not_free_match = re.search(pattern, normalized)
+        if not_free_match:
+            break
+    if free_match:
+        evidence["free"] = _snippet(normalized, free_match)
+    if not_free_match:
+        evidence["not_free"] = _snippet(normalized, not_free_match)
+
+    is_free: bool | None = None
+    if price_amount is not None and price_amount > 0:
+        if free_match:
+            # e.g. free training, paid certificate: admin must decide
+            # which part costs money before this can be listed as free.
+            warnings.append("free_and_paid_conflict")
+        else:
+            is_free = False
+            warnings.append("paid_opportunity")
+    elif price_amount == 0 or (free_match and not not_free_match):
+        is_free = True
+    elif not_free_match:
+        is_free = False
+        warnings.append("paid_opportunity")
+    if is_free is None and "free_and_paid_conflict" not in warnings:
+        warnings.append("free_not_confirmed")
+
+    # --- age ----------------------------------------------------------
+    age_min: int | None = None
+    age_max: int | None = None
+    age_patterns = (
+        (r"(?:السن|العمر|اعمار\w*|age[ds]?)\D{0,25}?(\d{1,2})\s*"
+         r"(?:الي|إلى|الى|-|–|to|and)\s*(\d{1,2})\s*(?:سنه|عام|years?)?",
+         "range"),
+        (r"(?:بين|between)\s*(\d{1,2})\s*(?:و|and|-)\s*(\d{1,2})\s*"
+         r"(?:سنه|عاما?|years?\s*old)", "range"),
+        (r"(?:لا يقل (?:عمر\w*|سن\w*) عن|الحد الادني (?:للسن|للعمر)|"
+         r"minimum age(?:\s+is)?|at least)\s*(\d{1,2})\s*"
+         r"(?:سنه|عام|years?(?:\s*old)?)", "min"),
+        (r"(?:لا يزيد (?:عمر\w*|سن\w*) عن|لا يتجاوز (?:عمر\w*|سن\w*)|"
+         r"الحد الاقصي (?:للسن|للعمر)|maximum age(?:\s+is)?|"
+         r"up to|no older than)\s*(\d{1,2})\s*"
+         r"(?:سنه|عام|years?(?:\s*old)?)", "max"),
+        (r"(?:اكبر من|older than)\s*(\d{1,2})\s*(?:سنه|عام|years?)", "min_plus"),
+        (r"(?:اقل من|اصغر من|younger than|under)\s*(\d{1,2})\s*"
+         r"(?:سنه|عام|years?)", "max_minus"),
+    )
+    for pattern, kind in age_patterns:
+        if age_min is not None and age_max is not None:
+            break
+        match = re.search(pattern, normalized)
+        if not match:
+            continue
+        values = [int(v) for v in match.groups()]
+        if kind == "range":
+            low, high = values
+            if not (3 <= low <= high <= 100):
+                warnings.append("age_range_ambiguous")
+                evidence.setdefault("age", _snippet(normalized, match))
+                continue
+            age_min = low if age_min is None else age_min
+            age_max = high if age_max is None else age_max
+        elif kind == "min" and 3 <= values[0] <= 100 and age_min is None:
+            age_min = values[0]
+        elif kind == "max" and 3 <= values[0] <= 100 and age_max is None:
+            age_max = values[0]
+        elif kind == "min_plus" and 3 <= values[0] < 100 and age_min is None:
+            age_min = values[0] + 1
+        elif kind == "max_minus" and 4 <= values[0] <= 100 and age_max is None:
+            age_max = values[0] - 1
+        else:
+            continue
+        evidence.setdefault("age", _snippet(normalized, match))
+    if age_min is not None or age_max is not None:
+        warnings.append("age_restriction")
+
+    # --- nationality ----------------------------------------------------
+    nationalities: list[str] = []
+    nationality_rules = (
+        (r"جميع الجنسيات|كل الجنسيات|all nationalities|"
+         r"المصريين وغير المصريين|egyptians? and non-?egyptians?",
+         ["all"], False),
+        (r"لغير المصريين فقط|غير المصريين فقط|non-?egyptians? only",
+         ["non_egyptian"], True),
+        (r"للمصريين فقط|المصريين فقط|مصري(?:ه)? الجنسيه|"
+         r"الجنسيه المصريه|egyptian nationals? only|"
+         r"egyptian citizens? only|citizens? of egypt only|"
+         r"يشترط ان يكون المتقدم مصريا",
+         ["egyptian"], True),
+    )
+    for pattern, values, restricted in nationality_rules:
+        match = re.search(pattern, normalized)
+        if match:
+            nationalities = values
+            evidence["nationality"] = _snippet(normalized, match)
+            if restricted:
+                warnings.append("nationality_restriction")
+            break
+    if not nationalities:
+        # A nationality requirement we cannot classify still reaches the
+        # admin as a warning + evidence sentence, not a guessed value.
+        match = re.search(
+            r"[^\n.]{0,80}(?:الجنسيه|nationality|citizenship)[^\n.]{0,80}",
+            normalized,
+        )
+        if match and re.search(
+            r"يشترط|شرط|فقط|required|only|must", match.group(0)
+        ):
+            evidence["nationality"] = _snippet(normalized, match)
+            warnings.append("nationality_restriction")
+
+    return {
+        "is_free": is_free,
+        "price_amount": price_amount,
+        "price_currency": price_currency,
+        "age_min": age_min,
+        "age_max": age_max,
+        "nationalities": nationalities,
+        "evidence": evidence,
+        "warnings": warnings,
+    }
+
+
+def apply_constraints(draft: CandidateDraft, text: str | None) -> CandidateDraft:
+    """Fill constraint fields from explicit text; merge their warnings."""
+    found = extract_constraints(text)
+    draft.is_free = found["is_free"]
+    draft.price_amount = found["price_amount"]
+    draft.price_currency = found["price_currency"]
+    draft.age_min = found["age_min"]
+    draft.age_max = found["age_max"]
+    draft.nationalities = list(found["nationalities"])
+    draft.constraint_evidence = dict(found["evidence"])
+    draft.warnings = sorted(set(draft.warnings) | set(found["warnings"]))
+    return draft
+
+
 def score_confidence(
     *,
     relevance: int,
@@ -1699,7 +1986,7 @@ def candidate_rank(item: RawItem, *, today: date | None = None) -> int:
     if any(cue in path for cue in ("apply", "register", "application")):
         score += 4
     deadline, _ = extract_deadline(f"{item.title}\n{item.description}")
-    if deadline is not None and deadline >= (today or date.today()):
+    if deadline is not None and deadline >= (today or cairo_today()):
         score += 5
     if is_generic_title(item.title) and not course_identity(item.url):
         score -= 4
@@ -1745,6 +2032,9 @@ def compute_missing_fields(draft: CandidateDraft) -> list[str]:
         ("application_url", bool(draft.application_url)),
         ("source_url", bool(normalize_url(draft.source_url))),
         ("requirements", bool(draft.requirements and draft.requirements.strip())),
+        # Only an explicitly confirmed free opportunity is complete for
+        # SUMM; paid/conflicting/unconfirmed all need admin review.
+        ("free_confirmation", draft.is_free is True),
     )
     return [name for name, present in checks if not present]
 
@@ -1801,7 +2091,8 @@ def build_candidate(
     if application_url == normalize_url(item.url):
         application_url = None
 
-    warnings = list(classification.warnings)
+    constraints = extract_constraints(excerpt_source)
+    warnings = list(classification.warnings) + list(constraints["warnings"])
     if deadline is None:
         warnings.append("deadline_not_explicit")
     if not description:
@@ -1811,7 +2102,7 @@ def build_candidate(
     generic_title = is_generic_title(title)
     if generic_title:
         warnings.append("generic_title_unresolved")
-    current_day = today or date.today()
+    current_day = today or cairo_today()
     closed_hits = closed_event_hits(title, body)
     closed_event = is_closed_event_announcement(
         title, body, deadline=deadline, today=current_day
@@ -1854,7 +2145,8 @@ def build_candidate(
         for w in (
             "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
             "grades_not_explicit", "category_not_explicit", "low_relevance",
-            "generic_title_unresolved",
+            "generic_title_unresolved", "free_not_confirmed",
+            "paid_opportunity", "free_and_paid_conflict",
         )
     ):
         status = "needs_review"
@@ -1877,6 +2169,13 @@ def build_candidate(
         application_url=application_url,
         source_url=normalize_url(item.url) or item.url,
         requirements=extract_requirements(body),
+        is_free=constraints["is_free"],
+        price_amount=constraints["price_amount"],
+        price_currency=constraints["price_currency"],
+        age_min=constraints["age_min"],
+        age_max=constraints["age_max"],
+        nationalities=list(constraints["nationalities"]),
+        constraint_evidence=dict(constraints["evidence"]),
         evidence={
             "source_slug": source.slug,
             "listing_url": source.url,
@@ -1931,6 +2230,8 @@ def validate_taxonomy(
         tracks=list(draft.tracks),
         interests=list(draft.interests),
         governorates=list(draft.governorates),
+        nationalities=list(draft.nationalities),
+        constraint_evidence=dict(draft.constraint_evidence),
         warnings=list(draft.warnings),
         evidence=dict(draft.evidence),
     )
@@ -2001,6 +2302,8 @@ def merge_gemini_payload(
         tracks=list(draft.tracks),
         interests=list(draft.interests),
         governorates=list(draft.governorates),
+        nationalities=list(draft.nationalities),
+        constraint_evidence=dict(draft.constraint_evidence),
         warnings=list(draft.warnings),
         evidence=dict(draft.evidence),
     )
@@ -2062,6 +2365,12 @@ def merge_gemini_payload(
                 # quantum computing = science); Gemini cannot bolt on
                 # languages/AI/sports tags from page chrome.
                 safe = [v for v in safe if v in explicit.interests]
+            if field_name == "governorates":
+                # Governorates are an eligibility restriction: only ones
+                # explicitly named in the excerpt may be added, never a
+                # model guess that would hide/show the opportunity for
+                # the wrong students.
+                safe = [v for v in safe if v in explicit.governorates]
             for value in safe:
                 if value not in current:
                     current.append(value)
@@ -2084,6 +2393,9 @@ def merge_gemini_payload(
         else:
             rejected.append("deadline_not_in_evidence")
 
+    # Price/free/age/nationality come only from deterministic extraction
+    # of the excerpt; Gemini keys for them are ignored entirely.
+    apply_constraints(merged, excerpt)
     merged, taxonomy_warnings = validate_taxonomy(merged)
     merged.evidence["gemini_accepted_fields"] = accepted
     merged.evidence["gemini_rejected_fields"] = rejected + taxonomy_warnings
@@ -2092,7 +2404,8 @@ def merge_gemini_payload(
         # Re-derive review status now that gaps may be filled, but never
         # upgrade an expired candidate.
         if merged.status == "needs_review" and merged.deadline and merged.stage \
-                and merged.grades and merged.category:
+                and merged.grades and merged.category \
+                and merged.is_free is True:
             merged.status = "pending"
             merged.warnings = [
                 w for w in merged.warnings
@@ -2414,6 +2727,9 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
 # --------------------------------------------------------------------------
 
 
+GEMINI_USAGE_KIND = "discovery_gemini_enrichment"
+
+
 class DiscoveryStore(Protocol):
     backend_name: str
 
@@ -2440,6 +2756,10 @@ class DiscoveryStore(Protocol):
     def list_tombstones_for_dedupe(
         self, limit: int = 5000
     ) -> list[dict[str, Any]]: ...
+    def gemini_usage_between(
+        self, start: datetime, end: datetime
+    ) -> int: ...
+    def record_gemini_usage(self, *, now: datetime) -> None: ...
 
 
 class MemoryDiscoveryStore:
@@ -2463,6 +2783,7 @@ class MemoryDiscoveryStore:
         # Read-only snapshot used only for duplicate detection.
         self.opportunities_snapshot = list(opportunities or [])
         self.opportunity_writes = 0  # asserted by tests: must stay 0
+        self.gemini_usage: list[dict[str, Any]] = []
 
     def list_sources(self, *, slugs=None, ids=None):
         rows = self.sources
@@ -2521,6 +2842,17 @@ class MemoryDiscoveryStore:
 
     def list_tombstones_for_dedupe(self, limit=5000):
         return [dict(r) for r in self.tombstones[:limit]]
+
+    def gemini_usage_between(self, start, end):
+        return sum(
+            int(row.get("quantity") or 1) for row in self.gemini_usage
+            if start <= row["created_at"] < end
+        )
+
+    def record_gemini_usage(self, *, now):
+        self.gemini_usage.append(
+            {"kind": GEMINI_USAGE_KIND, "quantity": 1, "created_at": now}
+        )
 
     def add_tombstone(self, row):
         self.tombstones = [
@@ -2665,6 +2997,13 @@ class SupabaseDiscoveryStore:
                     "deadline_seconds": summary.deadline_seconds,
                     "elapsed_seconds": summary.elapsed_seconds,
                     "limits": summary.limits,
+                    "gemini_used": summary.gemini_used,
+                    "gemini_skipped_duplicate": (
+                        summary.gemini_skipped_duplicate
+                    ),
+                    "gemini_skipped_daily_cap": (
+                        summary.gemini_skipped_daily_cap
+                    ),
                 },
             },
             prefer="return=minimal",
@@ -2728,7 +3067,7 @@ class SupabaseDiscoveryStore:
         return self._rows(self._request(
             "GET", "opportunity_candidates",
             params={
-                "select": "id,title,provider,source_url,application_url,status",
+                "select": "id,title,provider,source_url,application_url,status,fingerprint",
                 "order": "last_seen_at.desc",
                 "limit": str(limit),
             },
@@ -2761,6 +3100,32 @@ class SupabaseDiscoveryStore:
                 "limit": str(limit),
             },
         ))
+
+
+    def gemini_usage_between(self, start, end):
+        # Persisted in the existing usage_records table (kind-scoped,
+        # no user) so the daily cap survives restarts and is shared by
+        # manual/scheduled/CLI runs. Bounds are the Cairo day in UTC.
+        rows = self._rows(self._request(
+            "GET", "usage_records",
+            params=[
+                ("select", "quantity"),
+                ("kind", f"eq.{GEMINI_USAGE_KIND}"),
+                ("created_at", f"gte.{start.isoformat()}"),
+                ("created_at", f"lt.{end.isoformat()}"),
+            ],
+        ))
+        return int(sum(float(row.get("quantity") or 0) for row in rows))
+
+    def record_gemini_usage(self, *, now):
+        self._request(
+            "POST", "usage_records",
+            payload={
+                "kind": GEMINI_USAGE_KIND, "quantity": 1,
+                "unit": "count", "metadata": {"source": "discovery"},
+            },
+            prefer="return=minimal",
+        )
 
 
 _memory_store: MemoryDiscoveryStore | None = None
@@ -2834,6 +3199,7 @@ def find_duplicate(
             return {
                 "kind": "candidate", "id": str(row.get("id")),
                 "status": row.get("status"), "match": reason,
+                "fingerprint": row.get("fingerprint"),
             }
     return None
 
@@ -2916,6 +3282,82 @@ def _is_empty_value(value: Any) -> bool:
     return value is None or value == "" or value == []
 
 
+
+def _merge_rediscovery_row(
+    row: dict[str, Any], existing: dict[str, Any]
+) -> dict[str, Any]:
+    """Fresh extraction wins; empty fresh fields keep known facts.
+
+    Dedupe now runs before Gemini, so a rediscovery draft is purely
+    deterministic: without this merge it would erase a deadline/stage
+    Gemini (or a fuller earlier page) had already established, and the
+    candidate would bounce back to needs_review every run.
+    """
+    merged = dict(row)
+    for field_name in ADMIN_EDITABLE_FIELDS:
+        if _is_empty_value(merged.get(field_name)) and not _is_empty_value(
+            existing.get(field_name)
+        ):
+            merged[field_name] = existing[field_name]
+    evidence = dict(merged.get("evidence") or {})
+    existing_evidence = existing.get("evidence") or {}
+    constraints = dict(evidence.get("constraints") or {})
+    existing_constraints = existing_evidence.get("constraints") or {}
+    if constraints.get("is_free") is None and existing_constraints.get(
+        "is_free"
+    ) is not None:
+        constraints = {**existing_constraints, **{
+            k: v for k, v in constraints.items() if v not in (None, [], {})
+        }}
+        evidence["constraints"] = constraints
+    merged["evidence"] = evidence
+    warnings = set(merged.get("warnings") or [])
+    present = {
+        "deadline": merged.get("deadline"),
+        "stage": merged.get("stage"),
+        "grades": merged.get("grades"),
+        "category": merged.get("category"),
+        "description": merged.get("description"),
+        "application_url": merged.get("application_url"),
+        "requirements": merged.get("requirements"),
+    }
+    for field_name, value in present.items():
+        if value:
+            warnings.discard(f"missing_{field_name}")
+    if merged.get("deadline"):
+        warnings.discard("deadline_not_explicit")
+    if merged.get("stage"):
+        warnings.discard("stage_not_explicit")
+        warnings.discard("ambiguous_stage")
+    if merged.get("grades"):
+        warnings.discard("grades_not_explicit")
+    if merged.get("category"):
+        warnings.discard("category_not_explicit")
+    if constraints.get("is_free") is True:
+        warnings.discard("free_not_confirmed")
+        warnings.discard("missing_free_confirmation")
+    merged["warnings"] = sorted(warnings)
+    missing = [
+        name for name in (
+            "title", "provider", "description", "category", "stage",
+            "grades", "deadline", "application_url", "source_url",
+            "requirements",
+        )
+        if _is_empty_value(merged.get(name))
+    ]
+    if constraints.get("is_free") is not True:
+        missing.append("free_confirmation")
+    evidence["missing_fields"] = missing
+    evidence["missing_fields_ar"] = [
+        MISSING_FIELD_LABELS_AR.get(name, name) for name in missing
+    ]
+    if merged.get("status") == "needs_review" and not (
+        CORE_MISSING_FIELDS & set(missing)
+    ):
+        merged["status"] = "pending"
+    return merged
+
+
 def upsert_candidate(
     store: DiscoveryStore,
     draft: CandidateDraft,
@@ -2937,6 +3379,18 @@ def upsert_candidate(
     deleted from the review queue.
     """
     existing = store.get_candidate_by_fingerprint(draft.fingerprint)
+    if existing is None and duplicate_of is not None and (
+        duplicate_of.get("kind") == "candidate"
+        and duplicate_of.get("match") == "url"
+        and duplicate_of.get("fingerprint")
+    ):
+        # Same announcement URL, drifted fingerprint (e.g. Gemini filled
+        # the deadline on first discovery; dedupe-before-Gemini now sees
+        # the deterministic fingerprint). Update that candidate instead
+        # of inserting a duplicate row for it.
+        existing = store.get_candidate_by_fingerprint(
+            str(duplicate_of["fingerprint"])
+        )
     if existing is not None:
         status = str(existing.get("status") or "")
         evidence = dict(existing.get("evidence") or {})
@@ -2953,6 +3407,7 @@ def upsert_candidate(
             return "preserved"
         row = draft.to_row(run_id=run_id, now=now)
         row.pop("first_seen_at", None)
+        row = _merge_rediscovery_row(row, existing)
         if candidate_admin_edited(existing):
             # Protect admin edits: fill only empty fields, never change
             # status/review fields, keep admin evidence and warnings
@@ -3395,6 +3850,38 @@ async def run_discovery(
             "-", "tombstone snapshot unavailable: store error"
         )
 
+    # Daily Gemini cap across all runs (Cairo day), from persisted
+    # usage. Fail closed: if usage cannot be read, enrichment is
+    # skipped this run rather than risking an unbounded spend.
+    gemini_daily_limit = max(
+        0, int(getattr(settings, "discovery_gemini_daily_limit", 50))
+    )
+    gemini_used_today = 0
+    if enricher is not None and gemini_budget > 0:
+        if gemini_daily_limit == 0:
+            gemini_budget = 0
+        else:
+            day_start, day_end = cairo_day_bounds_utc(cairo_today(started))
+            try:
+                gemini_used_today = int(await call_store(
+                    store.gemini_usage_between, day_start, day_end
+                ))
+            except DiscoveryError:
+                gemini_budget = 0
+                summary.errors += 1
+                record_source_error(
+                    "-", "gemini daily usage unavailable: store error"
+                )
+            gemini_budget = min(
+                gemini_budget,
+                max(0, gemini_daily_limit - gemini_used_today),
+            )
+    summary.limits.update({
+        "gemini_daily_limit": gemini_daily_limit,
+        "gemini_used_today_before_run": gemini_used_today,
+        "gemini_budget_this_run": gemini_budget,
+    })
+
     run_id: str | None = None
     if not dry_run:
         run_id = await call_store(store.create_run, summary, initiated_by)
@@ -3573,7 +4060,10 @@ async def run_discovery(
                                     )
                         else:
                             detail_skipped_reason = "page_budget_fair_share"
-                    draft = build_candidate(source=source, item=item, page=page)
+                    draft = build_candidate(
+                        source=source, item=item, page=page,
+                        today=cairo_today(started),
+                    )
                     if page is None and detail_skipped_reason:
                         draft.evidence["detail_page_skipped_reason"] = (
                             detail_skipped_reason
@@ -3610,34 +4100,92 @@ async def run_discovery(
                             summary.filtered_within_run += 1
                             continue
                         seen_run_keys.update(run_keys)
-                        use_gemini = (
-                            enricher is not None
-                            and gemini_remaining > 0
-                            and draft.status == "needs_review"
-                        )
-                        if use_gemini:
-                            gemini_remaining -= 1
-                    summary.candidates_found += 1
-
-                    if use_gemini and enricher is not None:
-                        budget = remaining()
-                        if budget > 0:
-                            try:
-                                draft = await await_with_deadline(
-                                    enricher(draft), budget
-                                )
-                            except TimeoutError:
-                                summary.timed_out = True
-                                draft.evidence[
-                                    "gemini_unavailable_reason"
-                                ] = "discovery_deadline"
-
-                    async with state_lock:
+                        # Dedupe BEFORE Gemini: a duplicate, tombstoned,
+                        # or already-known candidate must never consume
+                        # enrichment budget (it was re-enriched every
+                        # hourly run before this check existed).
                         duplicate_of = find_duplicate(
                             draft,
                             candidates=existing_candidates,
                             opportunities=existing_opportunities,
                         )
+                        tombstone = find_tombstone(
+                            draft, existing_tombstones
+                        )
+                        already_known = any(
+                            row.get("fingerprint") == draft.fingerprint
+                            for row in existing_candidates
+                        )
+                        if tombstone is not None:
+                            duplicate_of = {
+                                "kind": "tombstone",
+                                "match": tombstone.get("match"),
+                                "status": "rejected",
+                            }
+                        gemini_skip_reason = None
+                        if tombstone is not None:
+                            gemini_skip_reason = "tombstone"
+                        elif duplicate_of is not None:
+                            gemini_skip_reason = "duplicate"
+                        elif already_known:
+                            gemini_skip_reason = "already_known"
+                        use_gemini = (
+                            enricher is not None
+                            and gemini_skip_reason is None
+                            and gemini_remaining > 0
+                            and draft.status == "needs_review"
+                        )
+                        if use_gemini:
+                            gemini_remaining -= 1
+                        elif enricher is not None and (
+                            draft.status == "needs_review"
+                        ):
+                            if gemini_skip_reason is not None:
+                                summary.gemini_skipped_duplicate += 1
+                                draft.evidence["gemini_skipped_reason"] = (
+                                    gemini_skip_reason
+                                )
+                            elif gemini_remaining <= 0 and (
+                                gemini_used_today + summary.gemini_used
+                                >= gemini_daily_limit
+                            ):
+                                summary.gemini_skipped_daily_cap += 1
+                                draft.evidence["gemini_skipped_reason"] = (
+                                    "daily_cap"
+                                )
+                    summary.candidates_found += 1
+
+                    if use_gemini and enricher is not None:
+                        budget = remaining()
+                        if budget > 0:
+                            # Reserve against the daily cap BEFORE the
+                            # provider call (a failed call still costs).
+                            # Dry runs write nothing, so they are counted
+                            # in-run only — see summary.gemini_used.
+                            usage_recorded = dry_run
+                            if not dry_run:
+                                try:
+                                    await call_store(
+                                        store.record_gemini_usage,
+                                        now=utcnow(),
+                                    )
+                                    usage_recorded = True
+                                except DiscoveryError:
+                                    draft.evidence[
+                                        "gemini_unavailable_reason"
+                                    ] = "usage_record_failed"
+                            if usage_recorded:
+                                async with state_lock:
+                                    summary.gemini_used += 1
+                                try:
+                                    draft = await await_with_deadline(
+                                        enricher(draft), budget
+                                    )
+                                except TimeoutError:
+                                    summary.timed_out = True
+                                    draft.evidence[
+                                        "gemini_unavailable_reason"
+                                    ] = "discovery_deadline"
                     # Store I/O deliberately outside state_lock: one slow
                     # candidate save must not block every other source.
                     try:

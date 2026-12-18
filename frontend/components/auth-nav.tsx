@@ -187,7 +187,7 @@ export function AuthNav() {
         key={item.id}
         href={item.href}
         aria-current={isActive(item.href) ? "page" : undefined}
-        className={`flex min-h-11 items-center gap-2.5 rounded-2xl border px-2.5 py-1.5 text-[15px] font-bold transition ${
+        className={`summ-row border text-[15px] font-bold transition ${
           isActive(item.href)
             ? "border-violet-200 bg-violet-50 text-violet-900"
             : "border-slate-100 bg-white text-slate-800 hover:bg-violet-50"
@@ -198,7 +198,7 @@ export function AuthNav() {
         ) : (
           <PastelIcon name={navIcons[item.id]?.name ?? "apps"} tone={navIcons[item.id]?.tone} />
         )}
-        <span className="min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
+        <span className="summ-row-title min-w-0 break-words">{tr(item.labelAr, item.labelEn)}</span>
       </Link>
     );
   }
@@ -408,7 +408,7 @@ export function AuthNav() {
               ) : (
                 <PastelIcon size="sm" name={navIcons[item.id]?.name ?? "apps"} tone={isActive(item.href) ? navIcons[item.id]?.tone : "sky"} />
               )}
-              <span className="max-w-full break-words">
+              <span className="max-w-full break-words leading-4 [overflow-wrap:anywhere]">
                 {tr(item.shortLabelAr ?? item.labelAr, item.shortLabelEn ?? item.labelEn)}
               </span>
             </Link>

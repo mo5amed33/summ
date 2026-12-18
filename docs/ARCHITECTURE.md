@@ -3,7 +3,10 @@
 ## Product boundary
 
 SUMM serves Egyptian students with free opportunities. A student sees only the
-exact stage, grade, education system, and track stored in their locked profile.
+exact stage, grade, education system, and track stored in their locked profile
+(governorate-restricted opportunities additionally require an exact
+governorate match; empty governorates means nationwide). The assistant
+is always named «مساعد SUMM» (SUMM Assistant) in every surface.
 Interests and notification preferences remain editable. Stage/grade/system/track
 changes require an approved stage-change request. Parent/guardian data is not collected.
 
@@ -20,11 +23,11 @@ Next.js RTL frontend (Vercel)
 FastAPI backend ----------------> Supabase PostgreSQL + Auth + RLS
           |
           +---- Gemini API (server-side key only)
-          +---- Meta WhatsApp Cloud API (not configured yet)
+          +---- Meta WhatsApp Cloud API (webhook verified; template pending)
 ```
 
 The frontend still uses Supabase directly for signup, onboarding, dashboard,
-and admin. Bousala calls FastAPI with the student's Supabase session JWT in the
+and admin. مساعد SUMM calls FastAPI with the student's Supabase session JWT in the
 `Authorization: Bearer ...` header. No service-role/secret or Gemini key is
 sent to or stored in the frontend.
 
@@ -68,23 +71,45 @@ this increment does not invent new frontend features for them.
   provider failure returns an honest deterministic fallback from visible
   opportunities instead of fabricated content.
 - WhatsApp inbound events enter FastAPI webhooks, are signature-verified, and
-  are stored idempotently in `webhook_events` before processing. Real Meta
-  sending remains unconfigured until the WhatsApp account/templates exist.
+  are stored idempotently in `webhook_events` before processing. The Meta
+  app, business number, and webhook are configured, but the deadline
+  reminder template is still under Meta review and no payment method is
+  attached, so **no real WhatsApp reminders are sent yet**; reminders are
+  in-app only until template approval + payment + explicit approval.
+- Auth uses Supabase email confirmation (link + 8-digit code) over Gmail
+  custom SMTP; mail can land in Spam, which the UI states honestly. A
+  verified transactional sender with custom-domain SPF/DKIM is the
+  longer-term fix.
+- Discovery candidates are admin-review only and never auto-publish.
+  Rejected/deleted candidates leave `discovery_tombstones` rows so the
+  same announcement never revives on the next run; optional Gemini
+  enrichment is capped per run (`DISCOVERY_GEMINI_MAX_CANDIDATES`).
+- Homepage counters come from the `public_stats()` SECURITY DEFINER
+  function (aggregates only). Free apps are deduplicated by slug base
+  across stage rows and both directories.
 
 ## Current status
 
-Code is prepared for a hosted backend, but it is **not hosted or connected
-yet**. The live frontend still needs a backend HTTPS URL in
-`NEXT_PUBLIC_API_URL` after hosting. Gemini remains inactive until a server
-key is stored in backend hosting secrets. No live Supabase/Gemini/hosting test
-has been performed for this increment.
+Live in a closed pilot as of 2026-12-19: frontend on Vercel
+(`https://summ-rose.vercel.app`), backend on Azure Container Apps,
+Supabase PostgreSQL/Auth, and Gemini connected server-side with an
+honest deterministic fallback. WhatsApp sending and a custom domain are
+the main deferred pieces (see above and ACCOUNTS_CHECKLIST).
 
 ## Security invariants
 
 - RLS enabled on every application table; do not weaken grants or the locked
   profile trigger.
 - Opportunity visibility enforced by RLS for direct access and by FastAPI
-  segment filters/rechecks for service-role access.
+  segment filters/rechecks for service-role access, including governorate
+  isolation and honoring `tracks` restrictions on helpful-apps rows
+  (a pharmacy-only row must never reach an engineering student).
+- DB constraints back the product rules: onboarded students carry a
+  complete segment, governorates are valid Egyptian governorate names,
+  published opportunities are complete and free, and approved discovery
+  candidates carry stage/grades/deadline
+  (`202612190003_remaining_fixes.sql`; RLS/constraint tests in
+  `supabase/tests/rls_isolation.sql`).
 - Organization membership controls provider data.
 - Locked profile fields protected by API checks and a database trigger.
 - WhatsApp signatures and idempotency checked before processing.

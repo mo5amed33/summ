@@ -33,12 +33,12 @@ export function useWorkspaceProfile() {
         }
         return;
       }
-      const user = await getCurrentUser();
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
       try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
         const loaded = await ensureProfile(user);
         if (!loaded.onboarding_completed) {
           router.replace("/onboarding");
@@ -77,7 +77,7 @@ export function WorkspaceHeader({
           <span className="block h-2 w-7 rounded-full bg-violet-200" />
           <span className="block h-2.5 w-2.5 rotate-45 rounded-[3px] bg-amber-300" />
         </div>
-        <h1 className="break-words text-[22px] font-extrabold leading-7 sm:text-2xl">{title}</h1>
+        <h1 className="summ-page-title break-words">{title}</h1>
         <p className="mt-1 max-w-2xl text-[15px] leading-6 text-slate-600">{description}</p>
       </div>
       {action && <div className="shrink-0">{action}</div>}

@@ -8,6 +8,17 @@ import {
   type AchievementBadge,
 } from "@/lib/engagement";
 import { useLanguage } from "@/lib/i18n";
+import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
+
+const badgeIcons: Record<string, { name: PastelIconName; tone: PastelTone }> = {
+  "first-course": { name: "book", tone: "emerald" },
+  "course-finisher": { name: "award", tone: "amber" },
+  "task-starter": { name: "clock", tone: "sky" },
+  "task-pro": { name: "target", tone: "violet" },
+  "note-taker": { name: "note", tone: "sky" },
+  "app-explorer": { name: "apps", tone: "teal" },
+  "goal-achiever": { name: "sparkles", tone: "rose" },
+};
 
 /** Motivational badges computed from the student's real workspace data. */
 export function AchievementBadges({ userId, embedded = false }: { userId: string; embedded?: boolean }) {
@@ -54,9 +65,12 @@ export function AchievementBadges({ userId, embedded = false }: { userId: string
                 : "border-slate-200 bg-slate-50 opacity-70"
             }`}
           >
-            <p aria-hidden="true" className="text-lg leading-none">
-              {badge.icon}
-            </p>
+            <span className="flex justify-center">
+              <PastelIcon
+                name={badgeIcons[badge.id]?.name ?? "award"}
+                tone={badge.earned ? badgeIcons[badge.id]?.tone : "sky"}
+              />
+            </span>
             <p className="mt-1.5 text-sm font-extrabold leading-5">
               {tr(badge.labelAr, badge.labelEn)}
             </p>

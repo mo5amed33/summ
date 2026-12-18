@@ -15,7 +15,7 @@ import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { fetchProfile, getCurrentUser, type Profile } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
 
 /**
  * Homepage data rules:
@@ -85,7 +85,7 @@ export default function HomePage() {
       setAuthState(state);
 
       try {
-        const { data, error } = await supabase.rpc("public_stats");
+        const { data, error } = await withTimeout(supabase.rpc("public_stats"));
         const row = Array.isArray(data) ? data[0] : data;
         if (!active) return;
         if (error || !row) {

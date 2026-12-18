@@ -96,7 +96,7 @@ export function ProfileSegmentSummary({
         </span>
         <Link
           href="/stage-change-request"
-          className="inline-flex min-h-10 items-center font-bold text-violet-800 underline decoration-violet-300 underline-offset-4"
+          className="inline-flex min-h-11 items-center font-bold text-violet-800 underline decoration-violet-300 underline-offset-4"
         >
           {tr("طلب تغيير المرحلة", "Request a stage change")}
         </Link>

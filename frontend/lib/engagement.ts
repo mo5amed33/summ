@@ -1,5 +1,6 @@
 import type { Profile } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { cairoTodayKey } from "@/lib/dates";
 import {
   educationSystemOptions,
   gradeOptions,
@@ -43,7 +44,7 @@ export async function fetchMyOpportunities(
   if (!supabase || !profile.stage || !profile.grade || !profile.education_system) {
     return [];
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = cairoTodayKey();
   let queryBuilder = supabase
     .from("opportunities")
     .select(
@@ -59,9 +60,9 @@ export async function fetchMyOpportunities(
   queryBuilder = profile.track
     ? queryBuilder.or(`tracks.eq.{},tracks.cs.{${profile.track}}`)
     : queryBuilder.eq("tracks", "{}");
-  const { data, error } = await queryBuilder.order("deadline", {
-    ascending: true,
-  });
+  const { data, error } = await withTimeout(
+    queryBuilder.order("deadline", { ascending: true }),
+  );
   if (error) throw error;
   return ((data ?? []) as MyOpportunity[]).filter(
     (opportunity) =>
@@ -178,15 +179,23 @@ export function normalizeSuccessStories(value: unknown): SuccessStory[] {
     .filter((story) => story.quoteAr.trim() || story.quoteEn.trim());
 }
 
-export async function fetchSuccessStories(): Promise<SuccessStory[]> {
+/** Null = load failed (distinct from an honestly empty list). */
+export async function fetchSuccessStories(): Promise<SuccessStory[] | null> {
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .from("site_settings")
-    .select("value")
-    .eq("key", SUCCESS_STORIES_KEY)
-    .maybeSingle();
-  if (error || !data) return [];
-  return normalizeSuccessStories(data.value);
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", SUCCESS_STORIES_KEY)
+        .maybeSingle(),
+    );
+    if (error) return null;
+    if (!data) return [];
+    return normalizeSuccessStories(data.value);
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
