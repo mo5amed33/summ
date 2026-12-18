@@ -422,6 +422,7 @@ class RunSummary:
     preserved: int = 0
     filtered_within_run: int = 0
     filtered_closed: int = 0
+    filtered_low_quality: int = 0
     filtered_generic_title: int = 0
     errors: int = 0
     error_summary: str | None = None
@@ -672,6 +673,11 @@ CLOSED_EVENT_CUES = (
     "awards ceremony", "final phase of", "wraps up", "wrapped up",
 )
 
+REPORT_CONTENT_CUES = (
+    "إنجازات", "انجازات", "تقرير سنوي", "حصاد", "أرشيف", "ارشيف",
+    "annual report", "achievements report", "training achievements",
+)
+
 GENERAL_NEWS_CUES = (
     "وزير يلتقي", "اجتماع", "يتفقد", "زيارة", "مؤتمر صحفي",
     "minister attends", "minister meets", "official visit", "meeting about",
@@ -707,6 +713,41 @@ def is_closed_event_announcement(
         and deadline >= current
         and open_call_hits(title, text)
     )
+
+
+def old_or_report_hits(title: str, text: str = "", *, today: date | None = None) -> list[str]:
+    """Old/report material: report cues or a clearly past year in title."""
+    hits = _cue_hits(title, REPORT_CONTENT_CUES)
+    current = today or date.today()
+    years = [int(y) for y in re.findall(r"\b(20\d{2})\b", title.translate(_ARABIC_DIGITS))]
+    if years and max(years) < current.year:
+        hits.append(f"old_year:{max(years)}")
+    return hits
+
+
+def is_old_or_report_content(title: str, text: str = "", *, deadline: date | None = None, today: date | None = None) -> bool:
+    if not old_or_report_hits(title, text, today=today):
+        return False
+    current = today or date.today()
+    return not (deadline is not None and deadline >= current and open_call_hits(title, text))
+
+
+def candidate_quality(draft: "CandidateDraft", *, today: date | None = None) -> tuple[str, int]:
+    """Admin priority label + score; ready first, then near deadline."""
+    current = today or date.today()
+    missing = set(draft.missing_fields or compute_missing_fields(draft))
+    if "old_or_report_content" in draft.warnings:
+        return "قديمة محتملة", -100
+    score = draft.confidence
+    if draft.deadline and draft.deadline >= current:
+        days = (draft.deadline - current).days
+        score += max(0, 30 - min(days, 30))
+    if not (CORE_MISSING_FIELDS & missing) and draft.confidence >= 60:
+        return "جاهزة", score + 50
+    for field, label in (("deadline", "ناقصها موعد"), ("stage", "ناقصها مرحلة"), ("application_url", "ناقصها رابط تقديم"), ("description", "ناقصها وصف")):
+        if field in missing:
+            return label, score
+    return "محتاجة مراجعة", score
 
 
 def course_identity(url: str | None) -> str | None:
@@ -901,6 +942,9 @@ def relevance_score(title: str, text: str = "") -> tuple[int, list[str]]:
     elif closed_event_hits("", text):
         score -= 6
         hits.append("closed_event_text")
+    if _cue_hits(title, REPORT_CONTENT_CUES):
+        score -= 12
+        hits.append("report_content_title")
     if _cue_hits(title, GENERAL_NEWS_CUES):
         score -= 5
         hits.append("general_news_title")
@@ -1771,6 +1815,11 @@ def build_candidate(
     )
     if closed_event:
         warnings.append("closed_event_announcement")
+    old_report = is_old_or_report_content(
+        title, body, deadline=deadline, today=current_day
+    )
+    if old_report:
+        warnings.append("old_or_report_content")
 
     confidence, confidence_parts = score_confidence(
         relevance=relevance,
@@ -1788,11 +1837,14 @@ def build_candidate(
     if closed_event:
         confidence_parts["closed_event_penalty"] = -40
         confidence = max(0, confidence - 40)
+    if old_report:
+        confidence_parts["old_report_penalty"] = -40
+        confidence = max(0, confidence - 40)
 
     if deadline is not None and deadline < current_day:
         status = "expired"
         warnings.append("deadline_passed")
-    elif closed_event:
+    elif closed_event or old_report:
         status = "expired"
     elif any(
         w in warnings
@@ -1833,6 +1885,7 @@ def build_candidate(
             "title_source": title_source,
             "generic_title": generic_title,
             "closed_event_hits": closed_hits,
+            "old_or_report_hits": old_or_report_hits(title, body, today=current_day),
             "open_call_hits": open_call_hits(title, body),
             "course_identity": course_identity(item.url),
         },
@@ -1844,6 +1897,9 @@ def build_candidate(
         source_slug=source.slug,
     )
     refresh_missing_fields(draft)
+    label, priority = candidate_quality(draft, today=current_day)
+    draft.evidence["quality_label_ar"] = label
+    draft.evidence["priority_score"] = priority
     draft.fingerprint = make_fingerprint(
         source_url=draft.source_url,
         application_url=draft.application_url,
@@ -2684,6 +2740,10 @@ def find_duplicate(
         }
         if draft_urls & row_urls:
             return "url"
+        row_deadline = str(row.get("deadline") or "")[:10]
+        draft_deadline = draft.deadline.isoformat() if draft.deadline else ""
+        if draft_title and normalize_text(row.get("title")) == draft_title and draft_deadline and row_deadline == draft_deadline:
+            return "title_deadline"
         if (
             draft_title
             and normalize_text(row.get("title")) == draft_title
@@ -3333,11 +3393,14 @@ async def run_discovery(
                             f"{normalize_text(draft.provider)}"
                         )
                     async with state_lock:
-                        if "closed_event_announcement" in draft.warnings:
+                        if "closed_event_announcement" in draft.warnings or "old_or_report_content" in draft.warnings:
                             summary.filtered_closed += 1
                             continue
                         if "generic_title_unresolved" in draft.warnings:
                             summary.filtered_generic_title += 1
+                            continue
+                        if draft.confidence < 30 and {"deadline", "stage"} <= set(draft.missing_fields):
+                            summary.filtered_low_quality += 1
                             continue
                         if run_keys & seen_run_keys:
                             summary.filtered_within_run += 1

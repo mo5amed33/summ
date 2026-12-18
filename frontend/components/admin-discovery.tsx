@@ -29,6 +29,8 @@ import {
   candidateStatusOptions,
   candidateValidationLabels,
   confidenceBand,
+  candidatePriority,
+  candidateQualityLabel,
   confidenceBandOptions,
   discoveryJsonSummary,
   discoveryRunColumns,
@@ -460,7 +462,7 @@ export function AdminDiscovery({
 
   const visibleCandidates = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return candidates.filter((candidate) => {
+    return [...candidates].sort((a,b)=>candidatePriority(b)-candidatePriority(a)).filter((candidate) => {
       if (statusFilter === "all" && (candidate.status === "rejected" || candidate.status === "duplicate")) return false;
       if (statusFilter !== "all" && candidate.status !== statusFilter) return false;
       if (stageFilter === "none" && candidate.stage) return false;
@@ -1400,7 +1402,7 @@ export function AdminDiscovery({
             {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
           </h3>
           <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
-            {candidateStatusLabels[candidate.status]?.[language] ?? candidate.status}
+            {candidateQualityLabel(candidate)} • {candidateStatusLabels[candidate.status]?.[language] ?? candidate.status}
           </span>
           <RowChevron open={open} />
         </button>

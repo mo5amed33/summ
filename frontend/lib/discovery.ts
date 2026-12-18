@@ -1150,3 +1150,21 @@ export function sourceFailureCounts(
   }
   return counts;
 }
+
+export function candidateQualityLabel(candidate: {confidence:number|null; deadline:string|null; stage:string|null; application_url:string|null; description:string|null; evidence:unknown; warnings:string[]|null}) {
+  const ev = (candidate.evidence && typeof candidate.evidence === "object") ? candidate.evidence as Record<string,unknown> : {};
+  if (typeof ev.quality_label_ar === "string") return ev.quality_label_ar;
+  if ((candidate.warnings||[]).includes("old_or_report_content")) return "قديمة محتملة";
+  if (!candidate.deadline) return "ناقصها موعد";
+  if (!candidate.stage) return "ناقصها مرحلة";
+  if (!candidate.application_url) return "ناقصها رابط تقديم";
+  if (!candidate.description) return "ناقصها وصف";
+  return (normalizedConfidence(candidate.confidence) ?? 0) >= 60 ? "جاهزة" : "محتاجة مراجعة";
+}
+export function candidatePriority(candidate: {confidence:number|null; deadline:string|null; evidence:unknown}) {
+  const ev = (candidate.evidence && typeof candidate.evidence === "object") ? candidate.evidence as Record<string,unknown> : {};
+  if (typeof ev.priority_score === "number") return ev.priority_score;
+  let score = normalizedConfidence(candidate.confidence) ?? 0;
+  if (candidate.deadline) { const days = Math.round((new Date(candidate.deadline+"T12:00:00").getTime()-Date.now())/86400000); if (days>=0) score += Math.max(0,30-Math.min(days,30)); }
+  return score;
+}

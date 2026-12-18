@@ -1176,3 +1176,13 @@ def test_missing_core_fields_are_highlighted():
     assert "المرحلة" in preview["missing_fields_ar"]
     row = draft.to_row(run_id=None, now=datetime.now(timezone.utc))
     assert row["evidence"]["missing_fields"] == draft.missing_fields
+
+
+def test_old_report_content_filtered():
+    from app.services.discovery import is_old_or_report_content, candidate_quality
+    assert is_old_or_report_content("الإنجازات التدريبية 2020/2021", "تدريب", today=date(2026,12,19))
+    item = RawItem(title="الإنجازات التدريبية 2020/2021", url="https://eehc.gov.eg/x.pdf", description="تقرير تدريب")
+    draft = build_candidate(source=SOURCE, item=item, today=date(2026,12,19))
+    assert "old_or_report_content" in draft.warnings
+    assert draft.status == "expired"
+    assert candidate_quality(draft, today=date(2026,12,19))[0] == "قديمة محتملة"
