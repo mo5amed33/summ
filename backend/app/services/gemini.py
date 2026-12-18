@@ -86,7 +86,7 @@ async def generate_grounded_answer(
     or direct tool execution capability; SUMM tools stay allow-listed in
     FastAPI and mutating tools still require explicit confirmation.
     """
-    model = settings.gemini_model or "gemini-2.5-flash"
+    model = settings.gemini_model or "gemini-3.5-flash-lite"
     if not settings.gemini_api_key:
         return GeminiResult(answer=None, model=model, unavailable_reason="not_configured")
 

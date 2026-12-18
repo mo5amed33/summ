@@ -48,7 +48,7 @@ class Settings:
         self.supabase_timeout_seconds = _float("SUPABASE_TIMEOUT_SECONDS", 15.0)
 
         self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         self.gemini_timeout_seconds = _float("GEMINI_TIMEOUT_SECONDS", 30.0)
         self.gemini_max_output_tokens = _int("GEMINI_MAX_OUTPUT_TOKENS", 700)
         self.gemini_temperature = _float("GEMINI_TEMPERATURE", 0.2)
