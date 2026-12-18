@@ -36,7 +36,14 @@ action after checking the source, deadline, and eligibility.
    DISCOVERY_MAX_SOURCES=10
    DISCOVERY_MAX_PAGES=60
    DISCOVERY_MAX_CANDIDATES_PER_SOURCE=25
-   DISCOVERY_TIMEOUT_SECONDS=15
+   DISCOVERY_TIMEOUT_SECONDS=8
+DISCOVERY_INTERACTIVE_DEADLINE_SECONDS=75
+DISCOVERY_SCHEDULED_DEADLINE_SECONDS=600
+DISCOVERY_CONCURRENCY=4
+DISCOVERY_PER_HOST_CONCURRENCY=2
+DISCOVERY_INTERACTIVE_MAX_SOURCES=7
+DISCOVERY_INTERACTIVE_MAX_PAGES=24
+DISCOVERY_INTERACTIVE_MAX_CANDIDATES_PER_SOURCE=8
    DISCOVERY_MAX_RESPONSE_BYTES=2000000
    DISCOVERY_USER_AGENT=SUMM-Discovery/1.0
    DISCOVERY_RESPECT_ROBOTS=true
@@ -75,6 +82,13 @@ POST /api/v1/admin/discovery/run
 الرد ملخص التشغيل: `status` (`completed|partial|failed`)، عدّادات
 المصادر/الصفحات/المرشّحات (جديد/محدّث/مكرر/محفوظ)، أخطاء كل مصدر، ومعاينة
 المرشّحات. يُسجَّل التشغيل في سجل التدقيق (`discovery.run`).
+
+التشغيل اليدوي من الأدمن تفاعلي ومحدود عمدًا: مهلة كلية 75 ثانية، حتى
+7 مصادر و24 صفحة و8 مرشّحات لكل مصدر، مهلة جلب 8 ثوانٍ، وتوازٍ حتى
+4 مصادر مع حد طلبين متزامنين لكل host واحترام robots. المصدر البطيء يُسجَّل
+ويتُجاوز، ومرشّحات المصادر الناجحة تُحفظ فورًا وترجع النتيجة `partial`
+بدل تعليق الطلب. التشغيل المجدول/CLI يحتفظ بالحدود الأكبر
+(10 مصادر/60 صفحة/25 مرشّحًا افتراضيًا) ومهلة كلية 600 ثانية.
 
 ## الجدولة لاحقًا — Azure Container Apps Job (later)
 

@@ -73,7 +73,28 @@ class Settings:
         self.discovery_max_candidates_per_source = _int(
             "DISCOVERY_MAX_CANDIDATES_PER_SOURCE", 25
         )
-        self.discovery_timeout_seconds = _float("DISCOVERY_TIMEOUT_SECONDS", 15.0)
+        self.discovery_timeout_seconds = _float("DISCOVERY_TIMEOUT_SECONDS", 8.0)
+        # Interactive admin runs must return partial results promptly;
+        # scheduled/CLI runs keep the larger caps above and a longer budget.
+        self.discovery_interactive_deadline_seconds = _float(
+            "DISCOVERY_INTERACTIVE_DEADLINE_SECONDS", 75.0
+        )
+        self.discovery_scheduled_deadline_seconds = _float(
+            "DISCOVERY_SCHEDULED_DEADLINE_SECONDS", 600.0
+        )
+        self.discovery_concurrency = _int("DISCOVERY_CONCURRENCY", 4)
+        self.discovery_per_host_concurrency = _int(
+            "DISCOVERY_PER_HOST_CONCURRENCY", 2
+        )
+        self.discovery_interactive_max_sources = _int(
+            "DISCOVERY_INTERACTIVE_MAX_SOURCES", 7
+        )
+        self.discovery_interactive_max_pages = _int(
+            "DISCOVERY_INTERACTIVE_MAX_PAGES", 24
+        )
+        self.discovery_interactive_max_candidates_per_source = _int(
+            "DISCOVERY_INTERACTIVE_MAX_CANDIDATES_PER_SOURCE", 8
+        )
         self.discovery_max_response_bytes = _int(
             "DISCOVERY_MAX_RESPONSE_BYTES", 2_000_000
         )
@@ -153,8 +174,35 @@ class Settings:
             errors.append(
                 "DISCOVERY_MAX_CANDIDATES_PER_SOURCE must be between 1 and 200"
             )
-        if self.discovery_timeout_seconds <= 0:
-            errors.append("DISCOVERY_TIMEOUT_SECONDS must be positive")
+        if not 0 < self.discovery_timeout_seconds <= 30:
+            errors.append("DISCOVERY_TIMEOUT_SECONDS must be between 0 and 30")
+        if not 5 <= self.discovery_interactive_deadline_seconds <= 90:
+            errors.append(
+                "DISCOVERY_INTERACTIVE_DEADLINE_SECONDS must be between 5 and 90"
+            )
+        if not 30 <= self.discovery_scheduled_deadline_seconds <= 3600:
+            errors.append(
+                "DISCOVERY_SCHEDULED_DEADLINE_SECONDS must be between 30 and 3600"
+            )
+        if not 1 <= self.discovery_concurrency <= 8:
+            errors.append("DISCOVERY_CONCURRENCY must be between 1 and 8")
+        if not 1 <= self.discovery_per_host_concurrency <= 4:
+            errors.append(
+                "DISCOVERY_PER_HOST_CONCURRENCY must be between 1 and 4"
+            )
+        if not 1 <= self.discovery_interactive_max_sources <= 50:
+            errors.append(
+                "DISCOVERY_INTERACTIVE_MAX_SOURCES must be between 1 and 50"
+            )
+        if not 1 <= self.discovery_interactive_max_pages <= 500:
+            errors.append(
+                "DISCOVERY_INTERACTIVE_MAX_PAGES must be between 1 and 500"
+            )
+        if not 1 <= self.discovery_interactive_max_candidates_per_source <= 200:
+            errors.append(
+                "DISCOVERY_INTERACTIVE_MAX_CANDIDATES_PER_SOURCE must be "
+                "between 1 and 200"
+            )
         if not 10_000 <= self.discovery_max_response_bytes <= 20_000_000:
             errors.append(
                 "DISCOVERY_MAX_RESPONSE_BYTES must be between 10000 and 20000000"

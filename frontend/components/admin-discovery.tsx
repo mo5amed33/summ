@@ -277,6 +277,7 @@ export function AdminDiscovery({
 
   const [runBusy, setRunBusy] = useState<string | null>(null);
   const [runResult, setRunResult] = useState("");
+  const [runElapsed, setRunElapsed] = useState(0);
 
   const [sourceForm, setSourceForm] = useState<DiscoverySourceDraft>(emptySourceDraft);
   const [editingSource, setEditingSource] = useState<DiscoverySource | null>(null);
@@ -449,15 +450,27 @@ export function AdminDiscovery({
     setRunBusy(busyKey);
     setRunResult("");
     setMessage("");
+    setRunElapsed(0);
+    const startedAt = Date.now();
+    const progressTimer = window.setInterval(() => {
+      setRunElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    const controller = new AbortController();
+    // Backend interactive deadline is 75s; allow a small response margin,
+    // but never leave the admin staring at a spinner for minutes.
+    const abortTimer = window.setTimeout(() => controller.abort(), 90_000);
     try {
       const response = await fetch(`${apiUrl}/api/v1/admin/discovery/run`, {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           ...(await backendAuthHeaders()),
         },
         body: JSON.stringify({
           dry_run: dryRun,
+          max_sources: sourceSlugs?.length ? sourceSlugs.length : 7,
+          max_pages: 24,
           ...(sourceSlugs?.length ? { source_slugs: sourceSlugs } : {}),
         }),
       });
@@ -508,6 +521,8 @@ export function AdminDiscovery({
         ["candidates_created", "جديدة", "created"],
         ["candidates_updated", "اتحدّثت", "updated"],
         ["duplicates", "مكررة", "duplicates"],
+        ["sources_timed_out", "مصادر بطيئة اتجاوزت", "slow sources skipped"],
+        ["elapsed_seconds", "المدة بالثواني", "elapsed seconds"],
       ];
       for (const [key, ar, en] of summaryFields) {
         if (typeof summarySource[key] === "number") {
@@ -521,6 +536,12 @@ export function AdminDiscovery({
             ? tr("التجربة الجافة خلصت من غير حفظ مرشحات جديدة.", "Dry run finished; no new candidates were saved.")
             : tr("تشغيل الاكتشاف خلص. المرشحات الجديدة تحتاج مراجعتك قبل أي نشر.", "Discovery run finished. New candidates need your review before anything is published."),
           status ? `${tr("الحالة", "Status")}: ${status}` : "",
+          summarySource.timed_out === true
+            ? tr(
+                "النتيجة جزئية: مصادر بطيئة اتجاوزت بعد المهلة، ومرشحات المصادر الناجحة محفوظة/معروضة.",
+                "Partial result: slow sources were skipped at the deadline; successful-source candidates were kept.",
+              )
+            : "",
           summaryParts.join(" • "),
           discoveryJsonSummary(summarySource.error_summary ?? summarySource.errors),
         ]
@@ -531,16 +552,26 @@ export function AdminDiscovery({
         tr("اتحدّثت قوائم المرشحات والمصادر والتشغيلات.", "Candidates, sources, and runs were refreshed."),
         "success",
       );
-    } catch {
+    } catch (error) {
+      const timedOut =
+        error instanceof DOMException && error.name === "AbortError";
       showMessage(
-        tr(
-          "تعذر الوصول للباك إند لتشغيل الاكتشاف. اتأكد إنه شغال وحاول تاني.",
-          "Could not reach the backend to run discovery. Check it is running and try again.",
-        ),
+        timedOut
+          ? tr(
+              "الاكتشاف أخد أكتر من 90 ثانية واتوقف من الواجهة. حدّثنا القوائم؛ أي مرشحات اتحفظت من مصادر ناجحة هتظهر هنا، وجرّب مصدرًا واحدًا أو أعد المحاولة.",
+              "Discovery exceeded 90 seconds and was stopped in the UI. Lists were refreshed; any candidates saved from successful sources will appear here. Try one source or retry.",
+            )
+          : tr(
+              "تعذر الوصول للباك إند لتشغيل الاكتشاف. اتأكد إنه شغال وحاول تاني.",
+              "Could not reach the backend to run discovery. Check it is running and try again.",
+            ),
         "error",
       );
     } finally {
+      window.clearInterval(progressTimer);
+      window.clearTimeout(abortTimer);
       setRunBusy(null);
+      setRunElapsed(0);
       await load(false);
     }
   }
@@ -1848,6 +1879,14 @@ export function AdminDiscovery({
       )}
 
       <MessageBanner message={message} tone={messageTone} />
+      {runBusy && (
+        <p role="status" aria-live="polite" className="mt-3 rounded-2xl bg-sky-50 p-3.5 text-[15px] font-bold leading-6 text-sky-950">
+          {tr(
+            `جاري فحص المصادر الرسمية بالتوازي... ${runElapsed} ثانية. الحد التفاعلي 75 ثانية، والمصادر البطيئة هتتجاوز وتظهر كنتيجة جزئية.`,
+            `Checking official sources in parallel... ${runElapsed}s. Interactive limit is 75s; slow sources will be skipped as a partial result.`,
+          )}
+        </p>
+      )}
       {runResult && (
         <p role="status" className="mt-3 break-words rounded-2xl bg-violet-50 p-3.5 text-[15px] leading-6 text-violet-950">
           {runResult}

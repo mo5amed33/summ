@@ -4,6 +4,8 @@ no-auto-publish, review-state preservation, and admin authorization."""
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -512,6 +514,177 @@ def test_run_source_error_is_partial_not_fatal():
     assert summary.status == "failed"
     assert summary.errors == 1
     assert summary.source_errors[0]["source"] == "mcit-news"
+
+
+def _source(slug: str, host: str) -> DiscoverySource:
+    return DiscoverySource(
+        slug=slug, name_ar=slug, name_en=slug, provider=slug.upper(),
+        url=f"https://{host}/", allowed_domains=[host], enabled=True,
+    )
+
+
+def _listing(host: str) -> str:
+    return f"""
+    <html><body>
+    <a href="https://{host}/news/1">Free training program for university graduates apply now</a>
+    </body></html>
+    """
+
+
+def test_slow_source_times_out_but_fast_candidates_are_preserved():
+    fast = _source("fast", "fast.example.gov.eg")
+    slow = _source("slow", "slow.example.gov.eg")
+
+    def handler(request):
+        host = request.url.host
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if host == "slow.example.gov.eg":
+            time.sleep(2)
+            return httpx.Response(200, text=_listing(host))
+        if request.url.path == "/":
+            return httpx.Response(200, text=_listing(host))
+        return httpx.Response(200, text=DETAIL_HTML)
+
+    store = MemoryDiscoveryStore(sources=[slow, fast])
+    started = time.monotonic()
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(discovery_timeout_seconds=0.25),
+        store=store, fetcher=mock_fetcher(handler, discovery_timeout_seconds=0.25),
+        dry_run=False, deadline_seconds=1.0, concurrency=2,
+    ))
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.8
+    assert summary.status == "partial"
+    assert summary.timed_out is True
+    assert summary.sources_timed_out >= 1
+    assert summary.candidates_created == 1
+    assert len(store.candidates) == 1  # successful source was not lost
+    assert any(e["source"] == "slow" for e in summary.source_errors)
+    assert store.runs[0]["timed_out"] is True
+
+
+def test_total_deadline_bounds_many_slow_sources():
+    sources = [
+        _source(f"slow-{index}", f"slow{index}.example.gov.eg")
+        for index in range(6)
+    ]
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        time.sleep(2)
+        return httpx.Response(200, text=_listing(request.url.host))
+
+    started = time.monotonic()
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(discovery_timeout_seconds=5),
+        store=MemoryDiscoveryStore(sources=sources),
+        fetcher=mock_fetcher(handler, discovery_timeout_seconds=5),
+        dry_run=True, deadline_seconds=0.6, concurrency=3,
+    ))
+    assert time.monotonic() - started < 1.6
+    assert summary.timed_out is True
+    assert summary.status in {"partial", "failed"}
+    assert summary.sources_timed_out >= 1
+    assert summary.elapsed_seconds is not None
+    assert summary.elapsed_seconds < 1.6
+
+
+def test_sources_run_with_bounded_concurrency():
+    sources = [
+        _source(f"source-{index}", f"source{index}.example.gov.eg")
+        for index in range(4)
+    ]
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+
+    def handler(request):
+        nonlocal active, max_active
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/":
+            with lock:
+                active += 1
+                max_active = max(max_active, active)
+            try:
+                time.sleep(0.25)
+                return httpx.Response(200, text=_listing(request.url.host))
+            finally:
+                with lock:
+                    active -= 1
+        return httpx.Response(200, text=DETAIL_HTML)
+
+    started = time.monotonic()
+    summary = asyncio.run(run_discovery(
+        settings=make_settings(),
+        store=MemoryDiscoveryStore(sources=sources),
+        fetcher=mock_fetcher(handler), dry_run=True,
+        deadline_seconds=5, concurrency=4,
+    ))
+    assert summary.candidates_found == 4
+    assert max_active >= 3
+    assert time.monotonic() - started < 0.9  # sequential listings alone: 1s
+
+
+def test_per_host_concurrency_is_limited():
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+
+    def handler(request):
+        nonlocal active, max_active
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        try:
+            time.sleep(0.15)
+            return httpx.Response(200, text=LISTING_HTML)
+        finally:
+            with lock:
+                active -= 1
+
+    fetcher = mock_fetcher(handler, discovery_per_host_concurrency=1)
+    threads = [
+        threading.Thread(
+            target=fetcher.fetch,
+            args=("https://mcit.gov.eg/", ["mcit.gov.eg"]),
+        )
+        for _ in range(3)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=3)
+    assert max_active == 1
+
+
+def test_interactive_caps_are_smaller_than_scheduled_caps():
+    store = MemoryDiscoveryStore(sources=[SOURCE])
+    manual = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler), dry_run=True,
+        max_sources=50, max_pages=500,
+    ))
+    assert manual.deadline_seconds == 75
+    assert manual.limits["max_sources"] == 7
+    assert manual.limits["max_pages"] == 24
+    assert manual.limits["max_candidates_per_source"] == 8
+    assert manual.limits["fetch_timeout_seconds"] == 8
+
+    scheduled = asyncio.run(run_discovery(
+        settings=make_settings(), store=store,
+        fetcher=mock_fetcher(site_handler), dry_run=False,
+        trigger_type="scheduled",
+    ))
+    assert scheduled.deadline_seconds == 600
+    assert scheduled.limits["max_sources"] == 10
+    assert scheduled.limits["max_pages"] == 60
+    assert scheduled.limits["max_candidates_per_source"] == 25
+
 
 
 # ---------------------------------------------------------------- endpoint

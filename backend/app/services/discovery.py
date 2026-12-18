@@ -24,6 +24,9 @@ import asyncio
 import hashlib
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import time
 import unicodedata
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -282,6 +285,11 @@ class RunSummary:
     error_summary: str | None = None
     source_errors: list[dict[str, str]] = field(default_factory=list)
     candidates: list[dict[str, Any]] = field(default_factory=list)
+    timed_out: bool = False
+    sources_timed_out: int = 0
+    deadline_seconds: float | None = None
+    elapsed_seconds: float | None = None
+    limits: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self, *, include_candidates: bool = True) -> dict[str, Any]:
         data = asdict(self)
@@ -1283,9 +1291,24 @@ class DiscoveryFetcher:
         self.settings = settings
         self.transport = transport
         self._robots_cache: dict[str, RobotFileParser | None] = {}
+        self._robots_lock = threading.Lock()
+        self._host_semaphores: dict[str, threading.BoundedSemaphore] = {}
+        self._host_semaphores_lock = threading.Lock()
+
+    def _host_semaphore(self, host: str) -> threading.BoundedSemaphore:
+        with self._host_semaphores_lock:
+            semaphore = self._host_semaphores.get(host)
+            if semaphore is None:
+                semaphore = threading.BoundedSemaphore(
+                    max(1, min(4, self.settings.discovery_per_host_concurrency))
+                )
+                self._host_semaphores[host] = semaphore
+            return semaphore
 
     # -- robots ---------------------------------------------------------
-    def _robots_for(self, url: str, allowed_domains: list[str]) -> RobotFileParser | None:
+    def _robots_for(
+        self, url: str, allowed_domains: list[str], *, timeout: float | None = None
+    ) -> RobotFileParser | None:
         """Robot parser for the host, or None meaning 'fail closed'.
 
         A 404 robots.txt means no restrictions (standard behaviour). Any
@@ -1293,30 +1316,40 @@ class DiscoveryFetcher:
         not fetched.
         """
         host = (urlsplit(url).hostname or "").lower()
-        if host in self._robots_cache:
-            return self._robots_cache[host]
-        parser: RobotFileParser | None
-        robots_url = f"https://{host}/robots.txt"
-        try:
-            content = self._fetch_raw(
-                robots_url,
-                allowed_domains,
-                max_bytes=min(self.settings.discovery_max_response_bytes, 512_000),
-                check_robots=False,
-            )
-            parser = RobotFileParser()
-            parser.parse(content.decode("utf-8", errors="replace").splitlines())
-        except DiscoveryError as exc:
-            parser = RobotFileParser() if "HTTP 404" in str(exc) else None
-            if parser is not None:
-                parser.parse([])
-        self._robots_cache[host] = parser
-        return parser
+        # Serialize robots lookups so concurrent sources on one host do not
+        # stampede robots.txt; the result is cached for the whole run.
+        with self._robots_lock:
+            if host in self._robots_cache:
+                return self._robots_cache[host]
+            parser: RobotFileParser | None
+            robots_url = f"https://{host}/robots.txt"
+            try:
+                content = self._fetch_raw(
+                    robots_url,
+                    allowed_domains,
+                    max_bytes=min(
+                        self.settings.discovery_max_response_bytes, 512_000
+                    ),
+                    check_robots=False,
+                    timeout=timeout,
+                )
+                parser = RobotFileParser()
+                parser.parse(
+                    content.decode("utf-8", errors="replace").splitlines()
+                )
+            except DiscoveryError as exc:
+                parser = RobotFileParser() if "HTTP 404" in str(exc) else None
+                if parser is not None:
+                    parser.parse([])
+            self._robots_cache[host] = parser
+            return parser
 
-    def robots_allows(self, url: str, allowed_domains: list[str]) -> bool:
+    def robots_allows(
+        self, url: str, allowed_domains: list[str], *, timeout: float | None = None
+    ) -> bool:
         if not self.settings.discovery_respect_robots:
             return True
-        parser = self._robots_for(url, allowed_domains)
+        parser = self._robots_for(url, allowed_domains, timeout=timeout)
         if parser is None:
             return False  # fail closed
         return parser.can_fetch(self.settings.discovery_user_agent, url)
@@ -1329,18 +1362,34 @@ class DiscoveryFetcher:
         *,
         max_bytes: int,
         check_robots: bool = True,
+        timeout: float | None = None,
     ) -> bytes:
+        fetch_timeout = max(
+            0.1,
+            min(
+                self.settings.discovery_timeout_seconds,
+                timeout if timeout is not None else self.settings.discovery_timeout_seconds,
+            ),
+        )
         current = url
         for _ in range(4):  # initial request + up to 3 redirects
             if not host_allowed(current, allowed_domains):
                 raise DiscoveryError(
                     f"URL is not https on an allowed domain: {urlsplit(current).hostname}"
                 )
-            if check_robots and not self.robots_allows(current, allowed_domains):
+            if check_robots and not self.robots_allows(
+                current, allowed_domains, timeout=fetch_timeout
+            ):
                 raise DiscoveryError("Blocked by robots.txt (or robots unavailable)")
             try:
                 with httpx.Client(
-                    timeout=self.settings.discovery_timeout_seconds,
+                    timeout=httpx.Timeout(
+                        fetch_timeout,
+                        connect=min(3.0, fetch_timeout),
+                        read=fetch_timeout,
+                        write=min(3.0, fetch_timeout),
+                        pool=min(3.0, fetch_timeout),
+                    ),
                     transport=self.transport,
                     follow_redirects=False,
                     headers={
@@ -1377,12 +1426,31 @@ class DiscoveryFetcher:
                 ) from exc
         raise DiscoveryError("Too many redirects")
 
-    def fetch(self, url: str, allowed_domains: list[str]) -> FetchedPage:
-        content = self._fetch_raw(
-            url,
-            allowed_domains,
-            max_bytes=self.settings.discovery_max_response_bytes,
+    def fetch(
+        self, url: str, allowed_domains: list[str], *, timeout: float | None = None
+    ) -> FetchedPage:
+        fetch_timeout = max(
+            0.1,
+            min(
+                self.settings.discovery_timeout_seconds,
+                timeout if timeout is not None else self.settings.discovery_timeout_seconds,
+            ),
         )
+        host = (urlsplit(url).hostname or "").lower()
+        semaphore = self._host_semaphore(host)
+        if not semaphore.acquire(timeout=fetch_timeout):
+            raise DiscoveryError(
+                f"Timed out waiting for a per-host slot for {host}"
+            )
+        try:
+            content = self._fetch_raw(
+                url,
+                allowed_domains,
+                max_bytes=self.settings.discovery_max_response_bytes,
+                timeout=fetch_timeout,
+            )
+        finally:
+            semaphore.release()
         return FetchedPage(url=normalize_url(url) or url, content=content)
 
 
@@ -1664,6 +1732,11 @@ class SupabaseDiscoveryStore:
                     "sources_skipped": summary.sources_skipped,
                     "preserved": summary.preserved,
                     "source_errors": summary.source_errors[:20],
+                    "timed_out": summary.timed_out,
+                    "sources_timed_out": summary.sources_timed_out,
+                    "deadline_seconds": summary.deadline_seconds,
+                    "elapsed_seconds": summary.elapsed_seconds,
+                    "limits": summary.limits,
                 },
             },
             prefer="return=minimal",
@@ -1961,33 +2034,117 @@ async def run_discovery(
     initiated_by: str | None = None,
     enricher: GeminiEnricher | None = None,
     now: datetime | None = None,
+    deadline_seconds: float | None = None,
+    concurrency: int | None = None,
 ) -> RunSummary:
-    """Run one discovery pass. Dry-run performs zero store writes."""
+    """Run one discovery pass. Dry-run performs zero store writes.
+
+    Manual (interactive admin) runs use smaller caps and a hard total
+    deadline so the HTTP request returns honest partial results instead of
+    hanging. Scheduled/CLI runs keep the configured larger caps and budget.
+    A slow source is recorded and skipped; candidates already found from
+    other sources are preserved (and persisted immediately on write runs).
+    """
     if trigger_type not in {"manual", "scheduled", "cli"}:
         raise DiscoveryError(f"Unknown trigger_type: {trigger_type}")
     if not settings.discovery_enabled:
         raise DiscoveryError("Discovery is disabled (DISCOVERY_ENABLED=false)")
 
+    # Admin/manual and any dry-run preview use interactive caps; only a
+    # scheduled/CLI write run keeps the larger production sweep budget.
+    interactive = trigger_type == "manual" or dry_run
     started = now or utcnow()
+    monotonic_start = time.monotonic()
+    if deadline_seconds is None:
+        deadline_seconds = (
+            settings.discovery_interactive_deadline_seconds
+            if interactive
+            else settings.discovery_scheduled_deadline_seconds
+        )
+    deadline_seconds = max(0.5, float(deadline_seconds))
+    # Reserve time to finish/persist the run row and return the response.
+    reserve_seconds = min(8.0, max(0.5, deadline_seconds * 0.12))
+    work_deadline = monotonic_start + max(0.25, deadline_seconds - reserve_seconds)
+    hard_deadline = monotonic_start + deadline_seconds
+
+    def remaining(*, reserve: bool = True) -> float:
+        limit = work_deadline if reserve else hard_deadline
+        return max(0.0, limit - time.monotonic())
+
     summary = RunSummary(
-        trigger_type=trigger_type, dry_run=dry_run, started_at=started
+        trigger_type=trigger_type,
+        dry_run=dry_run,
+        started_at=started,
+        deadline_seconds=deadline_seconds,
     )
-    source_cap = max(1, min(
-        max_sources or settings.discovery_max_sources,
-        settings.discovery_max_sources, 50,
-    ))
-    page_cap = max(1, min(
-        max_pages or settings.discovery_max_pages,
-        settings.discovery_max_pages, 500,
-    ))
-    candidate_cap = settings.discovery_max_candidates_per_source
+    source_ceiling = (
+        min(settings.discovery_max_sources,
+            settings.discovery_interactive_max_sources)
+        if interactive else settings.discovery_max_sources
+    )
+    page_ceiling = (
+        min(settings.discovery_max_pages,
+            settings.discovery_interactive_max_pages)
+        if interactive else settings.discovery_max_pages
+    )
+    source_cap = max(1, min(max_sources or source_ceiling, source_ceiling, 50))
+    page_cap = max(1, min(max_pages or page_ceiling, page_ceiling, 500))
+    candidate_cap = (
+        min(settings.discovery_max_candidates_per_source,
+            settings.discovery_interactive_max_candidates_per_source)
+        if interactive else settings.discovery_max_candidates_per_source
+    )
     gemini_budget = settings.discovery_gemini_max_candidates
+    if interactive:
+        gemini_budget = min(gemini_budget, 3)
+    worker_cap = max(1, min(
+        concurrency or settings.discovery_concurrency,
+        settings.discovery_concurrency, 8,
+    ))
+    summary.limits = {
+        "interactive": interactive,
+        "max_sources": source_cap,
+        "max_pages": page_cap,
+        "max_candidates_per_source": candidate_cap,
+        "fetch_timeout_seconds": settings.discovery_timeout_seconds,
+        "concurrency": worker_cap,
+        "per_host_concurrency": settings.discovery_per_host_concurrency,
+        "gemini_max_candidates": gemini_budget,
+    }
     if enricher is None:
         enricher = make_gemini_enricher(settings)
+    # A dedicated executor lets a timed-out sync fetch be abandoned without
+    # blocking the HTTP response on the event loop's default executor.
+    executor = ThreadPoolExecutor(
+        max_workers=worker_cap + 2, thread_name_prefix="summ-discovery"
+    )
 
-    sources = store.list_sources(slugs=source_slugs, ids=source_ids)
-    # Explicitly requested sources are checked even if disabled only when
-    # the admin named them; scheduled runs only take enabled + due ones.
+    async def run_blocking(func, *args, **kwargs):
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            executor, lambda: func(*args, **kwargs)
+        )
+
+    async def call_store(func, *args, **kwargs):
+        budget = remaining(reserve=False)
+        if budget <= 0:
+            raise DiscoveryError("Discovery deadline exceeded")
+        try:
+            return await asyncio.wait_for(
+                run_blocking(func, *args, **kwargs), timeout=budget
+            )
+        except TimeoutError as exc:
+            raise DiscoveryError("Discovery store operation timed out") from exc
+
+    try:
+        sources = await call_store(
+            store.list_sources, slugs=source_slugs, ids=source_ids
+        )
+    except DiscoveryError:
+        summary.timed_out = remaining(reserve=False) <= 0
+        executor.shutdown(wait=False, cancel_futures=True)
+        raise
+
     explicitly_named = bool(source_slugs or source_ids)
     selected: list[DiscoverySource] = []
     for source in sources:
@@ -1998,12 +2155,15 @@ async def run_discovery(
             summary.sources_skipped += 1
             continue
         selected.append(source)
+    if len(selected) > source_cap:
+        summary.sources_skipped += len(selected) - source_cap
     selected = selected[:source_cap]
 
-    # Dedupe snapshots are read-only; dry-run still reports duplicates.
     try:
-        existing_candidates = store.list_candidates_for_dedupe()
-        existing_opportunities = store.list_opportunities_for_dedupe()
+        existing_candidates = await call_store(store.list_candidates_for_dedupe)
+        existing_opportunities = await call_store(
+            store.list_opportunities_for_dedupe
+        )
     except DiscoveryError:
         existing_candidates, existing_opportunities = [], []
         summary.errors += 1
@@ -2013,123 +2173,295 @@ async def run_discovery(
 
     run_id: str | None = None
     if not dry_run:
-        run_id = store.create_run(summary, initiated_by)
+        run_id = await call_store(store.create_run, summary, initiated_by)
 
     seen_fingerprints: set[str] = set()
-    for source in selected:
-        if summary.pages_fetched >= page_cap:
-            summary.sources_skipped += 1
-            continue
-        summary.sources_checked += 1
-        allowed = source.effective_allowed_domains()
-        source_error: str | None = None
+    state_lock = asyncio.Lock()
+    source_semaphore = asyncio.Semaphore(worker_cap)
+    pages_reserved = 0
+    gemini_remaining = gemini_budget
+    started_sources: set[str] = set()
+    finished_sources: set[str] = set()
+
+    def reserve_page() -> bool:
+        nonlocal pages_reserved
+        if pages_reserved >= page_cap:
+            return False
+        pages_reserved += 1
+        return True
+
+    async def fetch_page(url: str, allowed: list[str]) -> FetchedPage:
+        budget = remaining()
+        if budget <= 0:
+            raise DiscoveryError("Discovery deadline exceeded before fetch")
+        timeout = min(settings.discovery_timeout_seconds, budget)
         try:
-            if not host_allowed(source.url, allowed):
-                raise DiscoveryError(
-                    "Source URL is not https on an allowed domain"
-                )
-            fetched = await asyncio.to_thread(fetcher.fetch, source.url, allowed)
-            summary.pages_fetched += 1
-            items = _parse_listing(source, fetched)
-            relevant = [
-                item for item in items
-                if host_allowed(item.url, allowed)
-                and is_relevant(item.title, item.description)
-            ][:candidate_cap]
+            return await asyncio.wait_for(
+                run_blocking(fetcher.fetch, url, allowed, timeout=timeout),
+                timeout=budget,
+            )
+        except TimeoutError as exc:
+            raise DiscoveryError(
+                f"Fetch timed out after {timeout:.1f}s for "
+                f"{urlsplit(url).hostname}"
+            ) from exc
 
-            for item in relevant:
-                if summary.pages_fetched >= page_cap:
-                    break
-                page: HTMLPage | None = None
-                if source.parser_type == "html":
-                    try:
-                        detail = await asyncio.to_thread(
-                            fetcher.fetch, item.url, allowed
-                        )
-                        summary.pages_fetched += 1
-                        page = parse_html_page(detail.content, item.url)
-                    except DiscoveryError:
-                        page = None  # fall back to listing excerpt
-                draft = build_candidate(source=source, item=item, page=page)
-                summary.candidates_found += 1
-                if draft.fingerprint in seen_fingerprints:
-                    summary.duplicates += 1
-                    continue
-                seen_fingerprints.add(draft.fingerprint)
+    async def process_source(source: DiscoverySource) -> None:
+        nonlocal gemini_remaining
+        async with source_semaphore:
+            if remaining() <= 0:
+                summary.timed_out = True
+                summary.sources_timed_out += 1
+                summary.sources_skipped += 1
+                summary.source_errors.append({
+                    "source": source.slug,
+                    "error": "Skipped: discovery deadline exceeded",
+                })
+                finished_sources.add(source.slug)
+                return
+            if not reserve_page():
+                summary.sources_skipped += 1
+                summary.source_errors.append({
+                    "source": source.slug,
+                    "error": "Skipped: page limit reached",
+                })
+                finished_sources.add(source.slug)
+                return
 
-                if enricher is not None and gemini_budget > 0 \
-                        and draft.status == "needs_review":
-                    gemini_budget -= 1
-                    before = draft.fingerprint
-                    draft = await enricher(draft)
-                    # Fingerprint may change if a deadline was confirmed.
-                    if draft.fingerprint != before:
+            started_sources.add(source.slug)
+            summary.sources_checked += 1
+            allowed = source.effective_allowed_domains()
+            source_error: str | None = None
+            try:
+                if not host_allowed(source.url, allowed):
+                    raise DiscoveryError(
+                        "Source URL is not https on an allowed domain"
+                    )
+                fetched = await fetch_page(source.url, allowed)
+                summary.pages_fetched += 1
+                items = _parse_listing(source, fetched)
+                relevant = [
+                    item for item in items
+                    if host_allowed(item.url, allowed)
+                    and is_relevant(item.title, item.description)
+                ][:candidate_cap]
+
+                for item in relevant:
+                    if remaining() <= 0:
+                        summary.timed_out = True
+                        summary.source_errors.append({
+                            "source": source.slug,
+                            "error": (
+                                "Partial: discovery deadline exceeded; "
+                                "remaining candidates skipped"
+                            ),
+                        })
+                        summary.errors += 1
+                        break
+                    page: HTMLPage | None = None
+                    if source.parser_type == "html" and reserve_page():
+                        try:
+                            detail = await fetch_page(item.url, allowed)
+                            summary.pages_fetched += 1
+                            page = parse_html_page(detail.content, item.url)
+                        except DiscoveryError as exc:
+                            # Preserve the candidate from the listing excerpt
+                            # instead of losing it to one slow detail page.
+                            page = None
+                            if "timed out" in str(exc).lower() \
+                                    or "deadline" in str(exc).lower():
+                                summary.timed_out = True
+                                summary.errors += 1
+                                summary.source_errors.append({
+                                    "source": source.slug,
+                                    "error": (
+                                        "Detail page timed out; candidate kept "
+                                        "from listing excerpt"
+                                    ),
+                                })
+                    draft = build_candidate(source=source, item=item, page=page)
+
+                    async with state_lock:
                         if draft.fingerprint in seen_fingerprints:
+                            summary.candidates_found += 1
                             summary.duplicates += 1
                             continue
                         seen_fingerprints.add(draft.fingerprint)
+                        use_gemini = (
+                            enricher is not None
+                            and gemini_remaining > 0
+                            and draft.status == "needs_review"
+                        )
+                        if use_gemini:
+                            gemini_remaining -= 1
+                    summary.candidates_found += 1
+                    initial_fingerprint = draft.fingerprint
 
-                duplicate_of = find_duplicate(
-                    draft,
-                    candidates=existing_candidates,
-                    opportunities=existing_opportunities,
-                )
-                action = upsert_candidate(
-                    store, draft, run_id=run_id, now=utcnow(),
-                    duplicate_of=duplicate_of, dry_run=dry_run,
-                )
-                if action == "created":
-                    summary.candidates_created += 1
-                    existing_candidates.append(
-                        draft.to_row(run_id=run_id, now=utcnow())
-                    )
-                elif action == "updated":
-                    summary.candidates_updated += 1
-                elif action == "duplicate":
-                    summary.duplicates += 1
-                elif action == "preserved":
-                    summary.preserved += 1
-                if len(summary.candidates) < 100:
-                    preview = draft.preview()
-                    preview["action"] = action
-                    summary.candidates.append(preview)
-        except DiscoveryError as exc:
-            source_error = str(exc)[:500]
-            summary.errors += 1
-            summary.source_errors.append(
-                {"source": source.slug, "error": source_error}
-            )
-        except Exception as exc:  # one bad source must not kill the run
-            source_error = f"Unexpected {type(exc).__name__}"
-            summary.errors += 1
-            summary.source_errors.append(
-                {"source": source.slug, "error": source_error}
-            )
-        if not dry_run:
-            try:
-                store.update_source_check(
-                    source, success=source_error is None,
-                    error=source_error, now=utcnow(),
-                )
-            except DiscoveryError:
+                    if use_gemini and enricher is not None:
+                        budget = remaining()
+                        if budget > 0:
+                            try:
+                                draft = await asyncio.wait_for(
+                                    enricher(draft), timeout=budget
+                                )
+                            except TimeoutError:
+                                summary.timed_out = True
+                                draft.evidence[
+                                    "gemini_unavailable_reason"
+                                ] = "discovery_deadline"
+
+                    async with state_lock:
+                        if draft.fingerprint != initial_fingerprint:
+                            if draft.fingerprint in seen_fingerprints:
+                                summary.duplicates += 1
+                                continue
+                            seen_fingerprints.add(draft.fingerprint)
+                        duplicate_of = find_duplicate(
+                            draft,
+                            candidates=existing_candidates,
+                            opportunities=existing_opportunities,
+                        )
+                        try:
+                            action = await call_store(
+                                upsert_candidate,
+                                store, draft,
+                                run_id=run_id, now=utcnow(),
+                                duplicate_of=duplicate_of, dry_run=dry_run,
+                            )
+                        except DiscoveryError as exc:
+                            summary.errors += 1
+                            summary.source_errors.append({
+                                "source": source.slug,
+                                "error": f"Candidate save failed: {exc}"[:500],
+                            })
+                            continue
+                        if action == "created":
+                            summary.candidates_created += 1
+                            existing_candidates.append(
+                                draft.to_row(run_id=run_id, now=utcnow())
+                            )
+                        elif action == "updated":
+                            summary.candidates_updated += 1
+                        elif action == "duplicate":
+                            summary.duplicates += 1
+                        elif action == "preserved":
+                            summary.preserved += 1
+                        if len(summary.candidates) < 100:
+                            preview = draft.preview()
+                            preview["action"] = action
+                            summary.candidates.append(preview)
+            except asyncio.CancelledError:
+                summary.timed_out = True
+                summary.sources_timed_out += 1
                 summary.errors += 1
+                summary.source_errors.append({
+                    "source": source.slug,
+                    "error": "Timed out: discovery deadline exceeded",
+                })
+                source_error = "Timed out: discovery deadline exceeded"
+            except DiscoveryError as exc:
+                source_error = str(exc)[:500]
+                if "timed out" in source_error.lower() \
+                        or "deadline" in source_error.lower():
+                    summary.timed_out = True
+                    summary.sources_timed_out += 1
+                summary.errors += 1
+                summary.source_errors.append(
+                    {"source": source.slug, "error": source_error}
+                )
+            except Exception as exc:  # one bad source must not kill the run
+                source_error = f"Unexpected {type(exc).__name__}"
+                summary.errors += 1
+                summary.source_errors.append(
+                    {"source": source.slug, "error": source_error}
+                )
+            finally:
+                finished_sources.add(source.slug)
+                if not dry_run and remaining(reserve=False) > 0:
+                    try:
+                        await call_store(
+                            store.update_source_check,
+                            source, success=source_error is None,
+                            error=source_error, now=utcnow(),
+                        )
+                    except DiscoveryError:
+                        summary.errors += 1
+
+    tasks = {
+        asyncio.create_task(process_source(source)): source
+        for source in selected
+    }
+    if tasks:
+        done, pending = await asyncio.wait(
+            tasks, timeout=max(0.0, work_deadline - time.monotonic())
+        )
+        if pending:
+            summary.timed_out = True
+            for task in pending:
+                task.cancel()
+            # Cancellation is cooperative for async waits; sync fetches run
+            # in threads and are abandoned rather than blocking the response.
+            await asyncio.wait(pending, timeout=min(1.0, remaining(reserve=False)))
+            for task in pending:
+                source = tasks[task]
+                if source.slug not in finished_sources:
+                    summary.sources_timed_out += 1
+                    summary.errors += 1
+                    if source.slug not in started_sources:
+                        summary.sources_skipped += 1
+                    summary.source_errors.append({
+                        "source": source.slug,
+                        "error": "Timed out: discovery deadline exceeded",
+                    })
+                    finished_sources.add(source.slug)
+        for task in done:
+            if task.cancelled():
+                continue
+            exc = task.exception()
+            if exc is not None and not isinstance(exc, asyncio.CancelledError):
+                summary.errors += 1
+                summary.source_errors.append({
+                    "source": tasks[task].slug,
+                    "error": f"Unexpected {type(exc).__name__}",
+                })
 
     summary.finished_at = utcnow()
+    summary.elapsed_seconds = round(time.monotonic() - monotonic_start, 3)
     if summary.sources_checked and summary.errors >= summary.sources_checked \
-            and summary.candidates_found == 0:
+            and summary.candidates_found == 0 \
+            and not summary.timed_out:
         summary.status = "failed"
-    elif summary.errors:
-        summary.status = "partial"
+    elif summary.errors or summary.timed_out or summary.sources_skipped:
+        # Skips from frequency/disabled alone were historically completed;
+        # only deadline/page-limit skips carry source_errors above.
+        summary.status = (
+            "partial"
+            if summary.errors or summary.timed_out
+            else "completed"
+        )
     else:
         summary.status = "completed"
+    if summary.timed_out and summary.candidates_found == 0 \
+            and summary.sources_checked \
+            and summary.sources_timed_out >= summary.sources_checked:
+        summary.status = "failed"
     if summary.source_errors:
         summary.error_summary = "; ".join(
             f"{e['source']}: {e['error']}" for e in summary.source_errors[:10]
         )[:2000]
     if not dry_run:
-        store.finish_run(summary)
+        try:
+            await call_store(store.finish_run, summary)
+        except DiscoveryError as exc:
+            summary.errors += 1
+            summary.error_summary = (
+                f"{summary.error_summary}; " if summary.error_summary else ""
+            ) + f"finish_run failed: {exc}"
+            if summary.status == "completed":
+                summary.status = "partial"
+    summary.elapsed_seconds = round(time.monotonic() - monotonic_start, 3)
+    executor.shutdown(wait=False, cancel_futures=True)
     return summary
-
 
 def is_uuid(value: str | None) -> bool:
     if not value:
