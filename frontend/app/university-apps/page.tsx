@@ -15,6 +15,7 @@ import {
   friendlyWorkspaceError,
   isUniversityProfile,
   universityAppColumns,
+  universityAppMatchesProfile,
   type UniversityApp,
 } from "@/lib/student-workspace";
 import { supabase } from "@/lib/supabase";
@@ -48,9 +49,10 @@ export default function UniversityAppsPage() {
       return;
     }
     setLoading(true);
-    // RLS is the authority: it returns published apps only when the exact
-    // university year, faculty/track, and education system match. The UI
-    // deliberately does not request other faculties/years by default.
+    // RLS is authoritative for students, but admins can read every row for
+    // management. Re-apply the viewer's own exact university year,
+    // faculty/track, and education system before rendering so an admin in
+    // year 1 never sees an app restricted to later years.
     const [appsResult, savedResult] = await Promise.all([
       supabase
         .from("university_apps")
@@ -68,12 +70,16 @@ export default function UniversityAppsPage() {
       setMessage(friendlyWorkspaceError(error, "تعذر تحميل دليل تطبيقات الجامعة الآن."));
       setMessageTone("error");
     } else {
-      setApps((appsResult.data ?? []) as UniversityApp[]);
+      const matchedApps = ((appsResult.data ?? []) as UniversityApp[]).filter(
+        (app) => universityAppMatchesProfile(app, profile),
+      );
+      const matchedIds = new Set(matchedApps.map((app) => app.id));
+      setApps(matchedApps);
       setSavedIds(
         new Set(
-          ((savedResult.data ?? []) as Array<{ university_app_id: string }>).map(
-            (row) => row.university_app_id,
-          ),
+          ((savedResult.data ?? []) as Array<{ university_app_id: string }>)
+            .map((row) => row.university_app_id)
+            .filter((id) => matchedIds.has(id)),
         ),
       );
     }

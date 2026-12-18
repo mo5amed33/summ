@@ -106,6 +106,37 @@ export function isUniversityProfile(profile: Profile | null) {
   );
 }
 
+/**
+ * Client-side defense in depth. RLS is authoritative for students, but an
+ * admin can read every university-app row for management; the student page
+ * must therefore re-apply the admin's own exact year, faculty/track, and
+ * university system before rendering. An empty eligibility array means
+ * "all values within the university stage only", never another stage.
+ */
+export function universityAppMatchesProfile(
+  app: UniversityApp,
+  profile: Profile | null,
+) {
+  if (!isUniversityProfile(profile) || app.status !== "published") {
+    return false;
+  }
+  const years = Array.isArray(app.university_years) ? app.university_years : [];
+  const faculties = Array.isArray(app.faculties) ? app.faculties : [];
+  const systems = Array.isArray(app.education_systems)
+    ? app.education_systems
+    : [];
+  if (years.length > 0 && !years.includes(profile?.grade ?? "")) {
+    return false;
+  }
+  if (faculties.length > 0 && !faculties.includes(profile?.track ?? "")) {
+    return false;
+  }
+  return (
+    systems.length === 0 ||
+    systems.includes(profile?.education_system ?? "")
+  );
+}
+
 export function friendlyWorkspaceError(error: unknown, fallback: string) {
   const message =
     error && typeof error === "object" && "message" in error
