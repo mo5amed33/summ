@@ -130,8 +130,18 @@ export async function routeAfterAuth(): Promise<string> {
   return destinationForProfile(profile);
 }
 
-export function friendlyAuthError(message: string) {
+export function friendlyAuthError(message: string, code?: string) {
   const normalized = message.toLowerCase();
+  const cooldown = normalized.match(/after (\d+) seconds?/);
+  if (
+    code === "over_email_send_rate_limit" ||
+    normalized.includes("for security purposes") ||
+    normalized.includes("only request this after")
+  ) {
+    return cooldown
+      ? `لأسباب أمنية، استنى ${cooldown[1]} ثانية قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.`
+      : "لأسباب أمنية، استنى دقيقة قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.";
+  }
   if (normalized.includes("invalid login credentials")) {
     return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
   }
@@ -144,8 +154,11 @@ export function friendlyAuthError(message: string) {
   if (normalized.includes("password")) {
     return "كلمة المرور مش مطابقة لشروط الأمان. اختر كلمة مرور أقوى.";
   }
-  if (normalized.includes("rate limit")) {
-    return "حصلت محاولات كتير في وقت قصير. استنى شوية وحاول تاني.";
+  if (normalized.includes("rate limit") || code === "over_request_rate_limit") {
+    return "حصلت محاولات كتير في وقت قصير. استنى دقيقة على الأقل وحاول مرة واحدة بس، وراجع Spam والعروض الترويجية.";
   }
-  return message;
+  if (normalized.includes("error sending") || normalized.includes("smtp")) {
+    return "تعذر إرسال رسالة التأكيد دلوقتي. جرّب إعادة الإرسال بعد دقيقة، ولو استمرت المشكلة كلّم إدارة SUMM.";
+  }
+  return "حصلت مشكلة غير متوقعة. حدّث الصفحة وحاول تاني، ولو استمرت المشكلة كلّم إدارة SUMM.";
 }

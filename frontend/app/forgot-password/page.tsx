@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { friendlyAuthError } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 
 const neutralMessage =
@@ -16,6 +17,7 @@ export default function ForgotPasswordPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (loading) return;
     setMessage("");
     if (!supabase) {
       setMessage("خدمة الحسابات غير مضبوطة بعد. حاول تاني بعد شوية.");
@@ -28,8 +30,13 @@ export default function ForgotPasswordPage() {
     });
     setLoading(false);
 
-    if (error?.message.toLowerCase().includes("rate limit")) {
-      setMessage("حصلت محاولات كتير في وقت قصير. استنى شوية وحاول تاني.");
+    if (
+      error &&
+      (error.code === "over_email_send_rate_limit" ||
+        error.message.toLowerCase().includes("rate limit") ||
+        error.message.toLowerCase().includes("for security purposes"))
+    ) {
+      setMessage(friendlyAuthError(error.message, error.code));
       return;
     }
 

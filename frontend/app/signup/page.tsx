@@ -25,6 +25,16 @@ export default function SignupPage() {
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(
+      () => setResendCooldown((value) => Math.max(0, value - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +54,7 @@ export default function SignupPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (loading || resending) return;
     setMessage("");
     if (!supabase) {
       setMessage("Supabase Auth غير مضبوط بعد. أضف متغيرات البيئة العامة لتفعيل إنشاء الحساب.");
@@ -77,7 +88,17 @@ export default function SignupPage() {
     setLoading(false);
 
     if (error) {
-      setMessage(friendlyAuthError(error.message));
+      // A cooldown usually means an earlier signup/resend already created
+      // the unconfirmed user, so keep the resend path visible.
+      if (
+        error.code === "over_email_send_rate_limit" ||
+        error.message.toLowerCase().includes("for security purposes")
+      ) {
+        setNeedsConfirmation(true);
+        const seconds = Number(error.message.match(/after (\d+) seconds?/i)?.[1] ?? 60);
+        setResendCooldown(Number.isFinite(seconds) ? seconds : 60);
+      }
+      setMessage(friendlyAuthError(error.message, error.code));
       return;
     }
 
@@ -99,13 +120,14 @@ export default function SignupPage() {
     }
 
     setNeedsConfirmation(true);
+    setResendCooldown(60);
     setMessage(
-      "تم إنشاء الحساب. افتح بريدك الإلكتروني واضغط رابط التأكيد، وبعدها هنكمل بياناتك هنا.",
+      "تم إنشاء الحساب وبعتنا رسالة التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واضغط رابط التأكيد. لو موصلتش، استنى دقيقة واضغط إعادة الإرسال مرة واحدة.",
     );
   }
 
   async function resendConfirmation() {
-    if (!supabase || !email.trim() || resending) return;
+    if (!supabase || !email.trim() || resending || loading || resendCooldown > 0) return;
     setResending(true);
     const { error } = await supabase.auth.resend({
       type: "signup",
@@ -115,10 +137,14 @@ export default function SignupPage() {
       },
     });
     setResending(false);
+    const seconds = error
+      ? Number(error.message.match(/after (\d+) seconds?/i)?.[1] ?? 60)
+      : 60;
+    setResendCooldown(Number.isFinite(seconds) ? seconds : 60);
     setMessage(
       error
-        ? friendlyAuthError(error.message)
-        : "بعتنا رسالة تأكيد جديدة. راجع البريد الوارد والرسائل غير المرغوبة.",
+        ? friendlyAuthError(error.message, error.code)
+        : "بعتنا رسالة تأكيد جديدة. راجع البريد الوارد وSpam والعروض الترويجية، واستنى دقيقة قبل أي إعادة إرسال تانية.",
     );
   }
 
@@ -212,10 +238,14 @@ export default function SignupPage() {
           <button
             type="button"
             onClick={resendConfirmation}
-            disabled={resending}
+            disabled={resending || resendCooldown > 0}
             className="mt-4 font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
           >
-            {resending ? "جاري الإرسال..." : "إعادة إرسال رسالة التأكيد"}
+            {resending
+              ? "جاري الإرسال..."
+              : resendCooldown > 0
+                ? `إعادة الإرسال بعد ${resendCooldown} ثانية`
+                : "إعادة إرسال رسالة التأكيد"}
           </button>
         )}
         <p className="mt-6 text-slate-600">
