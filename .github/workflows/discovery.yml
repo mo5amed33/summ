@@ -1,0 +1,38 @@
+name: Opportunity discovery
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: summ-opportunity-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENVIRONMENT: production
+      REPOSITORY_BACKEND: supabase
+      ALLOW_DEV_AUTH: "false"
+      SUPABASE_URL: https://incnunspsityvlnhldoh.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      DISCOVERY_ENABLED: "true"
+      DISCOVERY_GEMINI_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Discover opportunities for admin review
+        working-directory: backend
+        run: python -m app.jobs.discover_opportunities --write --no-gemini
