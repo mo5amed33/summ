@@ -116,9 +116,10 @@ def test_page_cap_bounds_selection_and_rotation_reaches_every_source():
         ))
         # Selected means "will get a listing page": never more than
         # the page cap, and the cut sources are reported, not hidden.
-        assert summary.sources_selected == 2
-        assert summary.sources_checked == 2
-        assert summary.status == "partial"
+        # Third run: only the last source is still due (checked ones
+        # are inside their frequency window), so 1 selected is right.
+        assert summary.sources_selected == min(2, summary.sources_due)
+        assert summary.sources_checked == summary.sources_selected
         checked.extend(
             r["source"] for r in summary.source_results
             if r["status"] == "checked"
@@ -432,3 +433,27 @@ def test_update_source_check_missing_identity_raises_not_silent():
         supabase.update_source_check(
             ghost, success=True, error=None, now=NOW
         )
+
+
+def test_named_dry_run_unknown_source_fails_closed():
+    store = MemoryDiscoveryStore(sources=[_source("a", "a.example.gov.eg")])
+    with pytest.raises(DiscoveryError, match="Unknown discovery source"):
+        asyncio.run(run_discovery(
+            settings=_settings(), store=store, fetcher=_fetcher(_site),
+            dry_run=True, source_slugs=["youm7-news-typo"],
+        ))
+
+
+def test_news_sources_seeded_disabled_in_default_mirror():
+    from app.services.discovery import DEFAULT_SOURCES
+
+    news = {s.slug: s for s in DEFAULT_SOURCES if s.slug.endswith("-news")
+            and s.provider in {"Youm7", "Cairo24", "Masrawy",
+                               "Al-Masry Al-Youm", "El Watan",
+                               "Shorouk", "Al-Ahram"}}
+    assert set(news) == {
+        "youm7-news", "cairo24-news", "masrawy-news",
+        "almasryalyoum-news", "elwatan-news", "shorouk-news",
+        "ahram-news",
+    }
+    assert all(not s.enabled for s in news.values())

@@ -849,7 +849,7 @@ def old_or_report_hits(title: str, text: str = "", *, today: date | None = None)
     hits = _cue_hits(title, REPORT_CONTENT_CUES)
     current = today or cairo_today()
     years = [int(y) for y in re.findall(r"\b(20\d{2})\b", title.translate(_ARABIC_DIGITS))]
-    if years and max(years) < current.year:
+    if years and max(years) < current.year - 1:
         hits.append(f"old_year:{max(years)}")
     return hits
 
@@ -1225,6 +1225,9 @@ RELEVANCE_KEYWORDS: dict[str, int] = {
     "فرص تدريبية": 3, "تدريب عملي": 3, "منح دراسية": 3,
     "برنامج زمالة": 3, "ملتقى توظيف": 3, "معرض توظيف": 2,
     "summer school": 2, "winter school": 2, "مدرسة صيفية": 2,
+    "ملتقى": 2, "مؤتمر": 2, "فعالية": 1, "نشاط": 1, "برنامج": 1,
+    "تأهيل": 2, "توظيف": 2, "محاضرة": 1, "ندوة": 1, "لقاء": 1,
+    "conference": 2, "seminar": 2, "event": 1, "program": 1,
 }
 
 
@@ -1251,21 +1254,24 @@ def relevance_score(title: str, text: str = "") -> tuple[int, list[str]]:
         score += 2
         hits.append("open_call_text")
     if closed_event_hits(title):
-        score -= 12
+        score -= 6
         hits.append("closed_event_title")
     elif closed_event_hits("", text):
-        score -= 6
+        score -= 3
         hits.append("closed_event_text")
     if _cue_hits(title, REPORT_CONTENT_CUES):
-        score -= 12
+        score -= 6
         hits.append("report_content_title")
     if _cue_hits(title, GENERAL_NEWS_CUES):
-        score -= 5
+        score -= 3
         hits.append("general_news_title")
     return score, hits
 
 
-def is_relevant(title: str, text: str = "", *, minimum: int = 3) -> bool:
+# Admin-review-first (2026-12-19, Mohamed): threshold lowered 3->2 so
+# borderline trainings reach review as needs_review instead of vanishing;
+# expired/closed-registration/duplicate gates below remain hard filters.
+def is_relevant(title: str, text: str = "", *, minimum: int = 2) -> bool:
     return relevance_score(title, text)[0] >= minimum
 
 
@@ -3094,7 +3100,7 @@ def build_candidate(
         warnings.append("competing_deadlines")
     if not description:
         warnings.append("description_missing")
-    if relevance < 3:
+    if relevance < 2:
         warnings.append("low_relevance")
     generic_title = is_generic_title(title)
     if generic_title:
@@ -3786,7 +3792,56 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         provider="ISF", url="https://www.isf.gov.eg/",
         allowed_domains=["isf.gov.eg", "isf.org.eg"], enabled=True,
         frequency_hours=24,
-
+    ),
+    # Egyptian news sources (2026-12-19): secondary evidence for
+    # trainings only. All disabled pending named-source dry-run +
+    # official-source/free/deadline/application/exact-stage verification.
+    DiscoverySource(
+        slug="youm7-news", name_ar="اليوم السابع", name_en="Youm7",
+        provider="Youm7", url="https://www.youm7.com/",
+        allowed_domains=["youm7.com"], enabled=False, frequency_hours=24,
+        disabled_reason="News source; robots HTTP 200 in audit, enable only after named dry-run.",
+    ),
+    DiscoverySource(
+        slug="cairo24-news", name_ar="القاهرة 24", name_en="Cairo24",
+        provider="Cairo24", url="https://www.cairo24.com/",
+        allowed_domains=["cairo24.com"], enabled=False, frequency_hours=24,
+        disabled_reason="News source; robots HTTP 200 in audit, enable only after named dry-run.",
+    ),
+    DiscoverySource(
+        slug="masrawy-news", name_ar="مصراوي", name_en="Masrawy",
+        provider="Masrawy", url="https://www.masrawy.com/",
+        allowed_domains=["masrawy.com"], enabled=False, frequency_hours=24,
+        disabled_reason="News source; robots HTTP 200 in audit, enable only after named dry-run.",
+    ),
+    DiscoverySource(
+        slug="almasryalyoum-news", name_ar="المصري اليوم",
+        name_en="Al-Masry Al-Youm", provider="Al-Masry Al-Youm",
+        url="https://www.almasryalyoum.com/",
+        allowed_domains=["almasryalyoum.com"], enabled=False,
+        frequency_hours=24,
+        disabled_reason="News source; robots HTTP 403 in audit, keep disabled unless runner dry-run passes robots.",
+    ),
+    DiscoverySource(
+        slug="elwatan-news", name_ar="الوطن", name_en="El Watan News",
+        provider="El Watan", url="https://www.elwatannews.com/",
+        allowed_domains=["elwatannews.com"], enabled=False,
+        frequency_hours=24,
+        disabled_reason="News source; robots HTTP 403 in audit, keep disabled unless runner dry-run passes robots.",
+    ),
+    DiscoverySource(
+        slug="shorouk-news", name_ar="الشروق", name_en="Shorouk News",
+        provider="Shorouk", url="https://www.shorouknews.com/",
+        allowed_domains=["shorouknews.com"], enabled=False,
+        frequency_hours=24,
+        disabled_reason="News source; robots HTTP 403 in audit, keep disabled unless runner dry-run passes robots.",
+    ),
+    DiscoverySource(
+        slug="ahram-news", name_ar="الأهرام", name_en="Al-Ahram",
+        provider="Al-Ahram", url="https://www.ahram.org.eg/",
+        allowed_domains=["ahram.org.eg"], enabled=False,
+        frequency_hours=24,
+        disabled_reason="News source; robots unreachable in audit, keep disabled unless runner dry-run passes robots.",
     ),
 ]
 
@@ -5497,6 +5552,22 @@ async def run_discovery(
         raise
 
     explicitly_named = bool(source_slugs or source_ids)
+    if explicitly_named:
+        # A named dry-run must never report a clean empty success for a
+        # typo/missing slug: that would look like a robots pass and could
+        # lead to enabling an untested source.
+        found_slugs = {s.slug for s in sources}
+        found_ids = {str(s.id) for s in sources if s.id}
+        missing = [slug for slug in (source_slugs or []) if slug not in found_slugs]
+        missing += [
+            source_id for source_id in (source_ids or [])
+            if str(source_id) not in found_ids
+        ]
+        if missing:
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise DiscoveryError(
+                "Unknown discovery source(s): " + ", ".join(missing)
+            )
     summary.sources_enabled = sum(1 for s in sources if s.enabled)
     due: list[DiscoverySource] = []
     for source in sources:
@@ -6326,12 +6397,15 @@ async def run_discovery(
                         if "closed_event_announcement" in draft.warnings or "old_or_report_content" in draft.warnings:
                             summary.filtered_closed += 1
                             continue
-                        if "generic_title_unresolved" in draft.warnings:
+                        if "generic_title_unresolved" in draft.warnings and not (
+                            draft.deadline or draft.application_url
+                            or draft.confidence >= 30
+                        ):
                             summary.filtered_generic_title += 1
                             continue
-                        if draft.confidence < 30 and {"deadline", "stage"} <= set(draft.missing_fields):
-                            summary.filtered_low_quality += 1
-                            continue
+                        # No low-quality hard filter: incomplete
+                        # candidates reach admin as needs_review with
+                        # missing-field warnings (never auto-published).
                         if run_keys & seen_run_keys:
                             summary.filtered_within_run += 1
                             continue

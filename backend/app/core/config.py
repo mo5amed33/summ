@@ -73,10 +73,10 @@ class Settings:
         # cut the list before frequency was even considered. Page budget
         # is allocated listing-first in the service, so 60 pages still
         # covers every listing plus a fair share of detail pages.
-        self.discovery_max_sources = _int("DISCOVERY_MAX_SOURCES", 25)
-        self.discovery_max_pages = _int("DISCOVERY_MAX_PAGES", 60)
+        self.discovery_max_sources = _int("DISCOVERY_MAX_SOURCES", 40)
+        self.discovery_max_pages = _int("DISCOVERY_MAX_PAGES", 90)
         self.discovery_max_candidates_per_source = _int(
-            "DISCOVERY_MAX_CANDIDATES_PER_SOURCE", 25
+            "DISCOVERY_MAX_CANDIDATES_PER_SOURCE", 40
         )
         self.discovery_timeout_seconds = _float("DISCOVERY_TIMEOUT_SECONDS", 8.0)
         # Interactive admin runs must return partial results promptly;
@@ -92,13 +92,13 @@ class Settings:
             "DISCOVERY_PER_HOST_CONCURRENCY", 2
         )
         self.discovery_interactive_max_sources = _int(
-            "DISCOVERY_INTERACTIVE_MAX_SOURCES", 7
+            "DISCOVERY_INTERACTIVE_MAX_SOURCES", 10
         )
         self.discovery_interactive_max_pages = _int(
-            "DISCOVERY_INTERACTIVE_MAX_PAGES", 24
+            "DISCOVERY_INTERACTIVE_MAX_PAGES", 36
         )
         self.discovery_interactive_max_candidates_per_source = _int(
-            "DISCOVERY_INTERACTIVE_MAX_CANDIDATES_PER_SOURCE", 8
+            "DISCOVERY_INTERACTIVE_MAX_CANDIDATES_PER_SOURCE", 12
         )
         self.discovery_max_response_bytes = _int(
             "DISCOVERY_MAX_RESPONSE_BYTES", 2_000_000

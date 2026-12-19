@@ -750,9 +750,9 @@ def test_interactive_caps_are_smaller_than_scheduled_caps():
         max_sources=50, max_pages=500,
     ))
     assert manual.deadline_seconds == 75
-    assert manual.limits["max_sources"] == 7
-    assert manual.limits["max_pages"] == 24
-    assert manual.limits["max_candidates_per_source"] == 8
+    assert manual.limits["max_sources"] == 10
+    assert manual.limits["max_pages"] == 36
+    assert manual.limits["max_candidates_per_source"] == 12
     assert manual.limits["fetch_timeout_seconds"] == 8
 
     scheduled = asyncio.run(run_discovery(
@@ -763,9 +763,9 @@ def test_interactive_caps_are_smaller_than_scheduled_caps():
     assert scheduled.deadline_seconds == 600
     # Scheduled cap must cover every enabled source (13 today) in one
     # hourly pass; the old default of 10 cut the sweep short.
-    assert scheduled.limits["max_sources"] == 25
-    assert scheduled.limits["max_pages"] == 60
-    assert scheduled.limits["max_candidates_per_source"] == 25
+    assert scheduled.limits["max_sources"] == 40
+    assert scheduled.limits["max_pages"] == 90
+    assert scheduled.limits["max_candidates_per_source"] == 40
 
     # A scheduled dry run is not interactive: it sweeps with scheduled
     # caps/deadline instead of the 7-source/75s admin preview budget.
@@ -776,7 +776,7 @@ def test_interactive_caps_are_smaller_than_scheduled_caps():
     ))
     assert scheduled_dry.deadline_seconds == 600
     assert scheduled_dry.limits["interactive"] is False
-    assert scheduled_dry.limits["max_sources"] == 25
+    assert scheduled_dry.limits["max_sources"] == 40
 
 
 
