@@ -25,8 +25,8 @@ export default function PrivacyPage() {
           </p>
           <p>
             {tr(
-              "رقم WhatsApp لا يُستخدم للتذكيرات إلا بعد تفعيلك للخدمة وموافقتك الصريحة، ويمكنك إيقافها من الإعدادات في أي وقت.",
-              "Your WhatsApp number is used for reminders only after you enable the service and explicitly consent. You can stop reminders in Settings at any time.",
+              "التنبيهات داخل الموقع، والبريد الإلكتروني وسيلة إضافية يمكنك التحكم فيها من الإعدادات.",
+              "Alerts are in-site, with email as an extra channel you can control in Settings.",
             )}
           </p>
           <p>

@@ -31,8 +31,8 @@ export default function TermsPage() {
           </p>
           <p>
             {tr(
-              "تذكيرات WhatsApp خدمة مساعدة ولا تضمن التسليم في كل الظروف؛ تابع مواعيدك المهمة من المصدر الرسمي أيضًا.",
-              "WhatsApp reminders are an aid and delivery cannot be guaranteed in every circumstance; also follow important deadlines through the official source.",
+              "التذكيرات خدمة مساعدة ولا تضمن التسليم في كل الظروف؛ تابع مواعيدك المهمة من المصدر الرسمي أيضًا.",
+              "Reminders are an aid and delivery cannot be guaranteed in every circumstance; also follow important deadlines through the official source.",
             )}
           </p>
         </div>

@@ -10,8 +10,6 @@ import { Card } from "@/components/ui/card";
 import {
   ensureProfile,
   getCurrentUser,
-  localEgyptianWhatsappNumber,
-  normalizeEgyptianWhatsappNumber,
   parseProfileGoals,
   serializeProfileGoals,
   profileSegment,
@@ -88,12 +86,8 @@ export default function OnboardingPage() {
   const [birthYear, setBirthYear] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
-  const [whatsappNumber, setWhatsappNumber] = useState("");
-  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   // In-site notifications are always on; this is the one extra channel.
-  const [notificationChannel, setNotificationChannel] = useState<
-    Exclude<Profile["notification_channel"], "web">
-  >("email");
+  const notificationChannel = "email" as const;
   const [reminderDaysBefore, setReminderDaysBefore] = useState(1);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -124,11 +118,6 @@ export default function OnboardingPage() {
         setBirthYear(loaded.birth_year ? String(loaded.birth_year) : "");
         setGoals(parseProfileGoals(loaded.goal));
         setInterests(loaded.interests ?? []);
-        setWhatsappNumber(localEgyptianWhatsappNumber(loaded.whatsapp_number));
-        setWhatsappOptIn(loaded.whatsapp_opt_in);
-        setNotificationChannel(
-          loaded.notification_channel === "whatsapp" ? "whatsapp" : "email",
-        );
         setReminderDaysBefore(loaded.reminder_days_before);
       } catch {
         if (active) setMessage(tr("تعذر تحميل ملفك. حدّث الصفحة وحاول تاني.", "Couldn't load your profile. Refresh and try again."));
@@ -228,16 +217,6 @@ export default function OnboardingPage() {
       setMessage(tr("اختار اهتمامًا واحدًا على الأقل.", "Choose at least one interest."));
       return;
     }
-    const wantsWhatsapp = notificationChannel === "whatsapp";
-    const normalizedWhatsapp = normalizeEgyptianWhatsappNumber(whatsappNumber);
-    if (wantsWhatsapp && !normalizedWhatsapp) {
-      setMessage(tr("اكتب رقم واتساب مصري صحيح من غير كود الدولة، مثل 10xxxxxxxx.", "Enter a valid Egyptian WhatsApp number without the country code, e.g. 10xxxxxxxx."));
-      return;
-    }
-    if (wantsWhatsapp && !whatsappOptIn) {
-      setMessage(tr("وافق على استلام تنبيهات واتساب، أو اختار البريد الإلكتروني.", "Consent to WhatsApp alerts, or choose email instead."));
-      return;
-    }
 
     setSaving(true);
     const payload = {
@@ -257,8 +236,8 @@ export default function OnboardingPage() {
           birth_year: parsedBirthYear,
           goal: serializeProfileGoals(goals),
           interests,
-          whatsapp_number: wantsWhatsapp ? normalizedWhatsapp : null,
-          whatsapp_opt_in: wantsWhatsapp && whatsappOptIn,
+          whatsapp_number: profile.whatsapp_number,
+          whatsapp_opt_in: false,
           notification_channel: notificationChannel,
           reminder_days_before: reminderDaysBefore,
           onboarding_completed: true,
@@ -434,19 +413,6 @@ export default function OnboardingPage() {
             </p>
           </div>
           <ChoiceChips
-            title="الوسيلة الإضافية"
-            options={[
-              { value: "email", label: "البريد الإلكتروني" },
-              { value: "whatsapp", label: "واتساب" },
-            ]}
-            value={notificationChannel}
-            onChange={(value) => {
-              const channel = value as Exclude<Profile["notification_channel"], "web">;
-              setNotificationChannel(channel);
-              if (channel !== "whatsapp") setWhatsappOptIn(false);
-            }}
-          />
-          <ChoiceChips
             title="ننبهك قبل الموعد النهائي بكام يوم؟"
             options={[
               { value: "0", label: "نفس اليوم" },
@@ -458,34 +424,6 @@ export default function OnboardingPage() {
             onChange={(value) => setReminderDaysBefore(Number(value))}
           />
 
-          {notificationChannel === "whatsapp" && (
-            <>
-              <label className="mt-8 block font-bold">
-                رقم واتساب
-                <span className="mt-2 flex overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-violet-600" dir="ltr">
-                  <span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 font-black text-slate-700">+20</span>
-                  <input
-                    className="min-w-0 flex-1 p-3 text-base outline-none"
-                    type="tel"
-                    inputMode="tel"
-                    value={whatsappNumber}
-                    onChange={(event) => setWhatsappNumber(localEgyptianWhatsappNumber(event.target.value).slice(0, 10))}
-                    autoComplete="tel-national"
-                    placeholder="10xxxxxxxx"
-                  />
-                </span>
-              </label>
-              <label className="mt-5 flex items-start gap-3 font-bold">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-5 w-5 accent-violet-700"
-                  checked={whatsappOptIn}
-                  onChange={(event) => setWhatsappOptIn(event.target.checked)}
-                />
-                <span>أوافق على استلام تنبيهات الفرص والمواعيد النهائية عبر واتساب.</span>
-              </label>
-            </>
-          )}
 
           {message && (
             <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>

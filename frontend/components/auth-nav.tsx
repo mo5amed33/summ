@@ -37,7 +37,6 @@ export function AuthNav() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [contact, setContact] = useState({
-    whatsapp: "https://wa.me/201024929170",
     email: "mohamedawadallah563@gmail.com",
   });
   const [mounted, setMounted] = useState(false);
@@ -73,7 +72,7 @@ export function AuthNav() {
       .then(({ data, error }) => {
         if (!active || error || !data) return;
         const footer = normalizeFooterSettings(data.value);
-        setContact({ whatsapp: footer.whatsapp, email: footer.email });
+        setContact({ email: footer.email });
       });
     return () => {
       active = false;
@@ -216,17 +215,6 @@ export function AuthNav() {
       </button>
       {contactOpen && (
         <div className="mt-2 grid gap-2">
-          {contact.whatsapp && (
-            <a
-              href={contact.whatsapp}
-              target="_blank"
-              rel="noreferrer"
-              className="flex min-h-11 items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-[15px] font-bold text-emerald-900"
-            >
-              <span aria-hidden="true" className="w-6 text-center text-xl leading-none">☎</span>
-              {tr("واتساب", "WhatsApp")}
-            </a>
-          )}
           {contact.email && (
             <a
               href={`mailto:${contact.email}`}

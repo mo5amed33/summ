@@ -27,7 +27,6 @@ const socialPlatforms = [
   { value: "youtube", label: "YouTube" },
   { value: "linkedin", label: "LinkedIn" },
   { value: "tiktok", label: "TikTok" },
-  { value: "whatsapp", label: "WhatsApp" },
   { value: "telegram", label: "Telegram" },
   { value: "github", label: "GitHub" },
   { value: "website", label: "موقع آخر" },
@@ -223,17 +222,6 @@ export function AdminFooterEditor({ adminId }: { adminId: string }) {
                   placeholder="hello@example.com"
                   value={settings.email}
                   onChange={(event) => update({ email: event.target.value })}
-                />
-              </label>
-              <label className={labelClass}>
-                رابط واتساب (تواصل معنا)
-                <input
-                  className={inputClass}
-                  type="url"
-                  dir="ltr"
-                  placeholder="https://wa.me/2010..."
-                  value={settings.whatsapp}
-                  onChange={(event) => update({ whatsapp: event.target.value })}
                 />
               </label>
               <label className={labelClass}>

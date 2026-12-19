@@ -22,7 +22,6 @@ export function SuccessStoriesSection({
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [contact, setContact] = useState({
-    whatsapp: "https://wa.me/201024929170",
     email: "mohamedawadallah563@gmail.com",
   });
 
@@ -52,7 +51,7 @@ export function SuccessStoriesSection({
         .then(({ data, error }) => {
           if (!active || error || !data) return;
           const footer = normalizeFooterSettings(data.value);
-          setContact({ whatsapp: footer.whatsapp, email: footer.email });
+          setContact({ email: footer.email });
         })
         .catch(() => undefined);
     }
@@ -111,16 +110,6 @@ export function SuccessStoriesSection({
             )}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {contact.whatsapp && (
-              <a
-                href={contact.whatsapp}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2 font-extrabold text-white"
-              >
-                {tr("ابعت حكايتك واتساب", "Send your story on WhatsApp")}
-              </a>
-            )}
             {contact.email && (
               <a
                 href={`mailto:${contact.email}?subject=${encodeURIComponent(tr("حكايتي مع SUMM", "My SUMM story"))}`}

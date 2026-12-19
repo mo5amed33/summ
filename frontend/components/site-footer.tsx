@@ -24,7 +24,6 @@ const socialGlyphs: Record<string, string> = {
   youtube: "▶",
   linkedin: "in",
   tiktok: "♪",
-  whatsapp: "☎",
   telegram: "➤",
   github: "GH",
   website: "↗",
@@ -142,9 +141,10 @@ export function SiteFooter() {
   const addresses = settings.addresses
     .map((address) => localizedFooterText(language, address.ar, address.en))
     .filter(Boolean);
-  const hasContact = Boolean(settings.email || settings.phone || settings.whatsapp || addresses.length);
+  const hasContact = Boolean(settings.email || settings.phone || addresses.length);
   const socialLinks = settings.socialLinks.filter(
     (link) =>
+      link.platform !== "whatsapp" &&
       isSafeExternalUrl(link.url) &&
       localizedFooterText(language, link.labelAr, link.labelEn),
   );
@@ -277,16 +277,6 @@ export function SiteFooter() {
                   {tr("تواصل معنا", "Contact us")}
                 </h2>
                 <div className="mt-1.5 grid gap-0 text-[13px] leading-5 text-slate-300 sm:mt-2.5 sm:gap-1 sm:text-sm sm:leading-6">
-                  {settings.whatsapp && isSafeExternalUrl(settings.whatsapp) && (
-                    <a
-                      href={settings.whatsapp}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-11 items-center break-words py-0.5 transition hover:text-white sm:min-h-11 sm:py-1"
-                    >
-                      {tr("واتساب", "WhatsApp")}
-                    </a>
-                  )}
                   {settings.email && (
                     <a
                       href={`mailto:${settings.email}`}

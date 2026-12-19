@@ -20,8 +20,6 @@ import {
 } from "@/components/workspace-ui";
 import { useLanguage } from "@/lib/i18n";
 import {
-  localEgyptianWhatsappNumber,
-  normalizeEgyptianWhatsappNumber,
   parseProfileGoals,
   profileAvatarColor,
   profileAvatarUrl,
@@ -196,8 +194,6 @@ function ProfileForm({
   const [firstName, setFirstName] = useState(profile.first_name ?? "");
   const [lastName, setLastName] = useState(profile.last_name ?? "");
   const [bio, setBio] = useState(profile.bio ?? "");
-  const [phone, setPhone] = useState(localEgyptianWhatsappNumber(profile.whatsapp_number));
-  const [whatsappOptIn, setWhatsappOptIn] = useState(profile.whatsapp_opt_in);
   const [birthYear, setBirthYear] = useState(profile.birth_year ? String(profile.birth_year) : "");
   const [goals, setGoals] = useState<string[]>(parseProfileGoals(profile.goal));
   const [links, setLinks] = useState<string[]>([
@@ -553,56 +549,6 @@ function ProfileForm({
           </>,
         )}
 
-        {row(
-          "phone",
-          tr("رقم الهاتف / WhatsApp", "Phone / WhatsApp"),
-          profile.whatsapp_number || empty,
-          "phone",
-          "emerald",
-          <>
-            <label className={labelClass}>
-              {tr("رقم موبايل مصري", "Egyptian mobile number")}
-              <span className="flex min-w-0 items-center gap-1.5" dir="ltr">
-                <span className="flex min-h-11 shrink-0 items-center rounded-xl border border-slate-300 bg-slate-50 px-2.5 font-extrabold text-slate-600">
-                  +20
-                </span>
-                <input
-                  className={inputClass}
-                  inputMode="tel"
-                  autoComplete="tel-national"
-                  placeholder="10xxxxxxxx"
-                  value={phone}
-                  onChange={(e) => setPhone(localEgyptianWhatsappNumber(e.target.value).slice(0, 10))}
-                />
-              </span>
-            </label>
-            <label className="flex min-h-11 items-center gap-2 text-[14px] font-bold text-slate-700">
-              <input
-                type="checkbox"
-                className="h-5 w-5 shrink-0 accent-violet-700"
-                checked={whatsappOptIn}
-                onChange={(e) => setWhatsappOptIn(e.target.checked)}
-              />
-              {tr("موافق أستقبل تنبيهات الفرص على WhatsApp", "Send me opportunity alerts on WhatsApp")}
-            </label>
-            {saveButton("phone", async () => {
-              const normalized = phone ? normalizeEgyptianWhatsappNumber(phone) : null;
-              if (phone && !normalized) {
-                setNote("phone", tr("اكتب رقم مصري صحيح من غير كود الدولة، مثال: 10xxxxxxxx", "Enter a valid Egyptian number without the country code."));
-                return false;
-              }
-              if (whatsappOptIn && !normalized) {
-                setNote("phone", tr("اكتب الرقم الأول عشان تفعّل تنبيهات WhatsApp.", "Add your number first to enable WhatsApp alerts."));
-                return false;
-              }
-              return update(
-                "phone",
-                { whatsapp_number: normalized, whatsapp_opt_in: Boolean(normalized && whatsappOptIn) },
-                { whatsapp_number: normalized, whatsapp_opt_in: Boolean(normalized && whatsappOptIn) },
-              );
-            })}
-          </>,
-        )}
 
         {row(
           "birth",
