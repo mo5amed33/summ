@@ -21,7 +21,6 @@ export default function LoginPage() {
   const emailSuggestion = emailDomainSuggestion(email);
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
-  const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -44,7 +43,6 @@ export default function LoginPage() {
     event.preventDefault();
     if (loading) return;
     setMessage("");
-    setNeedsConfirmation(false);
     if (!supabase) {
       setMessage("Supabase Auth غير مضبوط بعد. أضف متغيرات البيئة العامة لتفعيل الدخول الحقيقي.");
       return;
@@ -56,12 +54,6 @@ export default function LoginPage() {
     });
     if (error || !data.user) {
       setLoading(false);
-      if (
-        error?.code === "email_not_confirmed" ||
-        (error?.message ?? "").toLowerCase().includes("email not confirmed")
-      ) {
-        setNeedsConfirmation(true);
-      }
       setMessage(friendlyAuthError(error?.message ?? "تعذر تسجيل الدخول.", error?.code));
       return;
     }
@@ -120,30 +112,6 @@ export default function LoginPage() {
             نسيت كلمة المرور؟
           </Link>
         </p>
-        <p>
-          <Link
-            href={
-              normalizeAuthEmail(email)
-                ? `/confirm-email?email=${encodeURIComponent(normalizeAuthEmail(email))}`
-                : "/confirm-email"
-            }
-            className="inline-flex min-h-11 items-center font-bold text-violet-800"
-          >
-            إعادة إرسال كود التأكيد
-          </Link>
-        </p>
-        {needsConfirmation && (
-          <p role="alert" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 leading-7 text-amber-950">
-            حسابك موجود لكن بريدك لسه مش مؤكد، وعشان كده الدخول واقف.{" "}
-            <Link
-              href={`/confirm-email?email=${encodeURIComponent(normalizeAuthEmail(email))}`}
-              className="inline-flex min-h-11 items-center font-extrabold text-violet-800 underline"
-            >
-              أكّد بريدك من هنا
-            </Link>{" "}
-            وهنبعتلك كود جديد لو الكود القديم ضاع.
-          </p>
-        )}
         {message && (
           <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
         )}
