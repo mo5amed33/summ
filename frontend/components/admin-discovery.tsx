@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { PastelIcon } from "@/components/pastel-icon";
 import { Card } from "@/components/ui/card";
 import {
   dangerButtonClass,
@@ -12,14 +13,11 @@ import {
 } from "@/components/workspace-ui";
 import { apiUrl, backendAuthHeaders } from "@/lib/api";
 import {
-  bilingualLabel,
   candidateApprovalChecklist,
   candidateDraftPayload,
   candidateMissingEssentials,
-  candidateWarningLabel,
   disabledReasonExplanation,
   discoveryErrorExplanation,
-  extractionMethodLabels,
   sourceFailureCounts,
   candidateOpportunityPayload,
   candidateStatusLabels,
@@ -35,11 +33,9 @@ import {
   candidateReviewPileLabelsAr,
   groupCandidatesByReviewPile,
   confidenceBandOptions,
-  discoveryJsonSummary,
   discoveryRunColumns,
   discoverySourceColumns,
   draftFromCandidate,
-  evidenceSnippets,
   isExpiredDeadline,
   isHttpUrl,
   isMissingDiscoveryTable,
@@ -364,6 +360,7 @@ export function AdminDiscovery({
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CandidateDraft | null>(null);
   const [confirmExpired, setConfirmExpired] = useState(false);
@@ -575,10 +572,25 @@ export function AdminDiscovery({
   function openCandidate(candidate: OpportunityCandidate) {
     if (openId === candidate.id) {
       setOpenId(null);
+      setEditingId(null);
       setDraft(null);
       return;
     }
     setOpenId(candidate.id);
+    setEditingId(null);
+    setDraft(draftFromCandidate(candidate));
+    setConfirmExpired(false);
+    setConfirmAction(null);
+    setMessage("");
+  }
+
+  function toggleCandidateEditor(candidate: OpportunityCandidate) {
+    if (openId === candidate.id && editingId === candidate.id) {
+      setEditingId(null);
+      return;
+    }
+    setOpenId(candidate.id);
+    setEditingId(candidate.id);
     setDraft(draftFromCandidate(candidate));
     setConfirmExpired(false);
     setConfirmAction(null);
@@ -1062,29 +1074,6 @@ export function AdminDiscovery({
       : date.toLocaleDateString(locale);
   }
 
-  function candidateTargetSummary(candidate: OpportunityCandidate) {
-    if (!candidate.stage) return tr("المرحلة غير محددة", "Stage not set");
-    const stage = candidate.stage;
-    const grades =
-      (candidate.grades ?? []).length > 0
-        ? optionLabels(gradeOptions[stage], candidate.grades).join("، ")
-        : tr("بدون صفوف", "No grades");
-    const systems =
-      (candidate.education_systems ?? []).length > 0
-        ? optionLabels(educationSystemOptions[stage], candidate.education_systems).join("، ")
-        : tr("كل أنظمة المرحلة", "All systems in stage");
-    const tracks =
-      stage === "youth"
-        ? tr("بدون مسار", "No track")
-        : (candidate.tracks ?? []).length > 0
-          ? optionLabels(
-              opportunityTrackOptions(stage, candidate.education_systems ?? []),
-              candidate.tracks,
-            ).join("، ")
-          : tr("كل مسارات المرحلة/الأنظمة", "All tracks in stage/systems");
-    return `${stageLabels[stage][language]} • ${grades} • ${systems} • ${tracks}`;
-  }
-
   function renderCandidateEditor(candidate: OpportunityCandidate) {
     if (!draft) return null;
     const busy = busyId === candidate.id;
@@ -1207,7 +1196,7 @@ export function AdminDiscovery({
             )}
           </>
         ) : (
-          <p className="rounded-xl bg-amber-50 p-2.5 text-[13px] leading-6 text-amber-900">
+          <p className="rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-700">
             {tr(
               "اختار المرحلة الأول عشان تظهر تصنيفاتها وصفوفها وأنظمتها ومساراتها بس.",
               "Choose the stage first to see only its categories, grades, systems, and tracks.",
@@ -1315,7 +1304,7 @@ export function AdminDiscovery({
             </p>
           )}
         {farDeadline && !alreadyApproved && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[13px] font-bold leading-6 text-amber-900">
+          <p className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[13px] font-bold leading-6 text-slate-700">
             {tr(
               "الموعد النهائي بعيد (أكتر من سنة)؛ اتأكد إنه مذكور صراحة في المصدر ومش تاريخ متخمن أو تاريخ فعالية قديمة قبل الاعتماد.",
               "The deadline is far away (over a year); make sure it is stated explicitly in the source and is not a guessed or old event date before approving.",
@@ -1334,12 +1323,12 @@ export function AdminDiscovery({
           <div
             id={`approval-checklist-${candidate.id}`}
             className={`rounded-xl p-2.5 ${
-              missingCount > 0 ? "bg-amber-50" : "bg-emerald-50"
+              missingCount > 0 ? "bg-slate-50" : "bg-emerald-50"
             }`}
           >
             <p
               className={`text-[13px] font-extrabold leading-6 ${
-                missingCount > 0 ? "text-amber-900" : "text-emerald-900"
+                missingCount > 0 ? "text-slate-800" : "text-emerald-900"
               }`}
             >
               {missingCount > 0
@@ -1359,7 +1348,7 @@ export function AdminDiscovery({
                   className={`flex min-w-0 items-start gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] leading-6 ${
                     entry.ok
                       ? "bg-white text-slate-700"
-                      : "bg-white font-bold text-amber-900"
+                      : "bg-white font-bold text-slate-800"
                   }`}
                 >
                   <span aria-hidden="true" className="shrink-0 font-extrabold">
@@ -1493,8 +1482,8 @@ export function AdminDiscovery({
   function renderCandidate(candidate: OpportunityCandidate) {
     const source = candidate.source_id ? sourceById.get(candidate.source_id) : undefined;
     const confidence = normalizedConfidence(candidate.confidence);
-    const snippets = evidenceSnippets(candidate.evidence);
     const open = openId === candidate.id;
+    const editing = editingId === candidate.id;
     const requirementsText = Array.isArray(candidate.requirements)
       ? candidate.requirements.join("\n")
       : candidate.requirements ?? "";
@@ -1511,34 +1500,54 @@ export function AdminDiscovery({
           lowConfidence
             ? "border-red-300 bg-red-50"
             : confidence === null
-              ? "border-amber-300 bg-amber-50"
+              ? "border-slate-200"
               : "border-slate-200"
         }`}
       >
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={tr(
-            open ? "طيّ تفاصيل المرشحة" : "فتح تفاصيل المرشحة ومراجعتها",
-            open ? "Collapse candidate details" : "Expand candidate details and review",
-          )}
-          onClick={() => openCandidate(candidate)}
-          className="flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-start"
-        >
-          <h3 className="min-w-0 flex-1 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
-            {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
-          </h3>
-          <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
-            {candidateRowLabel(candidateQualityLabel(candidate), candidate, todayKey, language)}
-          </span>
-          {pile && (
-            <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-700 sm:inline">
-              {tr("استهداف", "Targeting")} {pile.targetingScore}/100
-              {pile.reasonsAr.length > 0 ? ` • ${pile.reasonsAr[0]}` : ""}
+        <div className="flex w-full min-w-0 items-start gap-1.5 px-2.5 py-1.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={tr(
+              open ? "طيّ تفاصيل المرشحة" : "فتح تفاصيل المرشحة ومراجعتها",
+              open ? "Collapse candidate details" : "Expand candidate details and review",
+            )}
+            onClick={() => openCandidate(candidate)}
+            className="min-w-0 flex-1 text-start"
+          >
+            <h3 className="min-w-0 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
+              {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
+            </h3>
+            <span className="mt-0.5 inline-block rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
+              {candidateRowLabel(candidateQualityLabel(candidate), candidate, todayKey, language)}
             </span>
-          )}
-          <RowChevron open={open} />
-        </button>
+            {pile && (
+              <span className="ms-1 mt-0.5 hidden rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-700 sm:inline-block">
+                {tr("استهداف", "Targeting")} {pile.targetingScore}/100
+                {pile.reasonsAr.length > 0 ? ` • ${pile.reasonsAr[0]}` : ""}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-expanded={editing}
+            aria-label={tr("تعديل الفرصة", "Edit opportunity")}
+            title={tr("تعديل الفرصة", "Edit opportunity")}
+            onClick={() => toggleCandidateEditor(candidate)}
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl"
+          >
+            <PastelIcon name="edit" tone="violet" size="sm" />
+          </button>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={tr(open ? "طيّ" : "فتح", open ? "Collapse" : "Expand")}
+            onClick={() => openCandidate(candidate)}
+            className="flex min-h-11 min-w-8 shrink-0 items-center justify-center"
+          >
+            <RowChevron open={open} />
+          </button>
+        </div>
         {open && (
         <div className="min-w-0 px-2.5 pb-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
@@ -1551,11 +1560,11 @@ export function AdminDiscovery({
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${
                 confidence === null
-                  ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+                  ? "bg-slate-100 text-slate-800 ring-1 ring-slate-300"
                   : confidence >= 80
                     ? "bg-emerald-50 text-emerald-900"
                     : confidence >= 50
-                      ? "bg-amber-50 text-amber-900"
+                      ? "bg-slate-100 text-slate-800"
                       : "bg-red-600 text-white"
               }`}
             >
@@ -1566,7 +1575,7 @@ export function AdminDiscovery({
                   : `${tr("الثقة", "Confidence")} ${confidence}/100`}
             </span>
             {missingEssentials > 0 && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-amber-900 ring-1 ring-amber-300">
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-800 ring-1 ring-slate-300">
                 {tr(
                   `ناقص ${missingEssentials} حقل أساسي قبل الاعتماد`,
                   `${missingEssentials} essential field(s) missing before approval`,
@@ -1648,200 +1657,14 @@ export function AdminDiscovery({
           </p>
         )}
 
-        <dl className="mt-2 grid gap-1.5 text-[13px] leading-6 text-slate-600">
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("الاستهداف: ", "Targeting: ")}</dt>
-            <dd className="inline">{candidateTargetSummary(candidate)}</dd>
-          </div>
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("الاهتمامات: ", "Interests: ")}</dt>
-            <dd className="inline">
-              {(candidate.interests ?? []).length > 0
-                ? optionLabels(interestOptions, candidate.interests).join("، ")
-                : tr("غير محددة", "Not set")}
-              {" • "}
-              {(candidate.governorates ?? []).length > 0
-                ? (candidate.governorates ?? []).join("، ")
-                : tr("كل المحافظات", "All governorates")}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("الموعد النهائي: ", "Deadline: ")}</dt>
-            <dd className="inline">
-              {formatDeadline(candidate.deadline)}
-              {candidate.deadline && isExpiredDeadline(candidate.deadline)
-                ? ` (${tr("عدى", "passed")})`
-                : ""}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("المصدر: ", "Source: ")}</dt>
-            <dd className="inline">
-              {source
-                ? sourceDisplayName(source, language)
-                : tr("بدون مصدر مسجل", "No registered source")}
-              {candidate.extraction_method
-                ? ` • ${bilingualLabel(extractionMethodLabels, candidate.extraction_method, language)}`
-                : ""}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("أول ظهور / آخر ظهور: ", "First / last seen: ")}</dt>
-            <dd className="inline">
-              {formatDateTime(candidate.first_seen_at)} / {formatDateTime(candidate.last_seen_at)}
-            </dd>
-          </div>
-          {requirementsText && (
-            <div>
-              <dt className="inline font-extrabold text-slate-800">{tr("المتطلبات: ", "Requirements: ")}</dt>
-              <dd className="inline whitespace-pre-wrap break-words">{requirementsText}</dd>
-            </div>
-          )}
-          {candidate.review_notes && (
-            <div>
-              <dt className="inline font-extrabold text-slate-800">{tr("ملاحظات المراجعة: ", "Review notes: ")}</dt>
-              <dd className="inline whitespace-pre-wrap break-words">{candidate.review_notes}</dd>
-            </div>
-          )}
-          {candidate.reviewed_at && (
-            <div>
-              <dt className="inline font-extrabold text-slate-800">{tr("آخر مراجعة: ", "Last review: ")}</dt>
-              <dd className="inline">{formatDateTime(candidate.reviewed_at)}</dd>
-            </div>
-          )}
-          {candidate.approved_opportunity_id && (
-            <div>
-              <dt className="inline font-extrabold text-slate-800">{tr("الفرصة المعتمدة: ", "Approved opportunity: ")}</dt>
-              <dd className="inline">
-                {tr("موجودة في قائمة الفرص فوق", "In the opportunities list above")}
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="inline font-extrabold text-slate-800">{tr("اتعملت / آخر تحديث: ", "Created / updated: ")}</dt>
-            <dd className="inline">
-              {formatDateTime(candidate.created_at)} / {formatDateTime(candidate.updated_at)}
-            </dd>
-          </div>
-        </dl>
-
-        <TechnicalDetails label={tr("تفاصيل تقنية", "Technical details")}>
-          <p>{tr("رقم المرشحة", "Candidate ID")}: {candidate.id}</p>
-          {candidate.source_id && (
-            <p>{tr("رقم المصدر", "Source ID")}: {candidate.source_id}</p>
-          )}
-          {candidate.run_id && (
-            <p>{tr("رقم التشغيل", "Run ID")}: {candidate.run_id}</p>
-          )}
-          {candidate.fingerprint && <p>fingerprint: {candidate.fingerprint}</p>}
-          {candidate.content_hash && <p>content hash: {candidate.content_hash}</p>}
-          {candidate.reviewed_by && (
-            <p>{tr("راجعها (رقم الحساب)", "Reviewed by (account ID)")}: {candidate.reviewed_by}</p>
-          )}
-          {candidate.approved_opportunity_id && (
-            <p>
-              {tr("رقم الفرصة المعتمدة", "Approved opportunity ID")}:{" "}
-              {candidate.approved_opportunity_id}
-            </p>
-          )}
-          {(candidate.warnings ?? []).length > 0 && (
-            <p>
-              {tr("أكواد التحذيرات الخام", "Raw warning codes")}:{" "}
-              {(candidate.warnings ?? []).join("، ")}
-            </p>
-          )}
-          {candidate.evidence != null && (
-            <p>
-              {tr("أدلة الاستخراج الخام (JSON)", "Raw extraction evidence (JSON)")}:{" "}
-              {discoveryJsonSummary(candidate.evidence, 800)}
-            </p>
-          )}
-          {snippets.length > 0 && (
-            <div>
-              <p className="font-bold">
-                {tr("دليل الاستخراج الخام من المصدر", "Raw extraction evidence from the source")}
-              </p>
-              <ul className="mt-1 grid gap-1">
-                {snippets.map((snippet, index) => (
-                  <li key={`${snippet}-${index}`} className="whitespace-pre-wrap">
-                    • {evidenceLabel(snippet, language)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {candidate.raw_excerpt && (
-            <p className="whitespace-pre-wrap">
-              {tr("مقتطف خام من المصدر", "Raw source excerpt")}:{" "}
-              {candidate.raw_excerpt}
-            </p>
-          )}
-          {candidate.source_url && (
-            <p>
-              {tr("رابط المصدر الكامل", "Full source URL")}: {candidate.source_url}
-            </p>
-          )}
-          {candidate.application_url && (
-            <p>
-              {tr("رابط التقديم الكامل", "Full application URL")}:{" "}
-              {candidate.application_url}
-            </p>
-          )}
-        </TechnicalDetails>
-
-        {(snippets.length > 0 || candidate.raw_excerpt) && (
-          <p className="mt-2 rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-600">
-            {tr(
-              "فيه دليل استخراج من المصدر محفوظ للمراجعة؛ النص الخام والروابط الكاملة موجودة مطوية في «تفاصيل تقنية» فوق، وراجع المصدر الرسمي قبل الاعتماد.",
-              "Extraction evidence from the source is saved for review; the raw text and full URLs are folded under Technical details above. Check the official source before approving.",
-            )}
+        {requirementsText && (
+          <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-6 text-slate-600">
+            <span className="font-extrabold text-slate-800">{tr("المتطلبات: ", "Requirements: ")}</span>
+            {requirementsText}
           </p>
         )}
 
-        {(candidate.warnings ?? []).length > 0 && (
-          <ul className="mt-2 grid gap-1.5 rounded-xl bg-amber-50 p-2.5 text-[13px] font-bold leading-6 text-amber-900">
-            {(candidate.warnings ?? []).map((warning, index) => (
-              <li key={`${warning}-${index}`} className="break-words">
-                ⚠ {candidateWarningLabel(warning, language)}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold">
-          {candidate.source_url &&
-            (isHttpUrl(candidate.source_url) ? (
-              <a
-                href={candidate.source_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-11 items-center break-all text-violet-800"
-              >
-                {tr("رابط المصدر", "Source link")}
-              </a>
-            ) : (
-              <span className="inline-flex min-h-11 items-center break-all text-red-700">
-                {tr("رابط مصدر غير صالح — النص الكامل في تفاصيل تقنية", "Invalid source URL — full text in Technical details")}
-              </span>
-            ))}
-          {candidate.application_url &&
-            (isHttpUrl(candidate.application_url) ? (
-              <a
-                href={candidate.application_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-11 items-center break-all text-violet-800"
-              >
-                {tr("رابط التقديم", "Application link")}
-              </a>
-            ) : (
-              <span className="inline-flex min-h-11 items-center break-all text-red-700">
-                {tr("رابط تقديم غير صالح — النص الكامل في تفاصيل تقنية", "Invalid application URL — full text in Technical details")}
-              </span>
-            ))}
-        </div>
-
-        {renderCandidateEditor(candidate)}
+        {editing && renderCandidateEditor(candidate)}
         </div>
         )}
       </article>
