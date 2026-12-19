@@ -32,8 +32,8 @@ jobs:
       DISCOVERY_PER_HOST_CONCURRENCY: "2"
       DISCOVERY_SCHEDULED_DEADLINE_SECONDS: "600"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
