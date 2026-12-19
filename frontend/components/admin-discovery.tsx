@@ -29,7 +29,6 @@ import {
   candidatePriority,
   candidateQualityLabel,
   candidateRowLabel,
-  candidateReviewPile,
   candidateReviewPileLabelsAr,
   groupCandidatesByReviewPile,
   confidenceBandOptions,
@@ -1090,7 +1089,6 @@ export function AdminDiscovery({
     });
     const checklist = candidateApprovalChecklist(draft, { confirmExpired });
     const missingCount = checklist.filter((entry) => !entry.ok).length;
-    const candidateConfidence = normalizedConfidence(candidate.confidence);
     const deadlineDays = draft.deadline ? cairoDaysLeft(draft.deadline) : null;
     const farDeadline = deadlineDays !== null && deadlineDays > 365;
 
@@ -1289,20 +1287,6 @@ export function AdminDiscovery({
           </label>
         )}
 
-        {(candidateConfidence === null || candidateConfidence < 50) &&
-          !alreadyApproved && (
-            <p className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-[13px] font-bold leading-6 text-red-900">
-              {candidateConfidence === null
-                ? tr(
-                    "مفيش درجة ثقة للمرشحة دي؛ راجع كل حقل مقابل المصدر قبل الاعتماد.",
-                    "This candidate has no confidence score; check every field against the source before approving.",
-                  )
-                : tr(
-                    `ثقة الاستخراج منخفضة (${candidateConfidence}/100)؛ راجع العنوان والاستهداف والموعد والروابط مقابل المصدر قبل الاعتماد.`,
-                    `Extraction confidence is low (${candidateConfidence}/100); check title, targeting, deadline, and links against the source before approving.`,
-                  )}
-            </p>
-          )}
         {farDeadline && !alreadyApproved && (
           <p className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[13px] font-bold leading-6 text-slate-700">
             {tr(
@@ -1492,7 +1476,6 @@ export function AdminDiscovery({
       candidate.status === "approved" || candidate.approved_opportunity_id
         ? 0
         : candidateMissingEssentials(candidate);
-    const pile = candidateReviewPile(candidate);
     return (
       <article
         key={candidate.id}
@@ -1504,49 +1487,45 @@ export function AdminDiscovery({
               : "border-slate-200"
         }`}
       >
-        <div className="flex w-full min-w-0 items-start gap-1.5 px-2.5 py-1.5">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={tr(
-              open ? "طيّ تفاصيل المرشحة" : "فتح تفاصيل المرشحة ومراجعتها",
-              open ? "Collapse candidate details" : "Expand candidate details and review",
-            )}
-            onClick={() => openCandidate(candidate)}
-            className="min-w-0 flex-1 text-start"
-          >
-            <h3 className="min-w-0 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
-              {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
-            </h3>
-            <span className="mt-0.5 inline-block rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
-              {candidateRowLabel(candidateQualityLabel(candidate), candidate, todayKey, language)}
-            </span>
-            {pile && (
-              <span className="ms-1 mt-0.5 hidden rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-700 sm:inline-block">
-                {tr("استهداف", "Targeting")} {pile.targetingScore}/100
-                {pile.reasonsAr.length > 0 ? ` • ${pile.reasonsAr[0]}` : ""}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            aria-expanded={editing}
-            aria-label={tr("تعديل الفرصة", "Edit opportunity")}
-            title={tr("تعديل الفرصة", "Edit opportunity")}
-            onClick={() => toggleCandidateEditor(candidate)}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl"
-          >
-            <PastelIcon name="edit" tone="violet" size="sm" />
-          </button>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={tr(open ? "طيّ" : "فتح", open ? "Collapse" : "Expand")}
-            onClick={() => openCandidate(candidate)}
-            className="flex min-h-11 min-w-8 shrink-0 items-center justify-center"
-          >
-            <RowChevron open={open} />
-          </button>
+        <div className="w-full min-w-0 px-2.5 py-1.5">
+          <div className="flex min-w-0 items-start gap-1.5">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={tr(
+                open ? "طيّ تفاصيل المرشحة" : "فتح تفاصيل المرشحة ومراجعتها",
+                open ? "Collapse candidate details" : "Expand candidate details and review",
+              )}
+              onClick={() => openCandidate(candidate)}
+              className="min-w-0 max-w-[calc(100%-5.5rem)] text-start"
+            >
+              <h3 className="min-w-0 break-words text-[13px] font-extrabold leading-5 sm:text-sm">
+                {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
+              </h3>
+            </button>
+            <button
+              type="button"
+              aria-expanded={editing}
+              aria-label={tr("تعديل الفرصة", "Edit opportunity")}
+              title={tr("تعديل الفرصة", "Edit opportunity")}
+              onClick={() => toggleCandidateEditor(candidate)}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl"
+            >
+              <PastelIcon name="edit" tone="violet" size="sm" />
+            </button>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={tr(open ? "طيّ" : "فتح", open ? "Collapse" : "Expand")}
+              onClick={() => openCandidate(candidate)}
+              className="ms-auto flex min-h-11 min-w-8 shrink-0 items-center justify-center"
+            >
+              <RowChevron open={open} />
+            </button>
+          </div>
+          <span className="mt-0.5 inline-block rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
+            {candidateRowLabel(candidateQualityLabel(candidate), candidate, todayKey, language)}
+          </span>
         </div>
         {open && (
         <div className="min-w-0 px-2.5 pb-2.5">
@@ -1557,23 +1536,6 @@ export function AdminDiscovery({
                 ? ` • ${categoryLabel(candidate.stage ?? "", candidate.category)}`
                 : ""}
             </p>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${
-                confidence === null
-                  ? "bg-slate-100 text-slate-800 ring-1 ring-slate-300"
-                  : confidence >= 80
-                    ? "bg-emerald-50 text-emerald-900"
-                    : confidence >= 50
-                      ? "bg-slate-100 text-slate-800"
-                      : "bg-red-600 text-white"
-              }`}
-            >
-              {confidence === null
-                ? tr("بدون درجة ثقة — راجع يدويًا", "No confidence — review manually")
-                : lowConfidence
-                  ? `${tr("ثقة منخفضة", "Low confidence")} ${confidence}/100`
-                  : `${tr("الثقة", "Confidence")} ${confidence}/100`}
-            </span>
             {missingEssentials > 0 && (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-800 ring-1 ring-slate-300">
                 {tr(

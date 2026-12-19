@@ -433,7 +433,9 @@ export function candidateRowLabel(
   if (bucket === "rejected") return language === "ar" ? "مرفوضة" : "Rejected";
   if (bucket === "expired") return language === "ar" ? "منتهية" : "Expired";
   const needsReview = language === "ar" ? "محتاجة مراجعة" : "Needs review";
-  return qualityLabelAr === "محتاجة مراجعة"
+  // The end-date box already says «موعد لم يحدد»; don't repeat it in the
+  // row badge above the same card.
+  return qualityLabelAr === "محتاجة مراجعة" || qualityLabelAr === "موعد لم يحدد"
     ? needsReview
     : `${qualityLabelAr} • ${needsReview}`;
 }

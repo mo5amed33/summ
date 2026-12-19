@@ -277,6 +277,14 @@ describe("simplified admin discovery statuses and summary", () => {
     );
     assert.equal(
       candidateRowLabel(
+        "موعد لم يحدد",
+        { status: "needs_review", deadline: null },
+        TODAY,
+      ),
+      "محتاجة مراجعة",
+    );
+    assert.equal(
+      candidateRowLabel(
         "ناقصها مرحلة",
         { status: "needs_review", deadline: "2026-12-20" },
         TODAY,
