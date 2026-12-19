@@ -84,7 +84,6 @@ export default function OnboardingPage() {
   const [governorate, setGovernorate] = useState("");
   const [city, setCity] = useState("");
   const [institution, setInstitution] = useState("");
-  const [faculty, setFaculty] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
@@ -106,7 +105,7 @@ export default function OnboardingPage() {
         }
         const loaded = await ensureProfile(user);
         if (!active) return;
-        if (loaded.onboarding_completed && isSegmentComplete(profileSegment(loaded))) {
+        if (loaded.onboarding_completed) {
           router.replace("/dashboard");
           return;
         }
@@ -116,9 +115,7 @@ export default function OnboardingPage() {
         setLastName(loaded.last_name);
         setGovernorate(loaded.governorate ?? "");
         setCity(loaded.city ?? "");
-        const [savedInstitution, savedFaculty] = (loaded.institution_name ?? "").split(" — ");
-        setInstitution(savedInstitution ?? "");
-        setFaculty(savedFaculty ?? "");
+        setInstitution((loaded.institution_name ?? "").split(" — ")[0] ?? "");
         setBirthDate(loaded.birth_year ? `${loaded.birth_year}-01-01` : "");
         setGoals(parseProfileGoals(loaded.goal));
         const savedInterests = loaded.interests ?? [];
@@ -208,10 +205,6 @@ export default function OnboardingPage() {
       setMessage(tr("اكتب اسم محافظة صحيح.", "Enter a valid governorate name."));
       return;
     }
-    if (segment.stage === "university" && faculty.trim().length < 3) {
-      setMessage(tr("اسم الكلية إلزامي، اكتبه كامل.", "Faculty name is required."));
-      return;
-    }
     const parsedBirthYear = validBirthYearForSegment(birthDate, segment, cairoYear());
     if (!parsedBirthYear) {
       setMessage(tr("تاريخ الميلاد غير صحيح بالنسبة لمرحلتك وصفك. اكتب تاريخ ميلادك كامل.", "Birth date does not match your stage and grade. Enter your full birth date."));
@@ -249,10 +242,7 @@ export default function OnboardingPage() {
           notification_channel: notificationChannel,
           onboarding_completed: true,
     };
-    const institutionName =
-      segment.stage === "university"
-        ? `${institution.trim()} — ${faculty.trim()}`
-        : institution.trim();
+    const institutionName = institution.trim();
     let error: { message?: string; code?: string } | null = null;
     // Root-cause-proof save: re-read the signed-in user (a stale profile
     // id after delete/re-register made update match 0 rows and .single()
@@ -263,25 +253,46 @@ export default function OnboardingPage() {
       const user = await getCurrentUser();
       if (!user) return { message: "no-session", code: "no-session" };
       const existing = await ensureProfile(user);
-      // P0001 root cause: prevent_locked_profile_change() raises when a
-      // profile already marked onboarding_completed is updated with any
-      // locked segment field (even re-saving from a bounced onboarding
-      // visit). For such rows only non-locked fields may be written;
-      // segment changes go through the stage-change request flow.
-      const {
-        stage: _stage,
-        grade: _grade,
-        education_system: _system,
-        track: _track,
-        onboarding_completed: _done,
-        ...unlockedPayload
-      } = payload;
-      const effectivePayload = existing.onboarding_completed
-        ? unlockedPayload
-        : payload;
-      const body = withInstitution
-        ? { ...effectivePayload, institution_name: institutionName }
-        : effectivePayload;
+      // P0001: the live locked-fields trigger rejects ANY update that
+      // changes a protected field (role/stage/grade/education_system/
+      // track/onboarding_completed) on an already-onboarded row, and
+      // derived values (e.g. defaultEducationSystem) can differ from
+      // the stored ones even when the student changed nothing. So:
+      // send only fields whose value actually differs from the stored
+      // row, never send a protected field that already has a stored
+      // value, and if onboarding is already complete just go to the
+      // dashboard instead of writing at all.
+      if (existing.onboarding_completed) return null;
+      const protectedFields = new Set([
+        "stage",
+        "grade",
+        "education_system",
+        "track",
+        "onboarding_completed",
+      ]);
+      const fullBody: Record<string, unknown> = withInstitution
+        ? { ...payload, institution_name: institutionName }
+        : { ...payload };
+      const body: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(fullBody)) {
+        const stored = (existing as unknown as Record<string, unknown>)[key];
+        const same = Array.isArray(value)
+          ? JSON.stringify(value) === JSON.stringify(stored ?? [])
+          : value === (stored ?? null) || value === stored;
+        if (same) continue;
+        if (
+          protectedFields.has(key) &&
+          stored != null &&
+          stored !== "" &&
+          stored !== false
+        ) {
+          // Already locked in the DB; changing it needs the approved
+          // stage-change flow, and sending it would raise P0001.
+          continue;
+        }
+        body[key] = value;
+      }
+      if (Object.keys(body).length === 0) return null;
       const updated = await withTimeout(
         client
           .from("profiles")
@@ -291,11 +302,11 @@ export default function OnboardingPage() {
           .maybeSingle(),
       );
       if (updated.error) return updated.error;
-      if (updated.data?.onboarding_completed) return null;
+      if (updated.data) return null;
       const inserted = await withTimeout(
         client
           .from("profiles")
-          .insert({ ...body, id: user.id, email: user.email ?? profile.email, role: "student" })
+          .insert({ ...fullBody, id: user.id, email: user.email ?? profile.email, role: "student" })
           .select("id")
           .maybeSingle(),
       );
@@ -421,18 +432,6 @@ export default function OnboardingPage() {
                 required
               />
             </label>
-            {segment.stage === "university" && (
-              <label className="block font-bold">
-                اسم الكلية <span aria-hidden="true" className="text-violet-700">*</span>
-                <input
-                  className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 p-3 text-base"
-                  value={faculty}
-                  onChange={(event) => setFaculty(event.target.value)}
-                  placeholder="مثال: كلية الهندسة"
-                  required
-                />
-              </label>
-            )}
             <label className="block font-bold">
               تاريخ الميلاد <span aria-hidden="true" className="text-violet-700">*</span>
               <input
