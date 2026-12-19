@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useLanguage } from "@/lib/i18n";
 import { profileSegment, type Profile } from "@/lib/profile";
 import {
-  educationSystemOptions,
   gradeOptions,
   optionLabel,
   stageOptions,
@@ -41,16 +40,6 @@ export function ProfileSegmentSummary({
       value:
         segment.stage && segment.grade
           ? optionLabel(gradeOptions[segment.stage], segment.grade)
-          : tr("غير مكتمل", "Not completed"),
-    },
-    {
-      label: tr("نظام التعليم", "Education system"),
-      value:
-        segment.stage && segment.educationSystem
-          ? optionLabel(
-              educationSystemOptions[segment.stage],
-              segment.educationSystem,
-            )
           : tr("غير مكتمل", "Not completed"),
     },
   ];

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  educationSystemOptions,
   stageAgeHints,
   gradeOptions,
   stageOptions,
@@ -101,26 +100,8 @@ export function SegmentPicker({
         />
       )}
 
-      {value.stage && value.grade && (
-        <ChoiceCards
-          compact={compact}
-          title={
-            value.stage === "university"
-              ? "نوع الجامعة أو المعهد إيه؟"
-              : "نظام التعليم إيه؟"
-          }
-          options={educationSystemOptions[value.stage]}
-          value={value.educationSystem}
-          onChange={(educationSystem) =>
-            onChange({ ...value, educationSystem, track: "" })
-          }
-        />
-      )}
 
-      {value.stage &&
-        value.grade &&
-        value.educationSystem &&
-        trackRequired(value.stage) && (
+      {value.stage && value.grade && trackRequired(value.stage) && (
           <ChoiceCards
             compact={compact}
             title={value.stage === "university" ? "كليتك أو مجالك إيه؟" : "المسار أو الشعبة إيه؟"}

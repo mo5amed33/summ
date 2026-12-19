@@ -23,7 +23,7 @@ import {
   interestOptions,
   isSegmentComplete,
   normalizeGovernorate,
-  segmentLabels,
+  defaultEducationSystem,
   validBirthYearForSegment,
   type Option,
   type Segment,
@@ -144,7 +144,6 @@ export default function OnboardingPage() {
     const checks = [
       Boolean(segment.stage),
       Boolean(segment.grade),
-      Boolean(segment.educationSystem),
       isSegmentComplete(segment),
       Boolean(firstName.trim() && lastName.trim()),
       Boolean(normalizeGovernorate(governorate) && city.trim()),
@@ -191,8 +190,8 @@ export default function OnboardingPage() {
     if (!isSegmentComplete(segment) || !segment.stage) {
       setMessage(
         tr(
-          "بيانات الدراسة إلزامية: اختار المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية المناسبة لمرحلتك.",
-          "Study details are required: choose your stage, grade or year, education system or university type, and the track or faculty for your stage.",
+          "بيانات الدراسة إلزامية: اختار المرحلة والصف أو السنة والمسار أو الكلية المناسبة لمرحلتك.",
+          "Study details are required: choose your stage, grade or year, and the track or faculty for your stage.",
         ),
       );
       return;
@@ -233,16 +232,11 @@ export default function OnboardingPage() {
 
     setSaving(true);
     const payload = {
-          id: profile.id,
-          email: profile.email,
           first_name: firstName.trim(),
           last_name: lastName.trim(),
-          // Preserve an existing role: an admin finishing onboarding
-          // must not be demoted to student by this upsert.
-          role: profile.role ?? "student",
           stage: segment.stage,
           grade: segment.grade,
-          education_system: segment.educationSystem,
+          education_system: defaultEducationSystem(segment),
           track: segment.track || null,
           governorate: canonicalGovernorate,
           city: city.trim(),
@@ -251,50 +245,67 @@ export default function OnboardingPage() {
           interests: interests.includes("other")
             ? [...interests.filter((item) => item !== "other"), `other:${otherInterest.trim()}`]
             : interests,
-          whatsapp_number: profile.whatsapp_number,
           whatsapp_opt_in: false,
           notification_channel: notificationChannel,
-          reminder_days_before: profile.reminder_days_before,
           onboarding_completed: true,
     };
     const institutionName =
       segment.stage === "university"
         ? `${institution.trim()} — ${faculty.trim()}`
         : institution.trim();
-    let error: { message?: string } | null = null;
-    try {
-      // UPDATE, not upsert: the row already exists (ensureProfile), and
-      // the insert RLS policy (role = 'student') rejects upserts for
-      // admins, which surfaced as "تعذر حفظ بياناتك".
-      ({ error } = await withTimeout(
-        supabase
+    let error: { message?: string; code?: string } | null = null;
+    // Root-cause-proof save: re-read the signed-in user (a stale profile
+    // id after delete/re-register made update match 0 rows and .single()
+    // fail as "تعذر حفظ بياناتك"), ensure the row exists, update with
+    // maybeSingle, insert if missing, and retry once on timeout.
+    const client = supabase;
+    const saveOnce = async (withInstitution: boolean) => {
+      const user = await getCurrentUser();
+      if (!user) return { message: "no-session", code: "no-session" };
+      await ensureProfile(user);
+      const body = withInstitution
+        ? { ...payload, institution_name: institutionName }
+        : payload;
+      const updated = await withTimeout(
+        client
           .from("profiles")
-          .update({ ...payload, institution_name: institutionName })
-          .eq("id", profile.id)
+          .update(body)
+          .eq("id", user.id)
+          .select("id,onboarding_completed")
+          .maybeSingle(),
+      );
+      if (updated.error) return updated.error;
+      if (updated.data?.onboarding_completed) return null;
+      const inserted = await withTimeout(
+        client
+          .from("profiles")
+          .insert({ ...body, id: user.id, email: user.email ?? profile.email, role: "student" })
           .select("id")
-          .single(),
-      ));
-    } catch {
-      error = { message: "timeout" };
-    }
-    if (error && /institution_name/.test(error.message ?? "")) {
-      try {
-        ({ error } = await withTimeout(
-          supabase
-            .from("profiles")
-            .update(payload)
-            .eq("id", profile.id)
-            .select("id")
-            .single(),
-        ));
-      } catch {
-        error = { message: "timeout" };
+          .maybeSingle(),
+      );
+      return inserted.error;
+    };
+    try {
+      error = await saveOnce(true);
+      if (error && /institution_name/.test(error.message ?? "")) {
+        error = await saveOnce(false);
       }
+      if (error && /timeout|fetch|network/i.test(error.message ?? "")) {
+        error = await saveOnce(true);
+      }
+    } catch (caught) {
+      error = { message: caught instanceof Error ? caught.message : "timeout" };
     }
     setSaving(false);
 
     if (error) {
-      setMessage(tr("تعذر حفظ بياناتك. راجع الاختيارات وحاول تاني.", "Couldn't save your details. Review your choices and try again."));
+      const detail = error.code ?? error.message ?? "";
+      setMessage(
+        tr(
+          `تعذر حفظ بياناتك (${detail}). راجع الاختيارات وحاول تاني.`,
+          `Couldn't save your details (${detail}). Review your choices and try again.`,
+        ),
+      );
       return;
     }
     router.replace("/dashboard");
@@ -324,8 +335,8 @@ export default function OnboardingPage() {
         <h1 className="summ-page-title mt-2">خلّينا نعرف الفرص المناسبة ليك</h1>
         <p className="mt-3 leading-8 text-slate-600">
           {tr(
-            "بيانات الدراسة أو الجامعة إلزامية ومش اختيارية: المرحلة والصف أو السنة ونظام التعليم أو نوع الجامعة والمسار أو الكلية. هتتقفل بعد الحفظ، وتغييرها بعد كده بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.",
-            "Study or university details are required, not optional: stage, grade or year, education system or university type, and track or faculty. They lock after saving; changing them later needs a reviewed stage-change request. Interests can be changed anytime.",
+            "بيانات الدراسة أو الجامعة إلزامية ومش اختيارية: المرحلة والصف أو السنة والمسار أو الكلية. هتتقفل بعد الحفظ، وتغييرها بعد كده بيكون بطلب تغيير مرحلة وموافقة الإدارة. اهتماماتك تقدر تغيّرها في أي وقت.",
+            "Study or university details are required, not optional: stage, grade or year, and track or faculty. They lock after saving; changing them later needs a reviewed stage-change request. Interests can be changed anytime.",
           )}
         </p>
         <div className="mt-6 h-3 overflow-hidden rounded-full bg-slate-100" aria-label={`اكتمل ${progress}%`}>
@@ -336,14 +347,6 @@ export default function OnboardingPage() {
         <form onSubmit={submit}>
           <SegmentPicker compact value={segment} onChange={setSegment} />
 
-          {isSegmentComplete(segment) && (
-            <div className="mt-8 rounded-2xl bg-violet-50 p-5">
-              <h2 className="font-black">ملخص مساحتك</h2>
-              <p className="mt-2 font-bold text-violet-900">
-                {segmentLabels(segment).join(" • ")}
-              </p>
-            </div>
-          )}
 
           <h2 className="mt-10 text-2xl font-black">بياناتك الأساسية</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">

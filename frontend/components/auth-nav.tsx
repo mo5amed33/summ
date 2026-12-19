@@ -162,10 +162,21 @@ export function AuthNav() {
     return [...items].sort((a, b) => rank(a) - rank(b));
   }, [context]);
   // Desktop header: the saved order (max 5), still filtered for this user.
-  const headerItems = useMemo(
-    () => filterNavigationItems(context, headerItemIds).slice(0, maxHeaderItems),
-    [context, headerItemIds],
-  );
+  const headerItems = useMemo(() => {
+    const saved = filterNavigationItems(context, headerItemIds);
+    const required = filterNavigationItems(context, [
+      "dashboard",
+      "assistant",
+      "deadlines",
+      "courses",
+      "profile",
+    ]);
+    const merged = [...required];
+    for (const item of saved) {
+      if (!merged.some((entry) => entry.id === item.id)) merged.push(item);
+    }
+    return merged.slice(0, maxHeaderItems);
+  }, [context, headerItemIds]);
   const bottomItems = useMemo(
     () =>
       filterNavigationItems(

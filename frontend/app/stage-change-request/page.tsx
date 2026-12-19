@@ -14,6 +14,7 @@ import {
 } from "@/lib/profile";
 import { supabase, withTimeout } from "@/lib/supabase";
 import {
+  defaultEducationSystem,
   emptySegment,
   isSegmentComplete,
   segmentLabels,
@@ -103,14 +104,13 @@ export default function StageChangeRequestPage() {
     setMessage("");
     if (!supabase || !profile || pending) return;
     if (!isSegmentComplete(segment) || !segment.stage) {
-      setMessage("اختار المرحلة والصف ونظام التعليم والمسار أو الكلية المطلوبة.");
+      setMessage("اختار المرحلة والصف والمسار أو الكلية المطلوبة.");
       return;
     }
     const current = profileSegment(profile);
     if (
       current.stage === segment.stage &&
       current.grade === segment.grade &&
-      current.educationSystem === segment.educationSystem &&
       current.track === segment.track
     ) {
       setMessage("دي نفس بياناتك الحالية. اختار البيانات الجديدة اللي عاوز تنتقل ليها.");
@@ -132,7 +132,7 @@ export default function StageChangeRequestPage() {
         current_track: profile.track,
         requested_stage: segment.stage,
         requested_grade: segment.grade,
-        requested_education_system: segment.educationSystem,
+        requested_education_system: defaultEducationSystem(segment),
         requested_track: segment.track || null,
         reason: reason.trim() || null,
             status: "pending",
@@ -293,7 +293,7 @@ export default function StageChangeRequestPage() {
                 className="mt-2 min-h-28 w-full rounded-xl border border-slate-300 p-3"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder="مثال: انتقلت للصف اللي بعده أو غيّرت نظام التعليم"
+                placeholder="مثال: انتقلت للصف اللي بعده"
               />
             </label>
             <Button className="mt-6 w-full" type="submit" disabled={saving}>

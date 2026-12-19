@@ -55,7 +55,7 @@ export const navigationItems: readonly NavigationItem[] = [
     // First in the drawer by design: the student's own profile leads the menu.
     id: "profile",
     href: "/profile",
-    labelAr: "الملف الشخصي",
+    labelAr: "حسابي",
     labelEn: "My profile",
     shortLabelAr: "حسابي",
     shortLabelEn: "Profile",
@@ -76,7 +76,6 @@ export const navigationItems: readonly NavigationItem[] = [
     shortLabelAr: "المساعد",
     shortLabelEn: "Assistant",
     icon: "✦",
-    menuHidden: true,
   },
   {
     id: "search",
@@ -172,8 +171,10 @@ export const navigationItemById: ReadonlyMap<NavigationItemId, NavigationItem> =
 /** Desktop header fallback until an admin saves `site_settings.header`. */
 export const defaultHeaderItemIds: readonly NavigationItemId[] = [
   "dashboard",
+  "assistant",
   "deadlines",
   "courses",
+  "profile",
 ];
 
 export const maxHeaderItems = 5;

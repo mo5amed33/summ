@@ -100,7 +100,7 @@ export function HowItWorks() {
     {
       title: tr("اعمل حسابك وكمّل بياناتك", "Create your account"),
       text: tr(
-        "المرحلة والصف ونظام التعليم أو المسار، مرة واحدة بس.",
+        "المرحلة والصف والمسار، مرة واحدة بس.",
         "Your stage, grade, and education system or track — just once.",
       ),
     },

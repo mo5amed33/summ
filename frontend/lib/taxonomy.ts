@@ -26,10 +26,6 @@ export const stageOptions: Option[] = [
 ];
 
 const youthGrades: Option[] = [
-  { value: "nursery", label: "حضانة" },
-  { value: "pre_kg", label: "تمهيدي / Pre-KG" },
-  { value: "kg1", label: "KG1" },
-  { value: "kg2", label: "KG2" },
   { value: "primary_1", label: "الصف الأول الابتدائي" },
   { value: "primary_2", label: "الصف الثاني الابتدائي" },
   { value: "primary_3", label: "الصف الثالث الابتدائي" },
@@ -194,10 +190,35 @@ const universityTracks: Option[] = [
 
 export function trackOptions(segment: Segment): Option[] {
   if (segment.stage === "secondary") {
-    return secondaryTracks[segment.educationSystem] ?? [];
+    if (segment.educationSystem) {
+      return secondaryTracks[segment.educationSystem] ?? [];
+    }
+    // No education-system step anymore: offer every secondary track.
+    const byValue = new Map<string, Option>();
+    for (const tracks of Object.values(secondaryTracks)) {
+      for (const track of tracks) byValue.set(track.value, track);
+    }
+    return [...byValue.values()];
   }
   if (segment.stage === "university") return universityTracks;
   return [];
+}
+
+/**
+ * Education system / university type is no longer asked. The DB still
+ * requires a value, so derive it: for secondary from the chosen track,
+ * otherwise a neutral default for the stage.
+ */
+export function defaultEducationSystem(segment: Segment): string {
+  if (segment.educationSystem) return segment.educationSystem;
+  if (segment.stage === "secondary") {
+    for (const [system, tracks] of Object.entries(secondaryTracks)) {
+      if (tracks.some((track) => track.value === segment.track)) return system;
+    }
+    return "general";
+  }
+  if (segment.stage === "university") return "public_university";
+  return "government_arabic";
 }
 
 export function trackRequired(stage: Stage | "") {
@@ -205,7 +226,7 @@ export function trackRequired(stage: Stage | "") {
 }
 
 export function isSegmentComplete(segment: Segment) {
-  if (!segment.stage || !segment.grade || !segment.educationSystem) {
+  if (!segment.stage || !segment.grade) {
     return false;
   }
   // Study/university data is mandatory and must be a real option for the
@@ -213,9 +234,11 @@ export function isSegmentComplete(segment: Segment) {
   const gradeValid = gradeOptions[segment.stage].some(
     (option) => option.value === segment.grade,
   );
-  const systemValid = educationSystemOptions[segment.stage].some(
-    (option) => option.value === segment.educationSystem,
-  );
+  const systemValid =
+    !segment.educationSystem ||
+    educationSystemOptions[segment.stage].some(
+      (option) => option.value === segment.educationSystem,
+    );
   if (!gradeValid || !systemValid) return false;
   if (!trackRequired(segment.stage)) return segment.track === "";
   return trackOptions(segment).some((option) => option.value === segment.track);
@@ -369,7 +392,7 @@ export function categoryLabel(stage: Stage | "", value: string | null | undefine
 
 /** Thin age hint shown under each stage card in onboarding. */
 export const stageAgeHints: Record<Stage, string> = {
-  youth: "تقريبًا 3–15 سنة",
+  youth: "من 6 لـ15 سنة",
   secondary: "تقريبًا 15–18 سنة",
   university: "18 سنة فأكثر",
 };
@@ -451,7 +474,7 @@ const gradeAgeRanges: Record<string, [number, number]> = {
 };
 
 const stageAgeRanges: Record<Stage, [number, number]> = {
-  youth: [2, 15],
+  youth: [6, 15],
   secondary: [15, 18],
   university: [18, 70],
 };

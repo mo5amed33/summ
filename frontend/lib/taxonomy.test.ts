@@ -10,7 +10,9 @@ import {
   isSegmentComplete,
   normalizeGovernorate,
   validBirthYearForSegment,
+  defaultEducationSystem,
   opportunityTrackOptions,
+  stageAgeHints,
   trackOptions,
   trackRequired,
   type Segment,
@@ -47,12 +49,17 @@ describe("isSegmentComplete", () => {
     );
   });
 
-  test("rejects missing stage/grade/system", () => {
+  test("rejects missing stage/grade; system is no longer asked", () => {
     assert.equal(isSegmentComplete({ ...secondary, stage: "" }), false);
     assert.equal(isSegmentComplete({ ...secondary, grade: "" }), false);
     assert.equal(
       isSegmentComplete({ ...secondary, educationSystem: "" }),
-      false,
+      true,
+    );
+    assert.equal(stageAgeHints.youth, "من 6 لـ15 سنة");
+    assert.equal(
+      defaultEducationSystem({ ...secondary, educationSystem: "", track: "azhari_science" }),
+      "azhari",
     );
   });
 
