@@ -4,12 +4,23 @@ on:
   schedule:
     - cron: "0 * * * *"
   workflow_dispatch:
+    inputs:
+      source:
+        description: "Named discovery source to test (leave empty for all enabled sources)"
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: "Dry run only (no writes, no publishing)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: summ-opportunity-discovery
+  group: summ-opportunity-discovery-${{ inputs.source || github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -42,4 +53,22 @@ jobs:
         run: pip install -r backend/requirements.txt
       - name: Discover opportunities for admin review
         working-directory: backend
-        run: python -m app.jobs.discover_opportunities --scheduled --write
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SOURCE: ${{ inputs.source }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            python -m app.jobs.discover_opportunities --scheduled --write
+          elif [ "$INPUT_DRY_RUN" = "true" ]; then
+            echo "Dry run: no writes and no publishing"
+            if [ -n "$INPUT_SOURCE" ]; then
+              python -m app.jobs.discover_opportunities --source "$INPUT_SOURCE"
+            else
+              python -m app.jobs.discover_opportunities
+            fi
+          elif [ -n "$INPUT_SOURCE" ]; then
+            python -m app.jobs.discover_opportunities --source "$INPUT_SOURCE" --write
+          else
+            python -m app.jobs.discover_opportunities --write
+          fi
