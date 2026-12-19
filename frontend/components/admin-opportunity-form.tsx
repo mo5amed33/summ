@@ -114,9 +114,13 @@ function SingleCards({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const selectedLabel = options.find((option) => option.value === value)?.label;
   return (
-    <fieldset className="mt-8">
-      <legend className="text-xl font-black">{title}</legend>
+    <details className="group mt-4 rounded-2xl bg-slate-50 p-3">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-lg font-black [&::-webkit-details-marker]:hidden">
+        <span>{title}{selectedLabel ? ` • ${selectedLabel}` : ""}</span>
+        <span aria-hidden="true" className="transition group-open:rotate-180">▾</span>
+      </summary>
       {hint && <p className="mt-2 leading-7 text-slate-600">{hint}</p>}
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {options.map((option) => {
@@ -138,7 +142,7 @@ function SingleCards({
           );
         })}
       </div>
-    </fieldset>
+    </details>
   );
 }
 
@@ -156,8 +160,11 @@ function MultiCards({
   onChange: (values: string[]) => void;
 }) {
   return (
-    <fieldset className="mt-8">
-      <legend className="text-xl font-black">{title}</legend>
+    <details className="group mt-4 rounded-2xl bg-slate-50 p-3">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-lg font-black [&::-webkit-details-marker]:hidden">
+        <span>{title} • {values.length === 0 ? "الكل / غير محدد" : values.length}</span>
+        <span aria-hidden="true" className="transition group-open:rotate-180">▾</span>
+      </summary>
       {hint && <p className="mt-2 leading-7 text-slate-600">{hint}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         {options.map((option) => {
@@ -179,7 +186,7 @@ function MultiCards({
           );
         })}
       </div>
-    </fieldset>
+    </details>
   );
 }
 
@@ -562,8 +569,11 @@ export function AdminOpportunityForm({
         onChange={(value) => patch({ verified: value === "verified" })}
       />
 
-      <fieldset className="mt-8">
-        <legend className="text-xl font-black">حالة الفرصة</legend>
+      <details className="group mt-4 rounded-2xl bg-slate-50 p-3">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-lg font-black [&::-webkit-details-marker]:hidden">
+          <span>حالة الفرصة • {opportunityStatusOptions.find((option) => option.value === form.status)?.label}</span>
+          <span aria-hidden="true" className="transition group-open:rotate-180">▾</span>
+        </summary>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {opportunityStatusOptions.map((option) => {
             const selected = form.status === option.value;
@@ -588,7 +598,7 @@ export function AdminOpportunityForm({
             );
           })}
         </div>
-      </fieldset>
+      </details>
 
       <div className="mt-8 rounded-3xl border border-violet-200 bg-violet-50 p-5">
         <h3 className="text-xl font-black">معاينة الاستهداف قبل الحفظ</h3>

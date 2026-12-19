@@ -12,6 +12,7 @@ import { AdminNewsletterPreview } from "@/components/admin-newsletter-preview";
 import { AdminSuccessStories } from "@/components/admin-success-stories";
 import { AdminUniversityApps } from "@/components/admin-university-apps";
 import { CollapsibleSection } from "@/components/collapsible-section";
+import { PastelIcon } from "@/components/pastel-icon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -113,6 +114,7 @@ export default function AdminPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const tabsRef = useRef<HTMLElement | null>(null);
+  const opportunityFormRef = useRef<HTMLDivElement | null>(null);
   const [tabsCanScroll, setTabsCanScroll] = useState(false);
   const [tabsAtEnd, setTabsAtEnd] = useState(false);
 
@@ -211,6 +213,21 @@ export default function AdminPage() {
         : opportunities.filter((opportunity) => opportunity.status === statusFilter),
     [opportunities, statusFilter],
   );
+
+  function openOpportunityEditor(opportunity: Opportunity | null) {
+    setEditing(opportunity);
+    setShowForm(true);
+    setConfirmDeleteId(null);
+    setMessage("");
+  }
+
+  useEffect(() => {
+    if (!showForm) return;
+    opportunityFormRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, [editing, showForm]);
 
   function handleSaved(saved: Opportunity) {
     setOpportunities((current) => {
@@ -428,11 +445,7 @@ export default function AdminPage() {
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className="flex min-h-11 items-center gap-1 text-sm font-bold text-slate-600">فرز {filtersOpen ? "▴" : "▾"}</button>
           {!showForm && (
             <Button className="min-h-11 px-3 py-1 text-sm"
-              onClick={() => {
-                setEditing(null);
-                setShowForm(true);
-                setMessage("");
-              }}
+              onClick={() => openOpportunityEditor(null)}
             >
               + إضافة
             </Button>
@@ -440,7 +453,7 @@ export default function AdminPage() {
         </div>
 
         {showForm ? (
-          <div className="mt-6 border-t border-slate-100 pt-6">
+          <div ref={opportunityFormRef} className="mt-6 scroll-mt-20 border-t border-slate-100 pt-6">
             <AdminOpportunityForm
               key={editing?.id ?? "new"}
               opportunity={editing}
@@ -487,10 +500,21 @@ export default function AdminPage() {
                   const risk = deadlineRisk(opportunity);
                   return (
                   <article key={opportunity.id} className="rounded-2xl border border-slate-200 px-3 py-2">
-                    <button type="button" aria-expanded={expandedId===opportunity.id} onClick={()=>setExpandedId(expandedId===opportunity.id?null:opportunity.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-start">
-                      <span className="min-w-0 truncate text-[15px] font-extrabold">{opportunity.title}</span>
-                      <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-extrabold text-white">{opportunityStatusLabel(opportunity.status)}</span><span aria-hidden className={expandedId===opportunity.id?"rotate-180 transition":"transition"}>▾</span></span>
-                    </button>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <button type="button" aria-expanded={expandedId===opportunity.id} onClick={()=>setExpandedId(expandedId===opportunity.id?null:opportunity.id)} className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-start">
+                        <span className="min-w-0 truncate text-[15px] font-extrabold">{opportunity.title}</span>
+                        <span className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-extrabold text-white">{opportunityStatusLabel(opportunity.status)}</span><span aria-hidden className={expandedId===opportunity.id?"rotate-180 transition":"transition"}>▾</span></span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openOpportunityEditor(opportunity)}
+                        aria-label={`تعديل فرصة ${opportunity.title}`}
+                        title="تعديل الفرصة"
+                        className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-full transition hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                      >
+                        <PastelIcon name="edit" tone="violet" size="sm" />
+                      </button>
+                    </div>
                     {expandedId===opportunity.id && (<div className="pb-2">
                     <p className="text-sm font-bold text-violet-700">{opportunity.provider} • {categoryLabel(opportunity.stage, opportunity.category)}</p>
                     <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -592,14 +616,11 @@ export default function AdminPage() {
                       </div>
                     ) : (
                       <div className="mt-5 flex flex-wrap gap-3">
-                        <Button
-                          onClick={() => {
-                            setEditing(opportunity);
-                            setShowForm(true);
-                            setMessage("");
-                          }}
-                        >
-                          تعديل
+                        <Button onClick={() => openOpportunityEditor(opportunity)}>
+                          <span className="inline-flex items-center gap-2">
+                            <PastelIcon name="edit" tone="violet" size="sm" />
+                            تعديل
+                          </span>
                         </Button>
                         <button
                           type="button"

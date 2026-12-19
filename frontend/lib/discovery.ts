@@ -8,8 +8,10 @@ import {
 import { cairoDateKey } from "@/lib/dates";
 import {
   candidateIsFree,
+  candidateStatusBucket,
   classifyCandidateReviewPile,
   groupCandidateReviewPiles,
+  isAcceptedOrPublishedCandidate,
   recomputeCandidateComputed,
   type CandidateComputedInput,
   type CandidatePileResult,
@@ -19,10 +21,13 @@ import {
 export {
   candidateAgeLabel,
   candidateReviewPileLabelsAr,
+  candidateRowLabel,
   candidateStartDate,
   candidateStatusBucket,
   computeMissingFields,
+  isAcceptedOrPublishedCandidate,
   recomputeCandidateComputed,
+  visibleDiscoveryReviewCandidates,
   type CandidatePileResult,
   type CandidateReviewPile,
   type CandidateStatusBucket,
@@ -1243,6 +1248,14 @@ function liveComputed(candidate: OpportunityCandidate) {
 }
 
 export function candidateQualityLabel(candidate: OpportunityCandidate) {
+  if (isAcceptedOrPublishedCandidate(candidate)) return "مقبولة";
+  const bucket = candidateStatusBucket(
+    candidate.status,
+    candidate.deadline,
+    cairoDateKey(new Date()),
+  );
+  if (bucket === "rejected") return "مرفوضة";
+  if (bucket === "expired") return "منتهية";
   return liveComputed(candidate).qualityLabelAr;
 }
 

@@ -3,9 +3,12 @@ import { describe, test } from "node:test";
 
 import {
   candidateAgeLabel,
+  candidateRowLabel,
   candidateStartDate,
   candidateStatusBucket,
+  isAcceptedOrPublishedCandidate,
   recomputeCandidateComputed,
+  visibleDiscoveryReviewCandidates,
   type CandidateComputedInput,
   // @ts-expect-error -- Node ESM needs the explicit .ts extension.
 } from "./discovery-computed.ts";
@@ -217,12 +220,69 @@ describe("candidate batch-review piles", () => {
 
 
 describe("simplified admin discovery statuses and summary", () => {
-  test("only needs-review/rejected/expired buckets plus approved in all", () => {
+  test("only needs-review/rejected/expired buckets are shown in review", () => {
     assert.equal(candidateStatusBucket("pending", null, TODAY), "needs_review");
     assert.equal(candidateStatusBucket("needs_review", "2026-12-20", TODAY), "needs_review");
     assert.equal(candidateStatusBucket("duplicate", null, TODAY), "rejected");
     assert.equal(candidateStatusBucket("needs_review", "2026-12-01", TODAY), "expired");
     assert.equal(candidateStatusBucket("approved", "2026-12-01", TODAY), "approved");
+  });
+
+  test("accepted or linked candidates are hidden from discovery review entirely", () => {
+    const candidates = [
+      { id: "review", status: "needs_review", approved_opportunity_id: null },
+      { id: "approved", status: "approved", approved_opportunity_id: null },
+      // A linked opportunity means accepted/published even if a stale row
+      // still carries a review status.
+      { id: "linked", status: "needs_review", approved_opportunity_id: "opp-1" },
+      { id: "rejected", status: "rejected", approved_opportunity_id: null },
+      { id: "expired", status: "expired", approved_opportunity_id: null },
+    ];
+    assert.equal(isAcceptedOrPublishedCandidate(candidates[1]), true);
+    assert.equal(isAcceptedOrPublishedCandidate(candidates[2]), true);
+    assert.deepEqual(
+      visibleDiscoveryReviewCandidates(candidates).map((candidate) => candidate.id),
+      ["review", "rejected", "expired"],
+    );
+  });
+
+  test("row label never says needs-review beside approved/rejected/expired", () => {
+    assert.equal(
+      candidateRowLabel(
+        "محتاجة مراجعة",
+        { status: "approved", approved_opportunity_id: "opp-1", deadline: "2027-07-31" },
+        TODAY,
+      ),
+      "مقبولة",
+    );
+    assert.equal(
+      candidateRowLabel("محتاجة مراجعة", { status: "rejected" }, TODAY),
+      "مرفوضة",
+    );
+    assert.equal(
+      candidateRowLabel(
+        "محتاجة مراجعة",
+        { status: "needs_review", deadline: "2026-12-01" },
+        TODAY,
+      ),
+      "منتهية",
+    );
+    assert.equal(
+      candidateRowLabel(
+        "محتاجة مراجعة",
+        { status: "needs_review", deadline: "2026-12-20" },
+        TODAY,
+      ),
+      "محتاجة مراجعة",
+    );
+    assert.equal(
+      candidateRowLabel(
+        "ناقصها مرحلة",
+        { status: "needs_review", deadline: "2026-12-20" },
+        TODAY,
+      ),
+      "ناقصها مرحلة • محتاجة مراجعة",
+    );
   });
 
   test("start date and age come only from explicit evidence", () => {

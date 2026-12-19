@@ -30,6 +30,7 @@ import {
   confidenceBand,
   candidatePriority,
   candidateQualityLabel,
+  candidateRowLabel,
   candidateReviewPile,
   candidateReviewPileLabelsAr,
   groupCandidatesByReviewPile,
@@ -51,6 +52,7 @@ import {
   sourceDraftPayload,
   sourceValidationLabels,
   stageLabels,
+  visibleDiscoveryReviewCandidates,
   validateCandidateDraft,
   validateSourceDraft,
   type CandidateDraft,
@@ -205,9 +207,13 @@ function SingleChips({
     value && !options.some((option) => option.value === value)
       ? [...options, { value, label: value }]
       : options;
+  const selectedLabel = allOptions.find((option) => option.value === value)?.label;
   return (
-    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
-      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
+    <details className="group min-w-0 rounded-xl bg-slate-50 p-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-[13px] font-extrabold text-slate-800 [&::-webkit-details-marker]:hidden">
+        <span>{label}{selectedLabel ? ` • ${selectedLabel}` : ""}</span>
+        <span aria-hidden="true" className="transition group-open:rotate-180">▾</span>
+      </summary>
       {hint && <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {allOptions.map((option) => (
@@ -222,7 +228,7 @@ function SingleChips({
           </button>
         ))}
       </div>
-    </fieldset>
+    </details>
   );
 }
 
@@ -247,8 +253,11 @@ function MultiChips({
     .filter((value) => !options.some((option) => option.value === value))
     .map((value) => ({ value, label: value }));
   return (
-    <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
-      <legend className="px-1 text-[13px] font-extrabold text-slate-800">{label}</legend>
+    <details className="group min-w-0 rounded-xl bg-slate-50 p-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-[13px] font-extrabold text-slate-800 [&::-webkit-details-marker]:hidden">
+        <span>{label} • {values.length === 0 ? emptyLabel : values.length}</span>
+        <span aria-hidden="true" className="transition group-open:rotate-180">▾</span>
+      </summary>
       {hint && <p className="mt-0.5 text-xs leading-5 text-slate-500">{hint}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {[...options, ...extras].map((option) => {
@@ -286,7 +295,7 @@ function MultiChips({
           </button>
         )}
       </p>
-    </fieldset>
+    </details>
   );
 }
 
@@ -346,7 +355,9 @@ export function AdminDiscovery({
   const [view, setView] = useState<View>("candidates");
 
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | CandidateStatusBucket>("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | Exclude<CandidateStatusBucket, "approved">
+  >("all");
   const [stageFilter, setStageFilter] = useState<"all" | Stage | "none">("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [confidenceFilter, setConfidenceFilter] = useState<"all" | ConfidenceBand>("all");
@@ -396,6 +407,10 @@ export function AdminDiscovery({
         supabase
           .from("opportunity_candidates")
           .select(opportunityCandidateColumns)
+          // Accepted/published candidates leave discovery review entirely;
+          // their opportunity is managed from the opportunities admin.
+          .neq("status", "approved")
+          .is("approved_opportunity_id", null)
           .order("last_seen_at", { ascending: false, nullsFirst: false })
           .limit(200)
           .abortSignal(loadController.signal),
@@ -450,13 +465,20 @@ export function AdminDiscovery({
     [sources],
   );
 
+  // Defense in depth alongside the load query: approving a candidate in
+  // this session removes it from every discovery count/list immediately.
+  const reviewQueueCandidates = useMemo(
+    () => visibleDiscoveryReviewCandidates(candidates),
+    [candidates],
+  );
+
   const categoryFilterOptions = useMemo(() => {
-    const values = [...new Set(candidates.map((c) => c.category).filter(Boolean))] as string[];
+    const values = [...new Set(reviewQueueCandidates.map((c) => c.category).filter(Boolean))] as string[];
     return [
       { value: "all", label: tr("كل التصنيفات", "All categories") },
       ...values.sort().map((value) => ({ value, label: categoryLabel("", value) })),
     ];
-  }, [candidates, tr]);
+  }, [reviewQueueCandidates, tr]);
 
   const todayKey = useMemo(() => {
     const now = new Date();
@@ -464,7 +486,7 @@ export function AdminDiscovery({
   }, []);
   const visibleCandidates = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return [...candidates].sort((a,b)=>candidatePriority(b)-candidatePriority(a)).filter((candidate) => {
+    return [...reviewQueueCandidates].sort((a,b)=>candidatePriority(b)-candidatePriority(a)).filter((candidate) => {
       if (
         statusFilter !== "all" &&
         candidateStatusBucket(candidate.status, candidate.deadline, todayKey) !== statusFilter
@@ -508,7 +530,7 @@ export function AdminDiscovery({
         .includes(normalized);
     });
   }, [
-    candidates,
+    reviewQueueCandidates,
     categoryFilter,
     confidenceFilter,
     query,
@@ -1326,7 +1348,7 @@ export function AdminDiscovery({
                     `Pre-approval checklist: ${missingCount} essential field(s) missing; approval is locked until they are complete.`,
                   )
                 : tr(
-                    "قائمة التحقق قبل الاعتماد: كل الحقول الأساسية كاملة. الاعتماد كمسودة مش بينشرها؛ النشر بيحصل بس بزر «اعتماد ونشر».",
+                    "قائمة التحقق قبل الاعتماد: كل الحقول الأساسية كاملة.",
                     "Pre-approval checklist: all essential fields are complete. Approving as a draft does not publish it; publishing only happens with the explicit approve-and-publish button.",
                   )}
             </p>
@@ -1442,27 +1464,6 @@ export function AdminDiscovery({
             title={
               approvalErrors.length > 0
                 ? tr(
-                    "الاعتماد مقفول: كمّل الحقول الناقصة في قائمة التحقق فوق الأول.",
-                    "Approval is locked: complete the missing fields in the checklist above first.",
-                  )
-                : undefined
-            }
-            onClick={() => void approveCandidate(candidate, "draft")}
-            className={secondaryButtonClass}
-          >
-            {tr("اعتماد كمسودة فرصة", "Approve as draft")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || alreadyApproved || approvalErrors.length > 0}
-            aria-describedby={
-              approvalErrors.length > 0
-                ? `approval-checklist-${candidate.id}`
-                : undefined
-            }
-            title={
-              approvalErrors.length > 0
-                ? tr(
                     "الاعتماد والنشر مقفول: كمّل الحقول الناقصة في قائمة التحقق فوق الأول.",
                     "Approve & publish is locked: complete the missing fields in the checklist above first.",
                   )
@@ -1528,7 +1529,7 @@ export function AdminDiscovery({
             {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}
           </h3>
           <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
-            {candidateQualityLabel(candidate)} • {candidateStatusBucket(candidate.status, candidate.deadline, todayKey) === "approved" ? tr("مقبولة", "Approved") : candidateStatusBucket(candidate.status, candidate.deadline, todayKey) === "rejected" ? tr("مرفوضة", "Rejected") : candidateStatusBucket(candidate.status, candidate.deadline, todayKey) === "expired" ? tr("منتهية", "Expired") : tr("محتاجة مراجعة", "Needs review")}
+            {candidateRowLabel(candidateQualityLabel(candidate), candidate, todayKey, language)}
           </span>
           {pile && (
             <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-700 sm:inline">
@@ -2305,7 +2306,7 @@ export function AdminDiscovery({
     );
   }
 
-  const pendingCount = candidates.filter(
+  const pendingCount = reviewQueueCandidates.filter(
     (candidate) => candidate.status === "pending" || candidate.status === "needs_review",
   ).length;
 
@@ -2361,7 +2362,7 @@ export function AdminDiscovery({
       <div className="mt-3 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(
           [
-            ["candidates", `${tr("كل الحالات", "All statuses")} (${candidates.length})`],
+            ["candidates", `${tr("كل الحالات", "All statuses")} (${reviewQueueCandidates.length})`],
             ["sources", `${tr("المواقع اللي بندور فيها", "Sites we check")} (${sources.length})`],
           ] as Array<[View, string]>
         ).map(([value, label]) => (
@@ -2398,18 +2399,18 @@ export function AdminDiscovery({
           <FilterRow
             label={tr("الحالة", "Status")}
             value={statusFilter}
-            onChange={(value) => setStatusFilter(value as "all" | CandidateStatusBucket)}
+            onChange={(value) => setStatusFilter(value as "all" | Exclude<CandidateStatusBucket, "approved">)}
             options={[
-              { value: "all", label: `${tr("كل الحالات", "All statuses")} (${candidates.length})` },
-              { value: "needs_review", label: `${tr("محتاجة مراجعة", "Needs review")} (${candidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "needs_review").length})` },
-              { value: "rejected", label: `${tr("مرفوضة", "Rejected")} (${candidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "rejected").length})` },
-              { value: "expired", label: `${tr("منتهية", "Expired")} (${candidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "expired").length})` },
+              { value: "all", label: `${tr("كل الحالات", "All statuses")} (${reviewQueueCandidates.length})` },
+              { value: "needs_review", label: `${tr("محتاجة مراجعة", "Needs review")} (${reviewQueueCandidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "needs_review").length})` },
+              { value: "rejected", label: `${tr("مرفوضة", "Rejected")} (${reviewQueueCandidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "rejected").length})` },
+              { value: "expired", label: `${tr("منتهية", "Expired")} (${reviewQueueCandidates.filter((c) => candidateStatusBucket(c.status, c.deadline, todayKey) === "expired").length})` },
             ]}
           />
 
           {visibleCandidates.length === 0 ? (
             <p className="rounded-xl bg-slate-50 p-3 leading-6 text-slate-600">
-              {candidates.length === 0
+              {reviewQueueCandidates.length === 0
                 ? tr("طابور المراجعة فاضي. فعّل مصدرًا رسميًا وشغّل الاكتشاف، والمرشحات هتظهر هنا لمراجعتك قبل أي نشر.", "The review queue is empty. Enable an official source and run discovery; candidates will appear here for your review before anything is published.")
                 : tr("مفيش مرشحات مطابقة للبحث أو الفلاتر دي.", "No candidates match this search or these filters.")}
             </p>
@@ -2482,7 +2483,7 @@ export function AdminDiscovery({
                 <section className="grid min-w-0 gap-2">
                   {statusFilter === "all" && (
                     <h3 className="text-sm font-extrabold text-slate-900">
-                      {tr("مقبولة / مرفوضة / منتهية", "Approved / rejected / expired")} ({otherCandidates.length})
+                      {tr("مرفوضة / منتهية", "Rejected / expired")} ({otherCandidates.length})
                     </h3>
                   )}
                   {otherCandidates.map((candidate) => renderCandidate(candidate))}
@@ -2490,7 +2491,7 @@ export function AdminDiscovery({
               )}
             </>
           )}
-          {candidates.length >= 200 && (
+          {reviewQueueCandidates.length >= 200 && (
             <p className="text-[13px] font-bold text-slate-500">
               {tr("بيتعرض أحدث 200 مرشحة بس؛ استخدم الفلاتر والبحث للوصول للي محتاجه.", "Showing the latest 200 candidates only; use filters and search to narrow down.")}
             </p>

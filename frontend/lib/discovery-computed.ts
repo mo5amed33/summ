@@ -382,6 +382,62 @@ export function candidateStatusBucket(
   return "needs_review";
 }
 
+export type CandidateReviewVisibilityInput = {
+  status: string;
+  approved_opportunity_id?: string | null;
+  approvedOpportunityId?: string | null;
+};
+
+/**
+ * Once a candidate has been accepted into an opportunity (draft or
+ * published), it no longer belongs in discovery review at all. The
+ * linked opportunity is managed from the opportunities admin instead.
+ */
+export function isAcceptedOrPublishedCandidate(
+  candidate: CandidateReviewVisibilityInput,
+): boolean {
+  return (
+    candidate.status === "approved" ||
+    Boolean(candidate.approved_opportunity_id) ||
+    Boolean(candidate.approvedOpportunityId)
+  );
+}
+
+export function visibleDiscoveryReviewCandidates<
+  T extends CandidateReviewVisibilityInput,
+>(candidates: T[]): T[] {
+  return candidates.filter(
+    (candidate) => !isAcceptedOrPublishedCandidate(candidate),
+  );
+}
+
+/**
+ * One non-contradictory row label. Terminal/accepted candidates never
+ * inherit a stale extraction-quality label such as «محتاجة مراجعة»,
+ * and a needs-review candidate does not repeat that exact label twice.
+ */
+export function candidateRowLabel(
+  qualityLabelAr: string,
+  candidate: CandidateReviewVisibilityInput & { deadline?: string | null },
+  todayKey: string,
+  language: "ar" | "en" = "ar",
+): string {
+  if (isAcceptedOrPublishedCandidate(candidate)) {
+    return language === "ar" ? "مقبولة" : "Approved";
+  }
+  const bucket = candidateStatusBucket(
+    candidate.status,
+    candidate.deadline,
+    todayKey,
+  );
+  if (bucket === "rejected") return language === "ar" ? "مرفوضة" : "Rejected";
+  if (bucket === "expired") return language === "ar" ? "منتهية" : "Expired";
+  const needsReview = language === "ar" ? "محتاجة مراجعة" : "Needs review";
+  return qualityLabelAr === "محتاجة مراجعة"
+    ? needsReview
+    : `${qualityLabelAr} • ${needsReview}`;
+}
+
 function evidenceRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
