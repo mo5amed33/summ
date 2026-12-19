@@ -74,8 +74,42 @@ export function friendlyAuthError(message: string, code?: string) {
   if (normalized.includes("rate limit") || code === "over_request_rate_limit") {
     return "حصلت محاولات كتير في وقت قصير. استنى دقيقة على الأقل وحاول مرة واحدة بس، وراجع Spam والعروض الترويجية.";
   }
+  if (
+    normalized.includes("timeout") ||
+    normalized.includes("failed to fetch") ||
+    normalized.includes("network") ||
+    normalized.includes("load failed")
+  ) {
+    return "الاتصال بطيء أو انقطع. اتأكد من النت وحاول مرة واحدة تاني.";
+  }
   if (normalized.includes("error sending") || normalized.includes("smtp")) {
     return "تعذر إرسال رسالة التأكيد دلوقتي. جرّب إعادة الإرسال بعد دقيقة، ولو استمرت المشكلة كلّم إدارة SUMM.";
   }
   return "حصلت مشكلة غير متوقعة. حدّث الصفحة وحاول تاني، ولو استمرت المشكلة كلّم إدارة SUMM.";
+}
+
+
+/** Canonical email used for every Auth call (case/space-insensitive). */
+export function normalizeAuthEmail(email: string): string {
+  return (email ?? "").trim().toLowerCase();
+}
+
+const COMMON_EMAIL_DOMAIN_TYPOS: Record<string, string> = {
+  "gamil.com": "gmail.com",
+  "gmal.com": "gmail.com",
+  "gmial.com": "gmail.com",
+  "gmail.co": "gmail.com",
+  "hotmial.com": "hotmail.com",
+  "hotmal.com": "hotmail.com",
+  "yahooo.com": "yahoo.com",
+  "outlok.com": "outlook.com",
+};
+
+/** Suggested correction for a very common email-domain typo, if any. */
+export function emailDomainSuggestion(email: string): string | null {
+  const normalized = normalizeAuthEmail(email);
+  const at = normalized.lastIndexOf("@");
+  if (at <= 0) return null;
+  const corrected = COMMON_EMAIL_DOMAIN_TYPOS[normalized.slice(at + 1)];
+  return corrected ? `${normalized.slice(0, at + 1)}${corrected}` : null;
 }

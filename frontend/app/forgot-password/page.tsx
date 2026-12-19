@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { friendlyAuthError } from "@/lib/profile";
+import { emailDomainSuggestion, friendlyAuthError, normalizeAuthEmail } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
 
 const neutralMessage =
@@ -12,6 +12,7 @@ const neutralMessage =
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
+  const emailSuggestion = emailDomainSuggestion(email);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -25,7 +26,7 @@ export default function ForgotPasswordPage() {
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizeAuthEmail(email), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     setLoading(false);
@@ -68,6 +69,11 @@ export default function ForgotPasswordPage() {
               required
             />
           </label>
+          {emailSuggestion && (
+            <p className="mt-2 text-sm font-bold text-amber-800">
+              تقصد {emailSuggestion}؟ راجع البريد قبل الإرسال.
+            </p>
+          )}
           <Button className="mt-6 w-full" type="submit" disabled={loading}>
             {loading ? "جاري إرسال الرابط..." : "إرسال رابط الاستعادة"}
           </Button>

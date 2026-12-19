@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  candidateAgeLabel,
+  candidateStartDate,
+  candidateStatusBucket,
   recomputeCandidateComputed,
   type CandidateComputedInput,
   // @ts-expect-error -- Node ESM needs the explicit .ts extension.
@@ -209,5 +212,27 @@ describe("candidate batch-review piles", () => {
     assert.deepEqual(grouped.one_missing.map((item) => item.id), ["missing"]);
     assert.deepEqual(grouped.weak.map((item) => item.id), ["weak"]);
     assert.deepEqual(grouped.outside.map((item) => item.id), ["approved"]);
+  });
+});
+
+
+describe("simplified admin discovery statuses and summary", () => {
+  test("only needs-review/rejected/expired buckets plus approved in all", () => {
+    assert.equal(candidateStatusBucket("pending", null, TODAY), "needs_review");
+    assert.equal(candidateStatusBucket("needs_review", "2026-12-20", TODAY), "needs_review");
+    assert.equal(candidateStatusBucket("duplicate", null, TODAY), "rejected");
+    assert.equal(candidateStatusBucket("needs_review", "2026-12-01", TODAY), "expired");
+    assert.equal(candidateStatusBucket("approved", "2026-12-01", TODAY), "approved");
+  });
+
+  test("start date and age come only from explicit evidence", () => {
+    const evidence = {
+      start_date: "2027-01-05T00:00:00Z",
+      constraints: { age_min: 18, age_max: 25 },
+    };
+    assert.equal(candidateStartDate(evidence), "2027-01-05");
+    assert.equal(candidateAgeLabel(evidence), "من 18 لـ25 سنة");
+    assert.equal(candidateStartDate({}), null);
+    assert.equal(candidateAgeLabel({}), null);
   });
 });

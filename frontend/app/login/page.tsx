@@ -8,7 +8,9 @@ import { Card } from "@/components/ui/card";
 import {
   destinationForProfile,
   ensureProfile,
+  emailDomainSuggestion,
   friendlyAuthError,
+  normalizeAuthEmail,
   getCurrentUser,
 } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
@@ -16,6 +18,7 @@ import { supabase } from "@/lib/supabase";
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const emailSuggestion = emailDomainSuggestion(email);
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
@@ -39,6 +42,7 @@ export default function LoginPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (loading) return;
     setMessage("");
     setNeedsConfirmation(false);
     if (!supabase) {
@@ -47,7 +51,7 @@ export default function LoginPage() {
     }
     setLoading(true);
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       password,
     });
     if (error || !data.user) {
@@ -58,7 +62,7 @@ export default function LoginPage() {
       ) {
         setNeedsConfirmation(true);
       }
-      setMessage(friendlyAuthError(error?.message ?? "تعذر تسجيل الدخول."));
+      setMessage(friendlyAuthError(error?.message ?? "تعذر تسجيل الدخول.", error?.code));
       return;
     }
     try {
@@ -90,6 +94,11 @@ export default function LoginPage() {
               required
             />
           </label>
+          {emailSuggestion && (
+            <p className="mt-2 text-sm font-bold text-amber-800">
+              تقصد {emailSuggestion}؟ راجع البريد قبل الدخول.
+            </p>
+          )}
           <label className="mt-4 block font-bold">
             كلمة المرور
             <input
@@ -114,8 +123,8 @@ export default function LoginPage() {
         <p>
           <Link
             href={
-              email.trim()
-                ? `/confirm-email?email=${encodeURIComponent(email.trim())}`
+              normalizeAuthEmail(email)
+                ? `/confirm-email?email=${encodeURIComponent(normalizeAuthEmail(email))}`
                 : "/confirm-email"
             }
             className="inline-flex min-h-11 items-center font-bold text-violet-800"
@@ -127,7 +136,7 @@ export default function LoginPage() {
           <p role="alert" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 leading-7 text-amber-950">
             حسابك موجود لكن بريدك لسه مش مؤكد، وعشان كده الدخول واقف.{" "}
             <Link
-              href={`/confirm-email?email=${encodeURIComponent(email.trim())}`}
+              href={`/confirm-email?email=${encodeURIComponent(normalizeAuthEmail(email))}`}
               className="inline-flex min-h-11 items-center font-extrabold text-violet-800 underline"
             >
               أكّد بريدك من هنا

@@ -8,7 +8,9 @@ import { Card } from "@/components/ui/card";
 import {
   destinationForProfile,
   ensureProfile,
+  emailDomainSuggestion,
   friendlyAuthError,
+  normalizeAuthEmail,
   getCurrentUser,
 } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
@@ -23,6 +25,7 @@ import { supabase } from "@/lib/supabase";
 export default function ConfirmEmailPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const emailSuggestion = emailDomainSuggestion(email);
   const [confirmationCode, setConfirmationCode] = useState("");
   const [message, setMessage] = useState("");
   const [resending, setResending] = useState(false);
@@ -49,7 +52,7 @@ export default function ConfirmEmailPage() {
       setMessage("المنصة غير مضبوطة بعد. حاول تاني بعد شوية.");
       return;
     }
-    if (!email.trim()) {
+    if (!normalizeAuthEmail(email)) {
       setMessage("اكتب البريد الإلكتروني اللي سجلت بيه الأول.");
       return;
     }
@@ -58,7 +61,7 @@ export default function ConfirmEmailPage() {
     setMessage("");
     const { error } = await supabase.auth.resend({
       type: "signup",
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
@@ -78,7 +81,7 @@ export default function ConfirmEmailPage() {
   async function verifyConfirmationCode(event: React.FormEvent) {
     event.preventDefault();
     if (!supabase || verifyingCode) return;
-    if (!email.trim()) {
+    if (!normalizeAuthEmail(email)) {
       setMessage("اكتب البريد الإلكتروني اللي سجلت بيه الأول.");
       return;
     }
@@ -90,7 +93,7 @@ export default function ConfirmEmailPage() {
     setVerifyingCode(true);
     setMessage("");
     const { data, error } = await supabase.auth.verifyOtp({
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       token,
       type: "signup",
     });
@@ -137,6 +140,11 @@ export default function ConfirmEmailPage() {
             required
           />
         </label>
+        {emailSuggestion && (
+          <p className="mt-2 text-sm font-bold text-amber-800">
+            تقصد {emailSuggestion}؟ راجع البريد قبل إعادة الإرسال.
+          </p>
+        )}
         <button
           type="button"
           onClick={resendConfirmation}

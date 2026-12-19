@@ -8,7 +8,9 @@ import { Card } from "@/components/ui/card";
 import {
   destinationForProfile,
   ensureProfile,
+  emailDomainSuggestion,
   friendlyAuthError,
+  normalizeAuthEmail,
   getCurrentUser,
 } from "@/lib/profile";
 import { supabase } from "@/lib/supabase";
@@ -18,6 +20,7 @@ export default function SignupPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const emailSuggestion = emailDomainSuggestion(email);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -77,7 +80,7 @@ export default function SignupPage() {
 
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       password,
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
@@ -107,7 +110,12 @@ export default function SignupPage() {
     // Supabase may return an obfuscated user with no identities when the
     // email is already registered and email confirmation is enabled.
     if (data.user && data.user.identities?.length === 0) {
-      setMessage("في حساب مسجل بالبريد ده. جرّب تسجيل الدخول أو استعادة كلمة المرور.");
+      // Existing account may simply be unconfirmed (login would then be
+      // blocked), so keep code entry/resend available instead of a dead end.
+      setNeedsConfirmation(true);
+      setMessage(
+        "في حساب مسجل بالبريد ده. لو لسه ما أكدتش بريدك، اكتب كود التأكيد هنا أو اطلب كود جديد. لو أكدته قبل كده، سجّل الدخول أو استعيد كلمة المرور.",
+      );
       return;
     }
 
@@ -129,11 +137,11 @@ export default function SignupPage() {
   }
 
   async function resendConfirmation() {
-    if (!supabase || !email.trim() || resending || loading || resendCooldown > 0) return;
+    if (!supabase || !normalizeAuthEmail(email) || resending || loading || resendCooldown > 0) return;
     setResending(true);
     const { error } = await supabase.auth.resend({
       type: "signup",
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
@@ -161,7 +169,7 @@ export default function SignupPage() {
     setVerifyingCode(true);
     setMessage("");
     const { data, error } = await supabase.auth.verifyOtp({
-      email: email.trim(),
+      email: normalizeAuthEmail(email),
       token,
       type: "signup",
     });
@@ -229,6 +237,11 @@ export default function SignupPage() {
               required
             />
           </label>
+          {emailSuggestion && (
+            <p className="mt-2 text-sm font-bold text-amber-800">
+              تقصد {emailSuggestion}؟ راجع البريد عشان كود التأكيد يوصلك.
+            </p>
+          )}
           <label className="mt-4 block font-bold">
             كلمة المرور
             <input

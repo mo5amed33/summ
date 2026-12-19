@@ -226,7 +226,7 @@ export type CandidatePileResult = {
 export const candidateReviewPileLabelsAr: Record<CandidateReviewPile, string> = {
   ready: "جاهزة تقريبًا",
   one_missing: "ناقصها حاجة واحدة",
-  weak: "أخبار/ضعيفة",
+  weak: "أخبار ضعيفة",
 };
 
 const pileGapLabelsAr: Record<string, string> = {
@@ -356,4 +356,70 @@ export function groupCandidateReviewPiles<T>(
     else grouped.outside.push(item);
   }
   return grouped;
+}
+
+
+/** The only candidate status buckets Mohamed wants in admin discovery. */
+export type CandidateStatusBucket =
+  | "needs_review"
+  | "approved"
+  | "rejected"
+  | "expired";
+
+export function candidateStatusBucket(
+  status: string,
+  deadline?: string | null,
+  todayKey?: string,
+): CandidateStatusBucket {
+  if (status === "approved") return "approved";
+  if (status === "rejected" || status === "duplicate") return "rejected";
+  if (
+    status === "expired" ||
+    (deadline && todayKey && deadline.slice(0, 10) < todayKey)
+  ) {
+    return "expired";
+  }
+  return "needs_review";
+}
+
+function evidenceRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Explicit opportunity start date from evidence; never invent one. */
+export function candidateStartDate(evidence: unknown): string | null {
+  const record = evidenceRecord(evidence);
+  for (const key of [
+    "start_date",
+    "starts_on",
+    "start_at",
+    "application_start_date",
+    "event_start_date",
+  ]) {
+    const value = record[key];
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+      return value.slice(0, 10);
+    }
+  }
+  return null;
+}
+
+/** Age range extracted into evidence.constraints, if present. */
+export function candidateAgeLabel(
+  evidence: unknown,
+  language: "ar" | "en" = "ar",
+): string | null {
+  const constraints = evidenceRecord(evidenceRecord(evidence).constraints);
+  const min = constraints.age_min;
+  const max = constraints.age_max;
+  const hasMin = typeof min === "number" && Number.isFinite(min);
+  const hasMax = typeof max === "number" && Number.isFinite(max);
+  if (hasMin && hasMax) {
+    return language === "ar" ? `من ${min} لـ${max} سنة` : `${min}–${max} years`;
+  }
+  if (hasMin) return language === "ar" ? `${min} سنة أو أكبر` : `${min}+ years`;
+  if (hasMax) return language === "ar" ? `لحد ${max} سنة` : `up to ${max} years`;
+  return null;
 }

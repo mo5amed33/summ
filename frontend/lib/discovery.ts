@@ -17,11 +17,15 @@ import {
 } from "@/lib/discovery-computed";
 
 export {
+  candidateAgeLabel,
   candidateReviewPileLabelsAr,
+  candidateStartDate,
+  candidateStatusBucket,
   computeMissingFields,
   recomputeCandidateComputed,
   type CandidatePileResult,
   type CandidateReviewPile,
+  type CandidateStatusBucket,
 } from "@/lib/discovery-computed";
 
 /**

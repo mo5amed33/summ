@@ -26,10 +26,27 @@ export default function AuthCallbackPage() {
       }
 
       const params = new URLSearchParams(window.location.search);
-      const authError = params.get("error_description") ?? params.get("error");
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const authError =
+        params.get("error_description") ??
+        params.get("error") ??
+        hashParams.get("error_description") ??
+        hashParams.get("error");
       if (authError) {
         if (active) setMessage(friendlyAuthError(authError));
         return;
+      }
+
+      const tokenHash = params.get("token_hash") ?? hashParams.get("token_hash");
+      const otpType = params.get("type") ?? hashParams.get("type");
+      if (tokenHash && (otpType === "signup" || otpType === "email")) {
+        const { error } = await withTimeout(
+          supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType }),
+        ).catch(() => ({ error: new Error("timeout") }));
+        if (error) {
+          if (active) setMessage(friendlyAuthError(error.message));
+          return;
+        }
       }
 
       const code = params.get("code");

@@ -3,7 +3,7 @@ import { supabase, withTimeout } from "@/lib/supabase";
 import { isSegmentComplete, type Segment, type Stage } from "@/lib/taxonomy";
 
 export { profileCompleteness } from "@/lib/profile-completeness";
-export { friendlyAuthError } from "@/lib/auth-errors";
+export { emailDomainSuggestion, friendlyAuthError, normalizeAuthEmail } from "@/lib/auth-errors";
 
 export type Profile = {
   id: string;
