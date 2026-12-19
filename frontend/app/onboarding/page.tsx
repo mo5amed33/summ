@@ -293,14 +293,34 @@ export default function OnboardingPage() {
         body[key] = value;
       }
       if (Object.keys(body).length === 0) return null;
-      const updated = await withTimeout(
-        client
-          .from("profiles")
-          .update(body)
-          .eq("id", user.id)
-          .select("id,onboarding_completed")
-          .maybeSingle(),
-      );
+      const tryUpdate = (patch: Record<string, unknown>) =>
+        withTimeout(
+          client
+            .from("profiles")
+            .update(patch)
+            .eq("id", user.id)
+            .select("id,onboarding_completed")
+            .maybeSingle(),
+        );
+      let updated = await tryUpdate(body);
+      if (updated.error?.code === "P0001") {
+        // The live locked-fields trigger protects more fields than the
+        // repo migration lists. Fall back stepwise: first only fields
+        // that are still empty in the stored row (+ completion flag),
+        // then the completion flag alone. Never fight the trigger.
+        const emptyOnly: Record<string, unknown> = { onboarding_completed: true };
+        for (const [key, value] of Object.entries(body)) {
+          const stored = (existing as unknown as Record<string, unknown>)[key];
+          if (stored == null || stored === "" || stored === false ||
+              (Array.isArray(stored) && stored.length === 0)) {
+            emptyOnly[key] = value;
+          }
+        }
+        updated = await tryUpdate(emptyOnly);
+        if (updated.error?.code === "P0001") {
+          updated = await tryUpdate({ onboarding_completed: true });
+        }
+      }
       if (updated.error) return updated.error;
       if (updated.data) return null;
       const inserted = await withTimeout(
