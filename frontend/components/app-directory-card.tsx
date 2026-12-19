@@ -4,6 +4,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { secondaryButtonClass } from "@/components/workspace-ui";
 import { isHttpUrl } from "@/lib/links";
+import { logoCandidates, logoInitial, officialFaviconUrl } from "@/lib/logos";
+
+export { officialFaviconUrl };
 
 /**
  * Compact directory card shared by ministry apps and university apps.
@@ -12,32 +15,6 @@ import { isHttpUrl } from "@/lib/links";
  * with the platform link, account creation, registration steps,
  * requirements, and category. The save icon works without opening.
  */
-
-/**
- * Real app icon from the app's own official domain (its /favicon.ico).
- * Store/source-only links are skipped; the card falls back to the app's
- * initial letter if the icon fails to load. No expiring/hotlinked URLs.
- */
-export function officialFaviconUrl(
-  ...urls: Array<string | null | undefined>
-): string | null {
-  for (const url of urls) {
-    if (!url) continue;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== "https:") continue;
-      if (
-        ["play.google.com", "apps.apple.com", "apple.co"].includes(parsed.hostname)
-      ) {
-        continue;
-      }
-      return `${parsed.origin}/favicon.ico`;
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
 
 export type AppDirectoryLink = {
   href: string;
@@ -49,6 +26,8 @@ export type AppDirectoryCardProps = {
   name: string;
   brief: string;
   logoUrl?: string | null;
+  /** Tried when logoUrl fails to load (e.g. official-domain favicon). */
+  fallbackLogoUrl?: string | null;
   saved: boolean;
   saveBusy?: boolean;
   onToggleSaved: () => void;
@@ -97,11 +76,59 @@ function DotsIcon() {
   );
 }
 
+
+/**
+ * App logo with loading + error fallback: the initial letter shows while
+ * the image loads (no empty/broken box, no layout shift), a failed
+ * candidate advances to the next one, and the letter stays if all fail.
+ */
+export function DirectoryLogo({
+  name,
+  logoUrl,
+  fallbackLogoUrl,
+  className = "h-9 w-9 rounded-[10px] text-[15px]",
+}: {
+  name: string;
+  logoUrl?: string | null;
+  fallbackLogoUrl?: string | null;
+  className?: string;
+}) {
+  const candidates = logoCandidates(logoUrl, fallbackLogoUrl);
+  const [index, setIndex] = useState(0);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const src = candidates[index] ?? null;
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden border border-slate-100 bg-violet-100 font-extrabold text-violet-800 ${className}`}
+    >
+      {logoInitial(name)}
+      {src && (
+        // Admin-provided logos can live on arbitrary verified hosts.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={src}
+          src={src}
+          alt=""
+          width={36}
+          height={36}
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => setIndex((value) => value + 1)}
+          className={`absolute inset-0 h-full w-full bg-white object-contain transition-opacity ${
+            loadedSrc === src ? "opacity-100" : "opacity-0"
+          }`}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          decoding="async"
+        />
+      )}
+    </span>
+  );
+}
+
 export function AppDirectoryCard(props: AppDirectoryCardProps) {
   const [open, setOpen] = useState(false);
-  const [logoFailed, setLogoFailed] = useState(false);
-  useEffect(() => setLogoFailed(false), [props.logoUrl]);
-  const showLogo = Boolean(props.logoUrl) && !logoFailed;
+  const logoKey = logoCandidates(props.logoUrl, props.fallbackLogoUrl).join("|");
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -153,26 +180,12 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           aria-label={`${props.detailsLabel}: ${props.name}`}
           className="summ-row min-w-0 flex-1 text-start"
         >
-          {showLogo ? (
-            // Admin-provided logos can live on arbitrary verified hosts.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={props.logoUrl as string}
-              alt=""
-              onError={() => setLogoFailed(true)}
-              className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              decoding="async"
+          <DirectoryLogo
+              key={logoKey}
+              name={props.name}
+              logoUrl={props.logoUrl}
+              fallbackLogoUrl={props.fallbackLogoUrl}
             />
-          ) : (
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-violet-100 text-[15px] font-extrabold text-violet-800"
-            >
-              {props.name.slice(0, 1)}
-            </span>
-          )}
           <span className="min-w-0 flex-1">
             <span className="summ-row-title block break-words [overflow-wrap:anywhere]">
               {props.name}
@@ -217,25 +230,12 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
               className="summ-enter relative max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-[20px] border border-slate-200 bg-white p-4 shadow-2xl sm:p-5"
             >
               <div className="flex min-w-0 items-start gap-3">
-                {showLogo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={props.logoUrl as string}
-                    alt=""
-                    onError={() => setLogoFailed(true)}
-                    className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-100 object-contain"
-                    loading="lazy"
-              referrerPolicy="no-referrer"
-              decoding="async"
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-violet-100 text-[15px] font-extrabold text-violet-800"
-                  >
-                    {props.name.slice(0, 1)}
-                  </span>
-                )}
+                <DirectoryLogo
+              key={logoKey}
+              name={props.name}
+              logoUrl={props.logoUrl}
+              fallbackLogoUrl={props.fallbackLogoUrl}
+            />
                 <div className="min-w-0 flex-1">
                   <h2 id={titleId} className="break-words text-[15px] font-extrabold leading-5">
                     {props.name}

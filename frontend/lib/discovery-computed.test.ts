@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import {
+  recomputeCandidateComputed,
+  type CandidateComputedInput,
+  // @ts-expect-error -- Node ESM needs the explicit .ts extension.
+} from "./discovery-computed.ts";
+
+const TODAY = "2026-12-19";
+
+function input(
+  overrides: Partial<CandidateComputedInput> = {},
+): CandidateComputedInput {
+  return {
+    title: "منحة كاملة",
+    provider: "جهة رسمية",
+    description: "وصف واضح للفرصة",
+    category: "scholarship",
+    stage: "university",
+    grades: ["year_1"],
+    deadline: "2026-12-29",
+    applicationUrl: "https://example.edu/apply",
+    sourceUrl: "https://example.edu/news",
+    requirements: "إيميل جامعي",
+    isFree: true,
+    confidence: 80,
+    warnings: [],
+    originalTitle: "منحة كاملة",
+    ...overrides,
+  };
+}
+
+describe("recomputeCandidateComputed (admin-edit staleness)", () => {
+  test("complete candidate is ready with deadline-proximity priority", () => {
+    const result = recomputeCandidateComputed(input(), TODAY);
+    assert.deepEqual(result.missingFields, []);
+    assert.equal(result.qualityLabelAr, "جاهزة");
+    // 80 confidence + 20 proximity (10 days) + 50 ready bonus.
+    assert.equal(result.priorityScore, 150);
+    assert.deepEqual(result.warnings, []);
+  });
+
+  test("filling the deadline clears missing_* and deadline_not_explicit", () => {
+    const before = recomputeCandidateComputed(
+      input({ deadline: "", warnings: ["deadline_not_explicit"] }),
+      TODAY,
+    );
+    assert.equal(before.qualityLabelAr, "ناقصها موعد");
+    assert.ok(before.warnings.includes("missing_deadline"));
+
+    const after = recomputeCandidateComputed(
+      input({ warnings: before.warnings }),
+      TODAY,
+    );
+    assert.ok(!after.missingFields.includes("deadline"));
+    assert.ok(!after.warnings.includes("missing_deadline"));
+    assert.ok(!after.warnings.includes("deadline_not_explicit"));
+    assert.equal(after.qualityLabelAr, "جاهزة");
+  });
+
+  test("extraction-judgement warnings survive an edit", () => {
+    const result = recomputeCandidateComputed(
+      input({
+        warnings: ["low_relevance", "possible_duplicate", "ambiguous_stage"],
+      }),
+      TODAY,
+    );
+    assert.deepEqual(result.warnings, [
+      "ambiguous_stage",
+      "low_relevance",
+      "possible_duplicate",
+    ]);
+  });
+
+  test("deadline_passed is re-synced with the edited deadline", () => {
+    const expired = recomputeCandidateComputed(
+      input({ deadline: "2026-12-01" }),
+      TODAY,
+    );
+    assert.ok(expired.warnings.includes("deadline_passed"));
+    const fixed = recomputeCandidateComputed(
+      input({ warnings: expired.warnings }),
+      TODAY,
+    );
+    assert.ok(!fixed.warnings.includes("deadline_passed"));
+  });
+
+  test("unconfirmed free status blocks ready and is reported missing", () => {
+    const result = recomputeCandidateComputed(input({ isFree: null }), TODAY);
+    assert.deepEqual(result.missingFields, ["free_confirmation"]);
+    assert.deepEqual(result.missingFieldsAr, ["تأكيد إنها مجانية"]);
+    assert.notEqual(result.qualityLabelAr, "جاهزة");
+  });
+
+  test("old/report content stays lowest priority", () => {
+    const result = recomputeCandidateComputed(
+      input({ warnings: ["old_or_report_content"] }),
+      TODAY,
+    );
+    assert.equal(result.qualityLabelAr, "قديمة محتملة");
+    assert.equal(result.priorityScore, -100);
+  });
+
+  test("fixing a generic title clears generic_title_unresolved", () => {
+    const result = recomputeCandidateComputed(
+      input({
+        title: "تدريب صيفي للمهندسين",
+        originalTitle: "سجل الآن",
+        warnings: ["generic_title_unresolved"],
+      }),
+      TODAY,
+    );
+    assert.ok(!result.warnings.includes("generic_title_unresolved"));
+  });
+});

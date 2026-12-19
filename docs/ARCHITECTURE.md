@@ -104,6 +104,13 @@ the main deferred pieces (see above and ACCOUNTS_CHECKLIST).
   segment filters/rechecks for service-role access, including governorate
   isolation and honoring `tracks` restrictions on helpful-apps rows
   (a pharmacy-only row must never reach an engineering student).
+- Directory governorates and saved/applications/reminders write checks:
+  `202612190009_rls_visibility_write_checks.sql` is prepared (not yet
+  applied live) so both directory visibility functions enforce
+  `governorates`, and inserting/updating a saved opportunity,
+  application, or reminder requires the opportunity to be visible to
+  the writer (read/delete stay owner-only). Apply it, then run
+  `supabase/tests/rls_isolation.sql` (read + write-side cases).
 - DB constraints back the product rules: onboarded students carry a
   complete segment, governorates are valid Egyptian governorate names,
   published opportunities are complete and free, and approved discovery

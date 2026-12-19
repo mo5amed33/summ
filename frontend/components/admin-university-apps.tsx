@@ -2,12 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { DirectoryLogo } from "@/components/app-directory-card";
+import { officialFaviconUrl } from "@/lib/logos";
 import {
   inputClass,
   labelClass,
   MessageBanner,
 } from "@/components/workspace-ui";
-import { isSafeExternalUrl } from "@/lib/site-settings";
+import {
+  buildUniversityAppPayload,
+  changeUniversityAppStage,
+  changeUniversityAppSystems,
+  emptyUniversityAppForm as emptyForm,
+  formFromUniversityApp as formFromApp,
+  isMissingStageColumns,
+  isStaleUniversityAppWrite,
+  slugifyUniversityApp as slugify,
+  universityAppConcurrencyGuard,
+  validateUniversityAppForm as validateForm,
+  type UniversityAppForm as AppForm,
+} from "@/lib/admin-university-apps";
 import {
   friendlyWorkspaceError,
   universityAppColumns,
@@ -17,65 +31,30 @@ import { supabase } from "@/lib/supabase";
 import {
   educationSystemOptions,
   gradeOptions,
+  opportunityTrackOptions,
+  optionLabel,
   optionLabels,
-  trackOptions,
+  stageOptions,
   type Option,
+  type Stage,
 } from "@/lib/taxonomy";
+
+/**
+ * Helpful-apps rows live in university_apps for ALL stages (migration
+ * 202612180006 added stage/grades/tracks). This admin must edit those
+ * columns stage-scoped: previously it only edited the university
+ * columns, so a youth/secondary row showed university pickers and its
+ * real targeting was invisible/uneditable (leak risk, audit 2026-12-19).
+ * For university rows, grades/tracks mirror university_years/faculties
+ * (both pairs are honored by RLS + client matching, so they must never
+ * diverge). Columns are loaded with a fallback for a database that has
+ * not run 202612180006 yet; stage editing is then disabled, not faked.
+ */
+const extendedAppColumns = `${universityAppColumns},stage,grades,tracks,governorates,updated_at`;
+const baseAppColumns = `${universityAppColumns},updated_at`;
 
 type AppStatus = UniversityApp["status"];
 type PricingModel = UniversityApp["pricing_model"];
-
-type AppForm = {
-  slug: string;
-  name: string;
-  provider: string;
-  summary: string;
-  description: string;
-  category: string;
-  logoUrl: string;
-  websiteUrl: string;
-  registrationUrl: string;
-  androidUrl: string;
-  iosUrl: string;
-  pricingModel: PricingModel;
-  priceNote: string;
-  universityYears: string[];
-  faculties: string[];
-  educationSystems: string[];
-  registrationSteps: string;
-  requirements: string;
-  sourceUrl: string;
-  verified: boolean;
-  lastVerifiedDate: string;
-  status: AppStatus;
-  sortOrder: string;
-};
-
-const emptyForm: AppForm = {
-  slug: "",
-  name: "",
-  provider: "",
-  summary: "",
-  description: "",
-  category: "student_service",
-  logoUrl: "",
-  websiteUrl: "",
-  registrationUrl: "",
-  androidUrl: "",
-  iosUrl: "",
-  pricingModel: "unknown",
-  priceNote: "",
-  universityYears: [],
-  faculties: [],
-  educationSystems: [],
-  registrationSteps: "",
-  requirements: "",
-  sourceUrl: "",
-  verified: false,
-  lastVerifiedDate: "",
-  status: "draft",
-  sortOrder: "0",
-};
 
 const statusLabels: Record<AppStatus, string> = {
   draft: "مسودة",
@@ -110,101 +89,6 @@ const categorySuggestions = [
   "research",
   "other",
 ];
-
-function lines(value: string) {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-function slugify(value: string) {
-  return value
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
-
-function formFromApp(app: UniversityApp): AppForm {
-  return {
-    slug: app.slug,
-    name: app.name,
-    provider: app.provider ?? "",
-    summary: app.summary,
-    description: app.description ?? "",
-    category: app.category,
-    logoUrl: app.logo_url ?? "",
-    websiteUrl: app.website_url ?? "",
-    registrationUrl: app.registration_url ?? "",
-    androidUrl: app.android_url ?? "",
-    iosUrl: app.ios_url ?? "",
-    pricingModel: app.pricing_model,
-    priceNote: app.price_note ?? "",
-    universityYears: [...app.university_years],
-    faculties: [...app.faculties],
-    educationSystems: [...app.education_systems],
-    registrationSteps: (app.registration_steps ?? []).join("\n"),
-    requirements: (app.requirements ?? []).join("\n"),
-    sourceUrl: app.source_url ?? "",
-    verified: app.verified,
-    lastVerifiedDate: app.last_verified_at
-      ? app.last_verified_at.slice(0, 10)
-      : "",
-    status: app.status,
-    sortOrder: String(app.sort_order),
-  };
-}
-
-function validateForm(form: AppForm) {
-  const errors: string[] = [];
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug.trim())) {
-    errors.push("الـSlug لازم يكون حروفًا إنجليزية صغيرة وأرقامًا وشرطات فقط.");
-  }
-  if (!form.name.trim()) errors.push("اكتب اسم التطبيق أو الخدمة.");
-  if (!form.summary.trim()) errors.push("اكتب نبذة مختصرة عن التطبيق.");
-  if (!form.category.trim()) errors.push("اكتب تصنيف التطبيق.");
-
-  const urlFields: Array<[string, string]> = [
-    ["رابط الشعار", form.logoUrl],
-    ["رابط الموقع", form.websiteUrl],
-    ["رابط التسجيل", form.registrationUrl],
-    ["رابط Android", form.androidUrl],
-    ["رابط iPhone", form.iosUrl],
-    ["رابط المصدر", form.sourceUrl],
-  ];
-  for (const [label, value] of urlFields) {
-    if (value.trim() && !isSafeExternalUrl(value)) {
-      errors.push(`${label} لازم يبدأ بـ https:// أو http://.`);
-    }
-  }
-
-  if (
-    !form.websiteUrl.trim() &&
-    !form.registrationUrl.trim() &&
-    !form.androidUrl.trim() &&
-    !form.iosUrl.trim()
-  ) {
-    errors.push("ضيف رابط موقع أو تسجيل أو متجر واحد على الأقل.");
-  }
-
-  if (form.verified && (!form.sourceUrl.trim() || !form.lastVerifiedDate)) {
-    errors.push("التطبيق المتحقق منه محتاج رابط مصدر وتاريخ آخر تحقق.");
-  }
-  if (
-    form.status === "published" &&
-    (!form.verified || !form.sourceUrl.trim() || !form.lastVerifiedDate)
-  ) {
-    errors.push(
-      "عشان تنشر التطبيق، علّمه كمتحقق منه وضيف رابط المصدر وتاريخ آخر تحقق. غير كده خليه مسودة.",
-    );
-  }
-  if (!Number.isInteger(Number(form.sortOrder))) {
-    errors.push("ترتيب العرض لازم يكون رقمًا صحيحًا.");
-  }
-  return errors;
-}
 
 function EligibilityPicker({
   label,
@@ -252,7 +136,7 @@ function EligibilityPicker({
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
         <span className="font-bold text-slate-600">
           {value.length === 0
-            ? "المختار: الكل داخل الجامعة"
+            ? "المختار: الكل داخل المرحلة دي بس"
             : `المختار: ${value.length}`}
         </span>
         {value.length > 0 && (
@@ -276,6 +160,8 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
   const [editing, setEditing] = useState<UniversityApp | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [statusFilter, setStatusFilter] = useState<AppStatus | "all">("all");
+  const [stageFilter, setStageFilter] = useState<Stage | "all">("all");
+  const [stageColumnsAvailable, setStageColumnsAvailable] = useState(true);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -291,18 +177,28 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase
-      .from("university_apps")
-      .select(universityAppColumns)
-      .order("sort_order", { ascending: true })
-      .order("name", { ascending: true });
+    const client = supabase;
+    const fetchApps = (columns: string) =>
+      client
+        .from("university_apps")
+        .select(columns)
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true });
+    let { data, error } = await fetchApps(extendedAppColumns);
+    if (error && isMissingStageColumns(error)) {
+      // Pre-202612180006 database: rows are university-only there.
+      setStageColumnsAvailable(false);
+      ({ data, error } = await fetchApps(baseAppColumns));
+    } else if (!error) {
+      setStageColumnsAvailable(true);
+    }
     if (error) {
       setMessage(
-        friendlyWorkspaceError(error, "تعذر تحميل دليل تطبيقات الجامعة للإدارة."),
+        friendlyWorkspaceError(error, "تعذر تحميل دليل التطبيقات للإدارة."),
       );
       setMessageTone("error");
     } else {
-      setApps((data ?? []) as UniversityApp[]);
+      setApps((data ?? []) as unknown as UniversityApp[]);
     }
     setLoading(false);
   }, []);
@@ -315,15 +211,25 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
     const normalized = query.trim().toLowerCase();
     return apps.filter((app) => {
       if (statusFilter !== "all" && app.status !== statusFilter) return false;
+      if (stageFilter !== "all" && (app.stage ?? "university") !== stageFilter)
+        return false;
       if (!normalized) return true;
       return `${app.name} ${app.provider ?? ""} ${app.summary} ${app.category} ${app.slug}`
         .toLowerCase()
         .includes(normalized);
     });
-  }, [apps, query, statusFilter]);
+  }, [apps, query, stageFilter, statusFilter]);
 
   function update(patch: Partial<AppForm>) {
     setForm((current) => ({ ...current, ...patch }));
+  }
+
+  function changeStage(stage: Stage) {
+    setForm((current) => changeUniversityAppStage(current, stage));
+  }
+
+  function changeSystems(educationSystems: string[]) {
+    setForm((current) => changeUniversityAppSystems(current, educationSystems));
   }
 
   function startCreate() {
@@ -351,45 +257,25 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
 
     setBusyId(editing?.id ?? "new");
     setMessage("");
-    const payload = {
-      slug: form.slug.trim(),
-      name: form.name.trim(),
-      provider: form.provider.trim() || null,
-      summary: form.summary.trim(),
-      description: form.description.trim() || null,
-      category: form.category.trim(),
-      logo_url: form.logoUrl.trim() || null,
-      website_url: form.websiteUrl.trim() || null,
-      registration_url: form.registrationUrl.trim() || null,
-      android_url: form.androidUrl.trim() || null,
-      ios_url: form.iosUrl.trim() || null,
-      pricing_model: form.pricingModel,
-      price_note: form.priceNote.trim() || null,
-      university_years: form.universityYears,
-      faculties: form.faculties,
-      education_systems: form.educationSystems,
-      registration_steps: lines(form.registrationSteps),
-      requirements: lines(form.requirements),
-      source_url: form.sourceUrl.trim() || null,
-      verified: form.verified,
-      last_verified_at: form.lastVerifiedDate
-        ? `${form.lastVerifiedDate}T12:00:00.000Z`
-        : null,
-      status: form.status,
-      sort_order: Number(form.sortOrder),
-    };
+    const payload = buildUniversityAppPayload(form, stageColumnsAvailable);
 
+    const columns = stageColumnsAvailable
+      ? extendedAppColumns
+      : baseAppColumns;
     const result = editing
       ? await supabase
           .from("university_apps")
           .update(payload)
-          .eq("id", editing.id)
-          .select(universityAppColumns)
-          .single()
+          .eq("id", universityAppConcurrencyGuard(editing).id)
+          // Optimistic concurrency: never overwrite a row changed
+          // since it was opened for editing.
+          .eq("updated_at", universityAppConcurrencyGuard(editing).updated_at)
+          .select(columns)
+          .maybeSingle()
       : await supabase
           .from("university_apps")
           .insert({ ...payload, created_by: adminId })
-          .select(universityAppColumns)
+          .select(columns)
           .single();
 
     setBusyId(null);
@@ -398,13 +284,16 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
       setMessage(
         duplicate
           ? "الـSlug ده مستخدم لتطبيق تاني. غيّره وحاول تاني."
-          : friendlyWorkspaceError(result.error, "تعذر حفظ التطبيق."),
+          : editing && isStaleUniversityAppWrite(result.error, result.data)
+            ? "التطبيق اتغيّر من مكان تاني وانت بتعدّله؛ ما حفظناش فوق التغيير. القائمة اتحدّثت، راجعه وعدّل تاني."
+            : friendlyWorkspaceError(result.error, "تعذر حفظ التطبيق."),
       );
       setMessageTone("error");
+      if (editing && isStaleUniversityAppWrite(result.error, result.data)) void load();
       return;
     }
 
-    const saved = result.data as UniversityApp;
+    const saved = result.data as unknown as UniversityApp;
     setApps((current) => {
       const next = editing
         ? current.map((app) => (app.id === saved.id ? saved : app))
@@ -418,7 +307,7 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
     setShowForm(false);
     setMessage(
       saved.status === "published"
-        ? "تم حفظ التطبيق ونشره للطلاب الجامعيين المطابقين لشروطه فقط."
+        ? "تم حفظ التطبيق ونشره للطلاب المطابقين لمرحلته وصفّه ونظامه ومساره فقط."
         : "تم حفظ التطبيق. بالحالة الحالية مش ظاهر للطلاب.",
     );
     setMessageTone("success");
@@ -441,16 +330,22 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
     const { data, error } = await supabase
       .from("university_apps")
       .update({ status })
-      .eq("id", app.id)
-      .select(universityAppColumns)
-      .single();
+      .eq("id", universityAppConcurrencyGuard(app).id)
+      .eq("updated_at", universityAppConcurrencyGuard(app).updated_at)
+      .select(stageColumnsAvailable ? extendedAppColumns : baseAppColumns)
+      .maybeSingle();
     setBusyId(null);
     if (error || !data) {
-      setMessage(friendlyWorkspaceError(error, "تعذر تغيير حالة التطبيق."));
+      setMessage(
+        isStaleUniversityAppWrite(error, data)
+          ? "التطبيق اتغيّر من مكان تاني؛ ما غيّرناش حالته. القائمة اتحدّثت."
+          : friendlyWorkspaceError(error, "تعذر تغيير حالة التطبيق."),
+      );
       setMessageTone("error");
+      if (isStaleUniversityAppWrite(error, data)) void load();
       return;
     }
-    const saved = data as UniversityApp;
+    const saved = data as unknown as UniversityApp;
     setApps((current) => current.map((item) => (item.id === saved.id ? saved : item)));
     setMessage(`بقت حالة «${saved.name}»: ${statusLabels[saved.status]}.`);
     setMessageTone("success");
@@ -460,14 +355,22 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
     if (!supabase || busyId) return;
     setBusyId(app.id);
     setMessage("");
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from("university_apps")
       .delete()
-      .eq("id", app.id);
+      .eq("id", universityAppConcurrencyGuard(app).id)
+      .eq("updated_at", universityAppConcurrencyGuard(app).updated_at)
+      .select("id")
+      .maybeSingle();
     setBusyId(null);
-    if (error) {
-      setMessage(friendlyWorkspaceError(error, "تعذر حذف التطبيق."));
+    if (error || !deleted) {
+      setMessage(
+        isStaleUniversityAppWrite(error, deleted)
+          ? "التطبيق اتغيّر من مكان تاني؛ ما حذفناهوش. القائمة اتحدّثت."
+          : friendlyWorkspaceError(error, "تعذر حذف التطبيق."),
+      );
       setMessageTone("error");
+      if (isStaleUniversityAppWrite(error, deleted)) void load();
       return;
     }
     setApps((current) => current.filter((item) => item.id !== app.id));
@@ -480,19 +383,12 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
     setMessageTone("success");
   }
 
-  const facultyOptions = trackOptions({
-    stage: "university",
-    grade: "",
-    educationSystem: "",
-    track: "",
-  });
-
   return (
     <Card id="university-apps-admin" className="mt-4 scroll-mt-20 p-3 sm:p-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-extrabold sm:text-lg">
-            دليل تطبيقات الجامعة
+            تطبيقات هتساعدك — كل المراحل
           </h2>
           <p className="mt-0.5 text-xs font-bold text-slate-500">
             {apps.length} تطبيق إجمالًا •{" "}
@@ -664,27 +560,72 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
           </div>
 
           <div className="grid min-w-0 gap-2.5">
+            <fieldset className="min-w-0 rounded-xl bg-slate-50 p-2">
+              <legend className="px-1 text-[13px] font-extrabold text-slate-800">
+                مرحلة التطبيق
+              </legend>
+              <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                كل صف لمرحلة واحدة بس؛ تغيير المرحلة بيمسح الصفوف والأنظمة
+                والمسارات عشان ما تتسربش قيم من مرحلة تانية.
+                {!stageColumnsAvailable &&
+                  " أعمدة المرحلة لسه مش موجودة في قاعدة البيانات، فالمرحلة مقفولة على الجامعة لحد تشغيل تحديث قاعدة البيانات."}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {stageOptions.map((option) => {
+                  const selected = form.stage === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!stageColumnsAvailable && option.value !== "university"}
+                      onClick={() => changeStage(option.value as Stage)}
+                      className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold leading-5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                        selected
+                          ? "border-violet-700 bg-violet-700 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
             <EligibilityPicker
-              label="السنوات الجامعية المؤهلة"
-              hint="سيبها فاضية لو التطبيق متاح لكل سنوات الجامعة والخريجين."
-              options={gradeOptions.university}
-              value={form.universityYears}
-              onChange={(universityYears) => update({ universityYears })}
+              label={
+                form.stage === "university"
+                  ? "السنوات الجامعية المؤهلة"
+                  : "الصفوف المؤهلة"
+              }
+              hint="سيبها فاضية لو التطبيق متاح لكل صفوف/سنوات المرحلة دي بس."
+              options={gradeOptions[form.stage]}
+              value={form.grades}
+              onChange={(grades) => update({ grades })}
             />
             <EligibilityPicker
-              label="الكليات المؤهلة"
-              hint="سيبها فاضية لو التطبيق متاح لكل الكليات."
-              options={facultyOptions}
-              value={form.faculties}
-              onChange={(faculties) => update({ faculties })}
-            />
-            <EligibilityPicker
-              label="أنظمة الجامعة المؤهلة"
-              hint="سيبها فاضية لو التطبيق متاح لكل أنظمة الجامعات."
-              options={educationSystemOptions.university}
+              label="أنظمة التعليم المؤهلة"
+              hint="سيبها فاضية لو التطبيق متاح لكل أنظمة المرحلة دي بس."
+              options={educationSystemOptions[form.stage]}
               value={form.educationSystems}
-              onChange={(educationSystems) => update({ educationSystems })}
+              onChange={changeSystems}
             />
+            {form.stage !== "youth" && (
+              <EligibilityPicker
+                label={
+                  form.stage === "university"
+                    ? "الكليات المؤهلة"
+                    : "المسارات المؤهلة"
+                }
+                hint="سيبها فاضية لو التطبيق متاح لكل مسارات/كليات المرحلة دي بس."
+                options={opportunityTrackOptions(
+                  form.stage,
+                  form.educationSystems,
+                )}
+                value={form.tracks}
+                onChange={(tracks) => update({ tracks })}
+              />
+            )}
           </div>
 
           <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
@@ -797,11 +738,35 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
                 </button>
               ))}
             </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["all", "كل المراحل"],
+                  ...stageOptions.map(
+                    (option) => [option.value, option.label] as const,
+                  ),
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={stageFilter === value}
+                  onClick={() => setStageFilter(value as Stage | "all")}
+                  className={`min-h-11 rounded-full border px-2.5 py-1 text-[13px] font-bold transition ${
+                    stageFilter === value
+                      ? "border-violet-700 bg-violet-700 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 </details>
           {loading ? (
             <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-600">
-              جاري تحميل تطبيقات الجامعة...
+              جاري تحميل التطبيقات...
             </p>
           ) : visibleApps.length === 0 ? (
             <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
@@ -812,21 +777,38 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
           ) : (
             <div className="mt-3 grid min-w-0 gap-2">
               {visibleApps.map((app) => {
+                const appStage = app.stage ?? "university";
+                const gradeValues =
+                  appStage === "university"
+                    ? [...new Set([...app.university_years, ...(app.grades ?? [])])]
+                    : (app.grades ?? []);
+                const trackValues =
+                  appStage === "university"
+                    ? [...new Set([...app.faculties, ...(app.tracks ?? [])])]
+                    : (app.tracks ?? []);
                 const years =
-                  app.university_years.length > 0
-                    ? optionLabels(gradeOptions.university, app.university_years).join("، ")
-                    : "كل السنوات";
+                  gradeValues.length > 0
+                    ? optionLabels(gradeOptions[appStage], gradeValues).join("، ")
+                    : "كل الصفوف/السنوات";
                 const faculties =
-                  app.faculties.length > 0
-                    ? optionLabels(facultyOptions, app.faculties).join("، ")
-                    : "كل الكليات";
+                  appStage === "youth"
+                    ? "بدون مسار"
+                    : trackValues.length > 0
+                      ? optionLabels(
+                          opportunityTrackOptions(
+                            appStage,
+                            app.education_systems,
+                          ),
+                          trackValues,
+                        ).join("، ")
+                      : "كل المسارات/الكليات";
                 const systems =
                   app.education_systems.length > 0
                     ? optionLabels(
-                        educationSystemOptions.university,
+                        educationSystemOptions[appStage],
                         app.education_systems,
                       ).join("، ")
-                    : "كل أنظمة الجامعة";
+                    : "كل أنظمة المرحلة";
                 const expanded = expandedId === app.id;
                 return (
                   <article
@@ -861,22 +843,7 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
                     {expanded && (
                       <div className="border-t border-slate-100 pb-1 pt-2">
                         <div className="flex min-w-0 items-start gap-2">
-                          {app.logo_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={app.logo_url}
-                              alt=""
-                              loading="lazy"
-                              className="h-9 w-9 shrink-0 rounded-xl border border-slate-100 object-contain"
-                            />
-                          ) : (
-                            <span
-                              aria-hidden="true"
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-sm font-extrabold text-violet-800"
-                            >
-                              {app.name.slice(0, 1)}
-                            </span>
-                          )}
+                          <DirectoryLogo name={app.name} logoUrl={app.logo_url} fallbackLogoUrl={officialFaviconUrl(app.website_url, app.registration_url, app.source_url)} className="h-9 w-9 rounded-xl text-sm" />
                           <div className="min-w-0 flex-1">
                             <p className="break-words text-xs font-bold text-violet-700">
                               {[app.provider, app.category].filter(Boolean).join(" • ")}
@@ -891,7 +858,8 @@ export function AdminUniversityApps({ adminId }: { adminId: string }) {
                           <div>
                             <dt className="inline font-extrabold text-slate-800">الأهلية: </dt>
                             <dd className="inline">
-                              {years} • {faculties} • {systems}
+                              {optionLabel(stageOptions, appStage)} • {years} •{" "}
+                              {faculties} • {systems}
                             </dd>
                           </div>
                           <div>

@@ -264,7 +264,8 @@ export default function UniversityAppsPage() {
                 key={app.id}
                 name={app.name}
                 brief={app.summary}
-                logoUrl={app.logo_url ?? officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
+                logoUrl={app.logo_url}
+                fallbackLogoUrl={officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
                 saved={savedIds.has(app.id)}
                 saveBusy={busyId === app.id}
                 onToggleSaved={() => void toggleSaved(app)}

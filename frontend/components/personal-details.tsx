@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { ProfileAvatar } from "@/components/profile-avatar";
+import { ProfileCompletenessBar } from "@/components/profile-completeness";
 import { profileAvatarColor, profileAvatarUrl, profileCompleteness, type Profile } from "@/lib/profile";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { governorateOptions, interestOptions } from "@/lib/taxonomy";
@@ -76,10 +78,12 @@ export function PersonalDetails({
   async function save() {
     if (!supabase || saving) return;
     if (institution.trim().length < 3) {
+      setNoteIsError(true);
       setNote(tr(`${institutionLabel} إلزامي، اكتبه كامل.`, `${institutionLabel} is required.`));
       return;
     }
     if (!governorate || !city.trim()) {
+      setNoteIsError(true);
       setNote(tr("اختار المحافظة واكتب المدينة أو المركز.", "Choose governorate and city."));
       return;
     }
@@ -159,24 +163,12 @@ export function PersonalDetails({
     <div className="grid min-w-0 gap-3">
       {showHeader && (
       <div className="flex items-center gap-2.5">
-        {photoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- user photo / data URL
-          <img src={photoUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span aria-hidden="true" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-black text-white ${AVATAR_BG[avatar] ?? AVATAR_BG.violet}`}>
-            {initials}
-          </span>
-        )}
+        <ProfileAvatar photoUrl={photoUrl} initials={initials} colorClass={AVATAR_BG[avatar] ?? AVATAR_BG.violet} className="h-11 w-11 text-[15px]" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-extrabold">
             {profile.first_name} {profile.last_name}
           </p>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100" aria-label={`${completeness}%`}>
-            <div className="h-full bg-teal-500 transition-all" style={{ width: `${completeness}%` }} />
-          </div>
-          <p className="mt-0.5 text-[12px] font-bold text-slate-500">
-            {tr(`اكتمال الملف ${completeness}%`, `Profile ${completeness}% complete`)}
-          </p>
+          <ProfileCompletenessBar value={completeness} className="mt-1" />
         </div>
       </div>
       )}

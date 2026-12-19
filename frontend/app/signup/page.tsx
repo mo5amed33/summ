@@ -237,6 +237,7 @@ export default function SignupPage() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete="new-password"
+              minLength={8}
               dir="ltr"
               required
             />
@@ -249,6 +250,7 @@ export default function SignupPage() {
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
               autoComplete="new-password"
+              minLength={8}
               dir="ltr"
               required
             />

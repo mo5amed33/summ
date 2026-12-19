@@ -394,7 +394,8 @@ export default function MinistryAppsPage() {
                 key={app.id}
                 name={name}
                 brief={summary}
-                logoUrl={app.logo_url ?? officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
+                logoUrl={app.logo_url}
+                fallbackLogoUrl={officialFaviconUrl(app.website_url, app.registration_url, app.source_url)}
                 saved={savedIds.has(app.id)}
                 saveBusy={busyId === app.id}
                 onToggleSaved={() => void toggleSaved(app)}

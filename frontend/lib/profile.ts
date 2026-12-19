@@ -2,6 +2,9 @@ import type { User } from "@supabase/supabase-js";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { isSegmentComplete, type Segment, type Stage } from "@/lib/taxonomy";
 
+export { profileCompleteness } from "@/lib/profile-completeness";
+export { friendlyAuthError } from "@/lib/auth-errors";
+
 export type Profile = {
   id: string;
   email: string | null;
@@ -119,25 +122,6 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
   return null;
 }
 
-/** Profile completeness % from real filled fields only. */
-export function profileCompleteness(profile: Profile | null): number {
-  if (!profile) return 0;
-  const checks = [
-    Boolean(profile.first_name?.trim() && profile.last_name?.trim()),
-    Boolean(profile.stage && profile.grade && profile.education_system),
-    Boolean(profile.institution_name?.trim()),
-    Boolean(profile.governorate),
-    Boolean(profile.city?.trim()),
-    Boolean(profile.birth_year),
-    (profile.interests?.length ?? 0) > 0,
-    (profile.skills?.length ?? 0) > 0,
-    Boolean(profileAvatarUrl(profile) || profile.avatar_style),
-    Boolean(profile.goal),
-    Boolean(profile.bio?.trim()),
-  ];
-  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-}
-
 /**
  * Creates the student's profile row on first authenticated access.
  * This also covers email-confirmation signups, where no session exists at
@@ -192,50 +176,3 @@ export async function routeAfterAuth(): Promise<string> {
   return destinationForProfile(profile);
 }
 
-export function friendlyAuthError(message: string, code?: string) {
-  const normalized = message.toLowerCase();
-  const cooldown = normalized.match(/after (\d+) seconds?/);
-  if (
-    code === "over_email_send_rate_limit" ||
-    normalized.includes("for security purposes") ||
-    normalized.includes("only request this after")
-  ) {
-    return cooldown
-      ? `لأسباب أمنية، استنى ${cooldown[1]} ثانية قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.`
-      : "لأسباب أمنية، استنى دقيقة قبل ما تطلب رسالة تأكيد تانية. راجع البريد الوارد والرسائل غير المرغوبة (Spam) والعروض الترويجية الأول.";
-  }
-  if (
-    normalized.includes("token has expired") ||
-    normalized.includes("otp expired") ||
-    code === "otp_expired"
-  ) {
-    return "كود التأكيد انتهت صلاحيته. اطلب كود جديد واستخدم أحدث رسالة وصلتك.";
-  }
-  if (
-    normalized.includes("invalid token") ||
-    normalized.includes("token is invalid") ||
-    normalized.includes("invalid otp") ||
-    code === "otp_invalid"
-  ) {
-    return "كود التأكيد غير صحيح. راجع الـ8 أرقام من أحدث رسالة وحاول تاني، أو اضغط رابط التأكيد في الرسالة.";
-  }
-  if (normalized.includes("invalid login credentials")) {
-    return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
-  }
-  if (normalized.includes("email not confirmed")) {
-    return "لازم تأكد بريدك الإلكتروني الأول من الرسالة اللي وصلتك.";
-  }
-  if (normalized.includes("user already registered")) {
-    return "في حساب مسجل بالبريد ده. جرّب تسجيل الدخول.";
-  }
-  if (normalized.includes("password")) {
-    return "كلمة المرور مش مطابقة لشروط الأمان. اختر كلمة مرور أقوى.";
-  }
-  if (normalized.includes("rate limit") || code === "over_request_rate_limit") {
-    return "حصلت محاولات كتير في وقت قصير. استنى دقيقة على الأقل وحاول مرة واحدة بس، وراجع Spam والعروض الترويجية.";
-  }
-  if (normalized.includes("error sending") || normalized.includes("smtp")) {
-    return "تعذر إرسال رسالة التأكيد دلوقتي. جرّب إعادة الإرسال بعد دقيقة، ولو استمرت المشكلة كلّم إدارة SUMM.";
-  }
-  return "حصلت مشكلة غير متوقعة. حدّث الصفحة وحاول تاني، ولو استمرت المشكلة كلّم إدارة SUMM.";
-}

@@ -58,10 +58,11 @@ export type MinistryApp = {
   last_verified_at: string | null;
   status: "draft" | "published" | "archived";
   sort_order: number;
+  updated_at?: string;
 };
 
 export const ministryAppColumns =
-  "id,slug,ministry_code,name_ar,name_en,provider_ar,provider_en,summary_ar,summary_en,description_ar,description_en,category,logo_url,website_url,registration_url,android_url,ios_url,pricing_model,price_note_ar,price_note_en,stage,grades,education_systems,tracks,registration_steps_ar,registration_steps_en,requirements_ar,requirements_en,source_url,verified,last_verified_at,status,sort_order";
+  "id,slug,ministry_code,name_ar,name_en,provider_ar,provider_en,summary_ar,summary_en,description_ar,description_en,category,logo_url,website_url,registration_url,android_url,ios_url,pricing_model,price_note_ar,price_note_en,stage,grades,education_systems,tracks,registration_steps_ar,registration_steps_en,requirements_ar,requirements_en,source_url,verified,last_verified_at,status,sort_order,updated_at";
 
 export const ministryOptions: Array<{
   value: MinistryCode;

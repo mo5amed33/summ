@@ -77,6 +77,9 @@ async def generate_grounded_answer(
     prompt: str,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    json_response: bool = False,
+    max_output_tokens: int | None = None,
+    temperature: float | None = None,
 ) -> GeminiResult:
     """
     Call Gemini only with a server-side key.
@@ -91,12 +94,32 @@ async def generate_grounded_answer(
         return GeminiResult(answer=None, model=model, unavailable_reason="not_configured")
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    generation_config: dict[str, Any] = {
+        "temperature": max(
+            0.0,
+            min(
+                settings.gemini_temperature
+                if temperature is None else temperature,
+                1.0,
+            ),
+        ),
+        # Callers may only tighten the configured output cap (cost
+        # control for classification), never raise it past settings.
+        "maxOutputTokens": max(
+            1,
+            min(
+                settings.gemini_max_output_tokens,
+                max_output_tokens
+                if max_output_tokens is not None
+                else settings.gemini_max_output_tokens,
+            ),
+        ),
+    }
+    if json_response:
+        generation_config["responseMimeType"] = "application/json"
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": max(0.0, min(settings.gemini_temperature, 1.0)),
-            "maxOutputTokens": settings.gemini_max_output_tokens,
-        },
+        "generationConfig": generation_config,
     }
     try:
         async with httpx.AsyncClient(

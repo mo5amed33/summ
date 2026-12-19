@@ -1,0 +1,20 @@
+id,issue,severity,component,status,evidence,validation
+DB-1,Ministry 62 live vs 74 SQL,P1,database,BLOCKED,diagnostics SQL ready (slug-level expected 74/70 vs live); not run live,"run SUMM-phase2-diagnostics.sql in Supabase, export CSV"
+DB-2,Helpful eng-Y1 38 vs 30,P1,database,BLOCKED,expected eng-Y1 30 slug list embedded; youth-leak check in diagnostics; not run live,diagnostics run
+DB-3,85 rows +16 slugs not in migrations,P1,database,PARTIALLY FIXED,85=44+30+11 +16 slugs enumerated in diagnostics; fold-in pending live read,diagnostics then migration fold-in
+DB-4,005 partial / 006 / 007 live state,P1,database,PARTIALLY FIXED,"browser ran 202612180005/006/007 (engagement/helpful/profile) NOT 190005/007; 190005 enabled-6 only, 190007+190008 not live, 190006 unproven","diagnostics identity checks, then run 190005 full>190006 verify>190007>190008"
+SRC-1,MCIT/ITIDA robots unreachable,P1,discovery,BLOCKED,MCIT/ITIDA robots unreachable audit env; workflow now has named-source dry_run input,"push, run named dry-run batch on GitHub runner"
+SRC-2,JS shells debi/iti/pvtd/deci/depi,P2,discovery,"FIXED, NOT FULLY VERIFIED","JS-shell (0-4 links, nothing relevant) feed/sitemap fallback in code: declared feed links, robots Sitemap, well-known paths, sitemap-index one level; same allowed domains/robots/page budget",140 backend tests; live dry-run per shell source still needed
+SRC-3,Workflow cap 20<25 enabled,P1,workflow,"FIXED, NOT FULLY VERIFIED",40/120 caps + fail-fast + dry_run/sources inputs (manual default dry); YAML/simulated args verified,push + runner execution
+SRC-4,EBI paid; FRA/EGTAP/MOA/UNICEF unverified,P2,sources,NOT FIXED,EBI paid 950 EGP stays disabled; FRA/EGTAP/MOA/UNICEF disabled pending named dry-run,named dry-runs after push
+P-1,Closed/expired pre-filter,P1,parser,VERIFIED FIXED,listing_lifecycle_block before detail fetch,116 tests
+P-2,Annual edition/tombstone,P1,dedupe,"FIXED, NOT FULLY VERIFIED","migration 202612190008 tombstone historical deadline (idempotent, backfill nulls only, trigger preserves known) + edition compare + legacy-select fallback",140 backend tests + SQL parse; migration not run live
+P-3,Same-title distinct courses merged,P1,dedupe,VERIFIED FIXED,"course identity scoping, www/session norm",tests
+P-4,Category precedence,P2,parser,VERIFIED FIXED,"form>topic, head noun",tests
+P-5,Whole-body contamination,P1,parser,"FIXED, NOT FULLY VERIFIED","sentence-scoped lead, chrome/footer sentence drop, related/other/footer tail cuts, lead-anchored cross-stage, competing-deadline flag + lead-anchored choice",140 backend tests incl adversarial footer/cross-stage/competing
+P-6,Snapshot caps 1000/5000,P2,discovery,"FIXED, NOT FULLY VERIFIED","cap+1 sentinel pagination 5000/5000/10000, truncation run warning + partial status, short-page probe, usage paginated",140 backend tests incl exact-cap boundaries
+P-7,Parser deadline/free/age/academic/etc,P2,parser,VERIFIED FIXED,regressions added,116 tests
+AI-1,Gemini cost/prioritisation,P2,gemini,"FIXED, NOT FULLY VERIFIED","collect-all then deterministic global priority order within per-run+daily budget; dry-run never, cache, unchanged, validation preserved",140 backend tests incl budget exhaustion/cache/provider error
+ADM-1,Admin edit stale computed,P1,admin,VERIFIED FIXED,frontend recompute + DB trigger 007,42 tests + PG stub
+ADM-2,Helpful-apps stage/grades/tracks editing,P1,admin,"FIXED, NOT FULLY VERIFIED",pure editing lib extracted +17 tests cross-stage/concurrency/stale; frontend 59/59 typecheck build,live UI edit after deploy
+COV-1,12/20 faculties zero specific; youth/secondary gaps,P2,coverage,NOT FIXED,"measured: 12/20 faculties zero specific, youth 8/8 learning, secondary 0 track/system-restricted; SUMM-COVERAGE-GAP.md","verified new sources/content, no invention"

@@ -9,6 +9,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  applyValidationMessage,
+  clearValidationMessage,
+} from "@/lib/validation";
 
 export type Language = "ar" | "en";
 
@@ -40,6 +44,23 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = language;
     document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+  }, [language]);
+
+  // Native validation bubbles follow the browser language, not the
+  // page's; replace them with Arabic/English matching the UI language
+  // for every form (auth, onboarding, workspace, admin) at once.
+  useEffect(() => {
+    const onInvalid = (event: Event) =>
+      applyValidationMessage(event.target, language);
+    const onEdit = (event: Event) => clearValidationMessage(event.target);
+    document.addEventListener("invalid", onInvalid, true);
+    document.addEventListener("input", onEdit, true);
+    document.addEventListener("change", onEdit, true);
+    return () => {
+      document.removeEventListener("invalid", onInvalid, true);
+      document.removeEventListener("input", onEdit, true);
+      document.removeEventListener("change", onEdit, true);
+    };
   }, [language]);
 
   const setLanguage = useCallback((next: Language) => {

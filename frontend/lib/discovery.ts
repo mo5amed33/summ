@@ -6,6 +6,16 @@ import {
   type Stage,
 } from "@/lib/taxonomy";
 import { cairoDateKey } from "@/lib/dates";
+import {
+  candidateIsFree,
+  recomputeCandidateComputed,
+  type CandidateComputedInput,
+} from "@/lib/discovery-computed";
+
+export {
+  computeMissingFields,
+  recomputeCandidateComputed,
+} from "@/lib/discovery-computed";
 
 /**
  * Opportunity-discovery contract (admin review queue).
@@ -470,6 +480,16 @@ export const candidateValidationLabels: Record<
   },
 };
 
+/** YYYY-MM-DD shape AND a real calendar date (2026-02-31 is invalid). */
+export function isRealDateKey(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
 export function isExpiredDeadline(deadline: string, today = new Date()) {
   if (!deadline) return false;
   // Egyptian calendar day, not UTC.
@@ -526,7 +546,7 @@ export function validateCandidateDraft(
   }
 
   if (forApproval && !draft.deadline) errors.push("deadline_required");
-  if (draft.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(draft.deadline)) {
+  if (draft.deadline && !isRealDateKey(draft.deadline)) {
     errors.push("deadline_invalid");
   } else if (
     forApproval &&
@@ -550,7 +570,37 @@ export function validateCandidateDraft(
   return errors;
 }
 
-/** Candidate-row payload for the edited fields (status handled by caller). */
+function computedInputFromDraft(
+  draft: CandidateDraft,
+  candidate: OpportunityCandidate,
+): CandidateComputedInput {
+  return {
+    title: draft.title,
+    provider: draft.provider,
+    description: draft.description,
+    category: draft.category,
+    stage: draft.stage,
+    grades: draft.grades,
+    deadline: draft.deadline,
+    applicationUrl: draft.applicationUrl,
+    sourceUrl: draft.sourceUrl,
+    requirements: draft.requirements,
+    isFree: candidateIsFree(candidate.evidence),
+    confidence: normalizedConfidence(candidate.confidence),
+    warnings: candidate.warnings ?? [],
+    originalTitle: candidate.title ?? "",
+  };
+}
+
+/**
+ * Candidate-row payload for the edited fields (status handled by caller).
+ * Derived review fields (evidence.missing_fields/_ar, quality_label_ar,
+ * priority_score, missing_* warnings) are recomputed from the edited
+ * draft in the same write so they can never go stale after an admin
+ * edit; the rest of the extraction evidence is preserved untouched.
+ * Migration 202612190007 adds the same recomputation as a DB trigger
+ * for writes that bypass this UI.
+ */
 export function candidateDraftPayload(
   draft: CandidateDraft,
   candidate: OpportunityCandidate,
@@ -561,17 +611,33 @@ export function candidateDraftPayload(
     pruned.requirements,
     candidate.requirements,
   );
+  const computed = recomputeCandidateComputed(
+    computedInputFromDraft(pruned, candidate),
+    cairoDateKey(new Date()),
+  );
+  const evidence =
+    candidate.evidence && typeof candidate.evidence === "object"
+      ? { ...(candidate.evidence as Record<string, unknown>) }
+      : {};
+  evidence.missing_fields = computed.missingFields;
+  evidence.missing_fields_ar = computed.missingFieldsAr;
+  evidence.quality_label_ar = computed.qualityLabelAr;
+  evidence.priority_score = computed.priorityScore;
+  evidence.admin_edited_at = new Date().toISOString();
+  const unique = (values: string[]) => [...new Set(values)];
   return {
     title: pruned.title.trim(),
     provider: optionalText(pruned.provider),
     description: optionalText(pruned.description),
     category: pruned.category || null,
     stage: pruned.stage || null,
-    grades: pruned.grades,
-    education_systems: pruned.educationSystems,
-    tracks: pruned.stage === "youth" ? [] : pruned.tracks,
-    interests: pruned.interests,
-    governorates: pruned.governorates,
+    grades: unique(pruned.grades),
+    education_systems: unique(pruned.educationSystems),
+    tracks: pruned.stage === "youth" ? [] : unique(pruned.tracks),
+    interests: unique(pruned.interests),
+    governorates: unique(pruned.governorates),
+    warnings: computed.warnings,
+    evidence,
     deadline: pruned.deadline || null,
     // opportunity_candidates.application_url is nullable, but its check
     // constraint rejects an empty string because it is not an https URL.
@@ -1152,20 +1218,23 @@ export function sourceFailureCounts(
   return counts;
 }
 
-export function candidateQualityLabel(candidate: {confidence:number|null; deadline:string|null; stage:string|null; application_url:string|null; description:string|null; evidence:unknown; warnings:string[]|null}) {
-  const ev = (candidate.evidence && typeof candidate.evidence === "object") ? candidate.evidence as Record<string,unknown> : {};
-  if (typeof ev.quality_label_ar === "string") return ev.quality_label_ar;
-  if ((candidate.warnings||[]).includes("old_or_report_content")) return "قديمة محتملة";
-  if (!candidate.deadline) return "ناقصها موعد";
-  if (!candidate.stage) return "ناقصها مرحلة";
-  if (!candidate.application_url) return "ناقصها رابط تقديم";
-  if (!candidate.description) return "ناقصها وصف";
-  return (normalizedConfidence(candidate.confidence) ?? 0) >= 60 ? "جاهزة" : "محتاجة مراجعة";
+/**
+ * Quality label / priority are computed live from the candidate's
+ * current fields, never read back from evidence: rows edited before
+ * the recompute-on-edit fix (or whose deadline has since approached)
+ * would otherwise keep a stale «ناقصها موعد»/score in the queue.
+ */
+function liveComputed(candidate: OpportunityCandidate) {
+  return recomputeCandidateComputed(
+    computedInputFromDraft(draftFromCandidate(candidate), candidate),
+    cairoDateKey(new Date()),
+  );
 }
-export function candidatePriority(candidate: {confidence:number|null; deadline:string|null; evidence:unknown}) {
-  const ev = (candidate.evidence && typeof candidate.evidence === "object") ? candidate.evidence as Record<string,unknown> : {};
-  if (typeof ev.priority_score === "number") return ev.priority_score;
-  let score = normalizedConfidence(candidate.confidence) ?? 0;
-  if (candidate.deadline) { const days = Math.round((new Date(candidate.deadline+"T12:00:00").getTime()-Date.now())/86400000); if (days>=0) score += Math.max(0,30-Math.min(days,30)); }
-  return score;
+
+export function candidateQualityLabel(candidate: OpportunityCandidate) {
+  return liveComputed(candidate).qualityLabelAr;
+}
+
+export function candidatePriority(candidate: OpportunityCandidate) {
+  return liveComputed(candidate).priorityScore;
 }

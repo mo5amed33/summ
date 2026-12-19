@@ -18,11 +18,22 @@ Safety contract (see docs/OPPORTUNITY_DISCOVERY.md):
 * Gemini enrichment is optional and opt-in, runs only AFTER dedupe
   (duplicates/tombstones/exact rediscoveries never consume it), and is
   bounded by a per-run cap plus a persisted daily cap
-  (DISCOVERY_GEMINI_DAILY_LIMIT, Africa/Cairo day). Its JSON is validated
+  (DISCOVERY_GEMINI_DAILY_LIMIT, Africa/Cairo day). When budget can be
+  spent, candidates from every source are collected first and enriched
+  in one deterministic global priority order (AI-1); dry runs never
+  call Gemini or record usage. Its JSON is validated
   against the SUMM taxonomy allowlists, and deadline/eligibility values
   are only accepted when the same fact is explicitly present in the
   source excerpt. Any Gemini failure falls back to the deterministic
   candidate.
+* Dedupe snapshots are paged with a cap+1 sentinel: truncation at a
+  cap is a run warning (partial status), never silent (P-6).
+  Tombstones carry the rejected candidate's historical deadline
+  (migration 202612190008) so a newer annual edition is not blocked
+  by an older rejection (P-2). HTML sources that answer like JS
+  shells (0-4 links, nothing relevant) fall back to declared/robots/
+  well-known feed and sitemap listings on the same allowed domains,
+  inside the same page budget (SRC-2).
 * Price/free, age, and nationality constraints are extracted
   deterministically from explicit text into candidate fields, mirrored
   into evidence (jsonb; no schema column yet) with warnings. SUMM lists
@@ -40,6 +51,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
 import unicodedata
+from email.utils import parsedate_to_datetime
+from html import unescape as html_unescape
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -230,6 +243,12 @@ def classify_source_error(message: str | None) -> tuple[str, str]:
         return ("parse_error", "تعذر تحليل محتوى المصدر.")
     if "candidate save failed" in lowered:
         return ("candidate_save_failed", "تعذر حفظ مرشح من هذا المصدر.")
+    if "snapshot truncated" in lowered:
+        return (
+            "snapshot_truncated",
+            "بلغت لقطة منع التكرار حدها الأقصى؛ قد لا تظهر عناصر أقدم "
+            "في فحص التكرار لهذا التشغيل.",
+        )
     if "supabase" in lowered or "store" in lowered:
         return ("store_error", "تعذر الوصول إلى مخزن بيانات الاكتشاف.")
     if "exceeded" in lowered and "byte" in lowered:
@@ -341,6 +360,13 @@ class RawItem:
     title: str
     url: str
     description: str = ""
+    # Feed/sitemap publication date when explicitly present; used only
+    # as lifecycle evidence (never as a deadline).
+    published_at: date | None = None
+    # How this item was found when it did not come from the source's
+    # configured listing parser: "feed" / "sitemap" for the JS-shell
+    # alternate-listing fallback (SRC-2), "" otherwise.
+    discovery_via: str = ""
 
 
 @dataclass
@@ -479,6 +505,16 @@ class RunSummary:
     gemini_used: int = 0
     gemini_skipped_duplicate: int = 0
     gemini_skipped_daily_cap: int = 0
+    gemini_skipped_cache: int = 0
+    gemini_skipped_low_priority: int = 0
+    # Eligible candidates the per-run Gemini budget did not reach
+    # (global priority order, AI-1); distinct from the daily cap.
+    gemini_skipped_budget: int = 0
+    # Dedupe snapshot truncation is never silent (P-6): one entry per
+    # snapshot that hit its cap with more rows behind it.
+    snapshot_warnings: list[str] = field(default_factory=list)
+    # JS-shell alternate feed/sitemap listings tried (SRC-2).
+    alternate_listings: list[dict[str, Any]] = field(default_factory=list)
     timed_out: bool = False
     sources_timed_out: int = 0
     deadline_seconds: float | None = None
@@ -600,6 +636,10 @@ def clean_navigation_text(value: str | None) -> str:
 
 _TRACKING_PARAMS = {
     "fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source", "campaign",
+    # Session ids identify a visit, not an announcement/course; keeping
+    # them would defeat dedupe and revive tombstoned items.
+    "sessionid", "session_id", "phpsessid", "jsessionid", "sid",
+    "session", "aspsessionid", "cfid", "cftoken",
 }
 
 
@@ -611,9 +651,16 @@ def normalize_url(value: str | None) -> str | None:
     if parts.scheme.lower() != "https" or not parts.hostname:
         return None
     host = parts.hostname.lower()
+    if host.startswith("www."):
+        host = host[4:]
     port = parts.port
     netloc = host if port in (None, 443) else f"{host}:{port}"
     path = re.sub(r"/{2,}", "/", parts.path or "/")
+    # /index.html and / are the same landing page; index.php is kept
+    # when it carries routing query params (e.g. Moodle categories),
+    # which the sorted query below still distinguishes.
+    if path.lower().endswith(("/index.html", "/index.htm")):
+        path = path[: -len("index.html")] if path.lower().endswith("index.html") else path[: -len("index.htm")]
     if len(path) > 1:
         path = path.rstrip("/")
     query = [
@@ -645,6 +692,10 @@ GENERIC_TITLES = {
     "تفاصيل الدوره", "تفاصيل الدورة", "المقرر الدراسي", "course",
     "اقرا المزيد", "اقرأ المزيد", "read more", "learn more",
     "التسجيل", "register", "apply", "قدم الان", "قدّم الآن",
+    "سجل الان", "سجل الآن", "سجّل الآن", "التقديم", "استمارة التقديم",
+    "اضغط هنا", "انقر هنا", "click here", "المزيد", "عرض التفاصيل",
+    "التفاصيل", "details", "apply here", "التسجيل هنا", "قدم هنا",
+    "سجل هنا", "register here", "join now", "انضم الآن", "اشترك الآن",
 }
 
 _TITLE_PREFIXES = (
@@ -701,7 +752,9 @@ def is_generic_title(value: str | None) -> bool:
 OPEN_CALL_CUES = (
     "فتح باب التقديم", "فتح باب التسجيل", "باب التقديم مفتوح",
     "التسجيل مفتوح", "دعوة للتقديم", "قدّم الآن", "قدم الآن",
-    "سجل الآن", "سجّل الآن", "applications open", "apply now",
+    "سجل الآن", "سجّل الآن", "التسجيل متاح", "التقديم متاح",
+    "applications open", "applications are open", "apply now",
+    "registration is open",
     "call for applications", "registration open", "now accepting",
     "opens applications", "invites applications",
 )
@@ -713,6 +766,17 @@ CLOSED_EVENT_CUES = (
     "concluded", "concluding", "closing ceremony", "closing session",
     "winners announced", "announces winners", "award ceremony",
     "awards ceremony", "final phase of", "wraps up", "wrapped up",
+)
+
+CLOSED_REGISTRATION_CUES = (
+    "انتهى التسجيل", "انتهي التسجيل", "انتهى التقديم", "انتهي التقديم",
+    "تم غلق باب التقديم", "تم إغلاق باب التقديم", "تم اغلاق باب التسجيل",
+    "باب التقديم مغلق", "باب التسجيل مغلق",
+    "التسجيل مغلق", "التقديم مغلق", "انتهت فترة التقديم",
+    "انتهت فترة التسجيل", "registration closed", "applications closed",
+    "application closed", "registration is closed",
+    "applications are closed", "deadline has passed",
+    "submissions closed", "no longer accepting applications",
 )
 
 REPORT_CONTENT_CUES = (
@@ -739,6 +803,26 @@ def open_call_hits(title: str, text: str = "") -> list[str]:
     return _cue_hits(f"{title}\n{text}", OPEN_CALL_CUES)
 
 
+def closed_registration_hits(title: str, text: str = "") -> list[str]:
+    # Future tense ("يغلق باب التسجيل يوم 12 يناير" = closes ON that
+    # date) is a deadline announcement, not a closed call.
+    normalized = normalize_text(f"{title}\n{text}")
+    hits = []
+    for cue in CLOSED_REGISTRATION_CUES:
+        needle = normalize_text(cue)
+        start = 0
+        while True:
+            index = normalized.find(needle, start)
+            if index < 0:
+                break
+            before = normalized[index - 1] if index else ""
+            if not before or before not in "يتسن":
+                hits.append(cue)
+                break
+            start = index + 1
+    return hits
+
+
 def is_closed_event_announcement(
     title: str,
     text: str = "",
@@ -746,8 +830,11 @@ def is_closed_event_announcement(
     deadline: date | None = None,
     today: date | None = None,
 ) -> bool:
-    """Closed-event news is excluded unless a future open call is explicit."""
-    if not closed_event_hits(title, text):
+    """Closed-event/registration news is excluded unless a future
+    open call is explicit (a reopened annual edition survives)."""
+    if not closed_event_hits(title, text) and not closed_registration_hits(
+        title, text
+    ):
         return False
     current = today or cairo_today()
     return not (
@@ -778,6 +865,8 @@ def candidate_quality(draft: "CandidateDraft", *, today: date | None = None) -> 
     """Admin priority label + score; ready first, then near deadline."""
     current = today or cairo_today()
     missing = set(draft.missing_fields or compute_missing_fields(draft))
+    if draft.deadline is not None and draft.deadline < current:
+        return "منتهية", -100
     if "old_or_report_content" in draft.warnings:
         return "قديمة محتملة", -100
     score = draft.confidence
@@ -792,18 +881,53 @@ def candidate_quality(draft: "CandidateDraft", *, today: date | None = None) -> 
     return "محتاجة مراجعة", score
 
 
+# Detail-page paths whose ?id= identifies one course/training/programme
+# (Moodle /course/view.php, ITI-style /training/view.php, ...). Such an
+# item is relevant by construction, like a Moodle course link.
+_COURSE_PATH_CUES = (
+    "course", "training", "programme", "program", "workshop",
+)
+# Query params that identify one announcement/item on a shared path.
+# Two same-title items differing only by one of these are distinct
+# items (distinct courses/cohorts), never one duplicate.
+_ID_QUERY_PARAMS = (
+    "id", "courseid", "course_id", "programid", "program_id",
+    "trainingid", "training_id", "itemid", "item_id", "nid", "node",
+)
+
+
 def course_identity(url: str | None) -> str | None:
-    """Stable Moodle/course identity, independent of tracking parameters."""
+    """Stable course/training identity, independent of tracking params."""
     normalized = normalize_url(url)
     if not normalized:
         return None
     parts = urlsplit(normalized)
     query = dict(parse_qsl(parts.query, keep_blank_values=True))
     course_id = query.get("id") or query.get("courseid") or query.get("course_id")
-    if course_id and (
-        "/course/" in parts.path or "course" in parts.path.casefold()
-    ):
+    path = parts.path.casefold()
+    if course_id and any(cue in path for cue in _COURSE_PATH_CUES):
         return f"{parts.hostname}{parts.path}?id={course_id}"
+    return None
+
+
+def item_identity(url: str | None) -> str | None:
+    """Distinct-item identity for dedupe: course identity, or any
+    id-like query param on a shared path (``/view.php?id=1`` vs
+    ``?id=2`` are two announcements even with the same title)."""
+    identity = course_identity(url)
+    if identity:
+        return identity
+    normalized = normalize_url(url)
+    if not normalized:
+        return None
+    parts = urlsplit(normalized)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    ids = [
+        f"{name}={query[name]}" for name in _ID_QUERY_PARAMS
+        if query.get(name)
+    ]
+    if ids:
+        return f"{parts.hostname}{parts.path}?{'&'.join(ids)}"
     return None
 
 
@@ -847,22 +971,33 @@ _MONTHS = {
     "يناير": 1, "فبراير": 2, "مارس": 3, "ابريل": 4, "أبريل": 4, "مايو": 5,
     "يونيو": 6, "يوليو": 7, "اغسطس": 8, "أغسطس": 8, "سبتمبر": 9,
     "اكتوبر": 10, "أكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12,
+    "كانون الثاني": 1, "شباط": 2, "آذار": 3, "نيسان": 4, "أيار": 5,
+    "حزيران": 6, "تموز": 7, "آب": 8, "أيلول": 9, "تشرين الأول": 10,
+    "تشرين الثاني": 11, "كانون الأول": 12,
 }
 _MONTH_ALT = "|".join(sorted((re.escape(m) for m in _MONTHS), key=len, reverse=True))
 
 _DATE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("iso", re.compile(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b")),
+    ("ymd_slash", re.compile(r"\b(20\d{2})/(\d{1,2})/(\d{1,2})\b")),
+    (
+        "day_of_month_year",
+        re.compile(
+            rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of|من)\s+({_MONTH_ALT})\.?,?\s+(20\d{{2}})\b",
+            re.IGNORECASE,
+        ),
+    ),
     ("dmy_slash", re.compile(r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2})\b")),
     (
         "day_month_year",
         re.compile(
-            rf"\b(\d{{1,2}})\s+({_MONTH_ALT})\s+(20\d{{2}})\b", re.IGNORECASE
+            rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_ALT})\.?,?\s+(20\d{{2}})\b", re.IGNORECASE
         ),
     ),
     (
         "month_day_year",
         re.compile(
-            rf"\b({_MONTH_ALT})\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(20\d{{2}})\b",
+            rf"\b({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(20\d{{2}})\b",
             re.IGNORECASE,
         ),
     ),
@@ -871,10 +1006,25 @@ _DATE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 _DEADLINE_CUES = (
     "deadline", "closing date", "apply by", "applications close",
     "last day to apply", "submission deadline", "registration closes",
+    "apply before", "applications close on", "registration closes on",
     "اخر موعد", "آخر موعد", "الموعد النهائي", "موعد نهائي",
     "ينتهي التقديم", "انتهاء التقديم", "غلق باب التقديم", "إغلاق باب التقديم",
-    "اغلاق باب التقديم", "حتى يوم", "حتي يوم", "التقديم حتى", "التقديم حتي",
+    "اغلاق باب التقديم", "التقديم حتى", "التقديم حتي",
     "يغلق باب", "آخر يوم للتقديم", "اخر يوم للتقديم",
+    "الموعد الأخير", "الموعد الاخير", "ينتهي التسجيل", "انتهاء التسجيل",
+    "آخر موعد للتسجيل", "اخر موعد للتسجيل", "تم تمديد", "مد فترة التقديم",
+    "يغلق التسجيل", "يغلق التقديم", "غلق التسجيل", "إغلاق التسجيل",
+    "اخر يوم للتسجيل", "آخر يوم للتسجيل", "موعد إغلاق", "موعد اغلاق",
+    "registration deadline", "closes on", "closing on",
+    "submit by", "applications must be submitted by",
+    "no later than", "last date to apply", "last date to register",
+    "last date for submission", "registration ends", "application ends",
+    "applications end", "must be received by", "received by",
+    "due date", "due by", "closes at", "closing deadline",
+    "آخر أجل", "اخر أجل", "الأجل النهائي", "موعد أقصاه", "موعد اقصاه",
+    "في موعد أقصاه", "أقصى موعد", "اقصى موعد", "ينتهي باب التسجيل",
+    "ينتهي باب التقديم", "يغلق باب التسجيل", "يغلق باب التقديم",
+    "نهاية فترة التسجيل", "نهاية فترة التقديم",
 )
 
 
@@ -895,12 +1045,18 @@ def find_explicit_dates(text: str) -> list[tuple[date, str, int]]:
         for match in pattern.finditer(cleaned):
             groups = match.groups()
             parsed: date | None = None
-            if kind == "iso":
+            if kind in ("iso", "ymd_slash"):
                 parsed = _valid_date(int(groups[0]), int(groups[1]), int(groups[2]))
             elif kind == "dmy_slash":
-                # Egyptian convention is day/month/year.
+                # Egyptian convention is day/month/year; fall back to
+                # US month/day only when day/month is impossible
+                # (e.g. Deadline: 02/15/2027).
                 parsed = _valid_date(int(groups[2]), int(groups[1]), int(groups[0]))
-            elif kind == "day_month_year":
+                if parsed is None:
+                    parsed = _valid_date(
+                        int(groups[2]), int(groups[0]), int(groups[1])
+                    )
+            elif kind in ("day_month_year", "day_of_month_year"):
                 month = _MONTHS.get(groups[1].casefold()) or _MONTHS.get(groups[1])
                 if month:
                     parsed = _valid_date(int(groups[2]), month, int(groups[0]))
@@ -914,26 +1070,135 @@ def find_explicit_dates(text: str) -> list[tuple[date, str, int]]:
     return sorted(found, key=lambda item: item[2])
 
 
-def extract_deadline(text: str) -> tuple[date | None, str | None]:
+_EXTENSION_CUES = (
+    "تم تمديد", "مد فترة التقديم", "تمديد فترة التقديم", "تمديد التقديم",
+    "extended", "extension", "deadline extended",
+)
+# Only an explicit early-vs-final statement counts; bare "الموعد
+# النهائي" is just the ordinary word for a deadline and must not let a
+# neighbour's later date outrank this announcement's own.
+_FINAL_DEADLINE_CUES = ("final deadline",)
+
+
+@dataclass
+class _CuedDeadline:
+    value: date
+    matched: str
+    offset: int
+    is_range_start: bool = False
+    is_extension: bool = False
+    is_final: bool = False
+
+
+def _cued_deadlines(text: str) -> list[_CuedDeadline]:
+    """Explicit dates that sit next to a deadline cue, in text order."""
+    cleaned = (text or "").translate(_ARABIC_DIGITS)
+    lowered = cleaned.casefold()
+    explicit = find_explicit_dates(cleaned)
+    cued: list[_CuedDeadline] = []
+    for index, (value, matched, offset) in enumerate(explicit):
+        # Cue must precede the date (or follow within 25 chars, as in
+        # "15 فبراير آخر موعد"); a distant later cue belongs to another
+        # date/event and must not turn an event date into a deadline.
+        window = lowered[max(0, offset - 120): offset + len(matched) + 25]
+        window_norm = normalize_text(window)
+        range_cue = (
+            ("التقديم" in window or "التسجيل" in window)
+            and ("حتى" in window or "حتي" in window_norm)
+            and offset > 0
+        )
+        if not range_cue and not any(
+            cue in window or normalize_text(cue) in window_norm
+            for cue in _DEADLINE_CUES
+        ):
+            continue
+        before = lowered[max(0, offset - 30):offset]
+        after = lowered[offset + len(matched): offset + len(matched) + 40]
+        # "التقديم من 1 يناير حتى 15 فبراير": the first date is the
+        # opening of the window, not the deadline.
+        is_range_start = bool(
+            re.search(r"(?:من|from)\s*$", before.strip() + " ")
+            or re.search(r"(?:^|\s)(?:من|from)\s+(?:يوم\s+)?$", before)
+        ) and bool(
+            re.search(r"^\s*(?:حتى|حتي|إلى|الى|to|until|–|-)\b", after)
+            or "حتى" in after or "حتي" in normalize_text(after)
+        ) and index + 1 < len(explicit)
+        cued.append(_CuedDeadline(
+            value=value, matched=matched, offset=offset,
+            is_range_start=is_range_start,
+            is_extension=any(
+                cue in window or normalize_text(cue) in window_norm
+                for cue in _EXTENSION_CUES
+            ),
+            is_final=any(
+                cue in window or normalize_text(cue) in window_norm
+                for cue in _FINAL_DEADLINE_CUES
+            ),
+        ))
+    return cued
+
+
+def competing_deadlines(text: str) -> list[date]:
+    """Distinct cued deadlines that genuinely compete (P-5).
+
+    Range starts and extension/final explanations resolve to one
+    operative date and do not compete; two unrelated cued deadlines
+    (this announcement's plus a neighbour's that leaked into the
+    scoped text) do, and the candidate must stay in admin review.
+    """
+    cued = [c for c in _cued_deadlines(text) if not c.is_range_start]
+    if any(c.is_extension or c.is_final for c in cued):
+        # An extension/final statement explains the earlier date.
+        explained = {
+            c.value for c in cued if c.is_extension or c.is_final
+        }
+        rest = {c.value for c in cued} - explained
+        # Only competing if an unexplained date is later than every
+        # extension/final date (a neighbour closing after the final).
+        if rest and explained and max(rest) > max(explained):
+            return sorted({c.value for c in cued})
+        return []
+    distinct = sorted({c.value for c in cued})
+    return distinct if len(distinct) > 1 else []
+
+
+def extract_deadline(
+    text: str, *, today: date | None = None
+) -> tuple[date | None, str | None]:
     """Deadline only when an explicit date sits next to a deadline cue.
 
     A bare publication/event date is deliberately NOT a deadline. Returns
     (deadline, evidence_snippet).
+
+    Competing cued deadlines (P-5): an extension/final statement wins
+    (latest such date); otherwise the announcement's own deadline is
+    the first cued one in the scoped text (lead before tail), not a
+    neighbour's later closing date that leaked in. A past date next to
+    a future one keeps the earliest future date (reopened/extended
+    call) and ``competing_deadlines`` flags it for admin review.
     """
     cleaned = (text or "").translate(_ARABIC_DIGITS)
-    lowered = cleaned.casefold()
-    normalized = normalize_text(cleaned)
-    for value, matched, offset in find_explicit_dates(cleaned):
-        window = lowered[max(0, offset - 120): offset + len(matched) + 60]
-        window_norm = normalize_text(window)
-        if any(
-            cue in window or normalize_text(cue) in window_norm
-            for cue in _DEADLINE_CUES
-        ):
-            snippet = cleaned[max(0, offset - 80): offset + len(matched) + 40]
-            return value, re.sub(r"\s+", " ", snippet).strip()
-    _ = normalized
-    return None, None
+    cued = [c for c in _cued_deadlines(text) if not c.is_range_start]
+    if not cued:
+        return None, None
+    operative = [c for c in cued if c.is_extension or c.is_final]
+    if operative:
+        chosen = max(operative, key=lambda c: (c.value, c.offset))
+    elif len({c.value for c in cued}) == 1:
+        chosen = cued[0]
+    else:
+        current = today or cairo_today()
+        future = [c for c in cued if c.value >= current]
+        if future and len(future) < len(cued):
+            chosen = min(future, key=lambda c: c.offset)
+        elif future:
+            chosen = min(cued, key=lambda c: c.offset)
+        else:
+            chosen = max(cued, key=lambda c: (c.value, c.offset))
+    snippet = cleaned[
+        max(0, chosen.offset - 80): chosen.offset + len(chosen.matched) + 40
+    ]
+    return chosen.value, re.sub(r"\s+", " ", snippet).strip()
 
 
 # --------------------------------------------------------------------------
@@ -942,7 +1207,7 @@ def extract_deadline(text: str) -> tuple[date | None, str | None]:
 
 RELEVANCE_KEYWORDS: dict[str, int] = {
     "منحة": 3, "منح": 3, "scholarship": 3, "grant": 3,
-    "مسابقة": 3, "competition": 3, "contest": 3, "تحدي": 2, "challenge": 2,
+    "مسابقة": 3, "competition": 3, "contest": 3, "تحديات": 2, "challenge": 2,
     "تدريب": 3, "training": 3, "دورة": 2, "course": 2, "كورس": 2,
     "برنامج تدريبي": 3, "معسكر": 2, "camp": 2, "bootcamp": 3,
     "فتح باب التقديم": 4, "باب التقديم": 3, "apply now": 3,
@@ -953,6 +1218,13 @@ RELEVANCE_KEYWORDS: dict[str, int] = {
     "مبادرة": 1, "initiative": 1, "فرصة": 2, "opportunity": 2,
     "دعم مشروعات": 3, "تمويل": 2, "funding": 2, "internship": 3,
     "تدريب صيفي": 3, "summer training": 3, "هاكاثون": 3, "hackathon": 3,
+    "زمالة": 3, "fellowship": 3, "ورشة": 2, "workshop": 2,
+    "بطولة": 2, "championship": 2, "ملتقى التوظيف": 3, "job fair": 3,
+    "مسابقات": 3, "دورات": 2, "أكاديمية": 1, "academy": 1,
+    "منتدى": 1, "forum": 1, "برنامج القيادات": 2, "قيادات شابة": 2,
+    "فرص تدريبية": 3, "تدريب عملي": 3, "منح دراسية": 3,
+    "برنامج زمالة": 3, "ملتقى توظيف": 3, "معرض توظيف": 2,
+    "summer school": 2, "winter school": 2, "مدرسة صيفية": 2,
 }
 
 
@@ -1005,16 +1277,16 @@ def is_relevant(title: str, text: str = "", *, minimum: int = 3) -> bool:
 _CATEGORY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("scholarship", ("منحة", "منح دراسية", "scholarship", "scholarships",
                      "grant", "grants", "grant program", "grant announcement",
-                     "grant announcements")),
-    ("competition", ("مسابقة", "competition", "contest", "هاكاثون", "hackathon", "تحدي", "challenge")),
+                     "grant announcements", "زمالة", "fellowship")),
+    ("competition", ("مسابقة", "مسابقات", "competition", "contest", "هاكاثون", "hackathon", "تحديات", "تحدي الابتكار", "challenge", "بطولة")),
     ("internship", ("تدريب عملي", "internship", "تدريب صيفي", "summer internship")),
     ("exchange", ("تبادل ثقافي", "تبادل طلابي", "exchange program", "student exchange")),
     ("research", ("بحث علمي", "مشروعات التخرج", "مشاريع التخرج", "research grant", "graduation project")),
     ("camp", ("معسكر", "camp", "bootcamp")),
     ("entrepreneurship", ("ريادة الأعمال", "ريادة اعمال", "entrepreneurship", "startup")),
     ("certificate", ("شهادة معتمدة", "certified course", "certificate program")),
-    ("career_preparation", ("تأهيل لسوق العمل", "career preparation", "employability", "hire ready", "hireready")),
-    ("training", ("تدريب", "training", "دورة", "course", "برنامج تدريبي", "كورس")),
+    ("career_preparation", ("تأهيل لسوق العمل", "career preparation", "employability", "hire ready", "hireready", "ملتقى التوظيف", "ملتقى توظيف", "job fair", "معرض توظيف")),
+    ("training", ("تدريب", "training", "دورة", "course", "برنامج تدريبي", "كورس", "ورشة", "workshop", "دورات")),
     ("volunteering", ("تطوع", "volunteering", "volunteer")),
     ("sports", ("رياضة", "بطولة رياضية", "sports", "championship")),
     ("arts_culture", ("فنون", "ثقافية", "ثقافي", "arts and culture", "arts", "culture")),
@@ -1029,15 +1301,21 @@ _STAGE_KEYWORDS: dict[str, tuple[str, ...]] = {
         "طلاب الجامعات", "طلبة الجامعات", "الجامعات المصرية", "الجامعة",
         "جامعي", "خريج", "خريجين", "الخريجين", "university students",
         "undergraduate", "graduates", "fresh graduates",
+        "college students", "bachelor's degree students",
+        "bachelor degree students", "postgraduate students",
+        "master's students", "doctoral students", "طلاب الكليات",
+        "طلبة الكليات", "المرحلة الجامعية", "طلاب الجامعة",
     ),
     "secondary": (
         "الثانوية العامة", "طلاب الثانوي", "طلبة الثانوي", "المرحلة الثانوية",
-        "ثانوي عام", "secondary school students", "high school students",
+        "ثانوي عام", "الثانوي", "secondary school students", "high school students",
+        "high school", "secondary students", "طلاب الثانوية",
     ),
     "youth": (
         "المرحلة الابتدائية", "المرحلة الإعدادية", "المرحلة الاعدادية",
         "طلاب المدارس", "تلاميذ", "النشء", "أطفال", "اطفال",
-        "primary school", "preparatory school", "school students", "kids",
+        "primary school", "preparatory school", "kids",
+        "الإعدادية", "الاعدادية", "الابتدائية",
     ),
 }
 
@@ -1067,7 +1345,7 @@ _INTEREST_KEYWORDS: dict[str, tuple[str, ...]] = {
     "design": ("تصميم", "design", "ui ux"),
     "business": ("إدارة أعمال", "ادارة اعمال", "business", "تسويق", "marketing"),
     "sports": ("رياضة", "رياضية", "sports"),
-    "arts": ("فنون", "arts", "رسم"),
+    "arts": ("فنون", "arts", "ورشة رسم", "مسابقة رسم", "الرسم"),
     "reading": ("قراءة", "reading"),
     "volunteering": ("تطوع", "volunteering"),
 }
@@ -1089,17 +1367,46 @@ _TRACK_KEYWORDS: dict[str, tuple[str, ...]] = {
     "general_science": ("علمي علوم",),
     "general_math": ("علمي رياضة",),
     "general_literary": ("الشعبة الأدبية", "شعبة أدبي", "القسم الأدبي"),
-    "engineering": ("كلية الهندسة", "طلاب الهندسة", "engineering students"),
-    "computer_science": ("حاسبات ومعلومات", "علوم الحاسب", "computer science"),
-    "medicine": ("كلية الطب", "طلاب الطب", "medicine students"),
-    "pharmacy": ("كلية الصيدلة", "pharmacy"),
-    "dentistry": ("طب الأسنان", "طب اسنان", "dentistry"),
-    "commerce_business": ("كلية التجارة", "إدارة الأعمال", "ادارة الاعمال"),
-    "law": ("كلية الحقوق", "law students"),
-    "media": ("كلية الإعلام", "كلية الاعلام", "media students"),
-    "agriculture": ("كلية الزراعة", "agriculture"),
-    "science": ("كلية العلوم", "faculty of science"),
-    "nursing": ("كلية التمريض", "nursing"),
+    "technical_industrial": ("التعليم الفني الصناعي", "الثانوي الصناعي", "دبلوم صناعي"),
+    "technical_commercial": ("التعليم الفني التجاري", "الثانوي التجاري", "دبلوم تجاري"),
+    "technical_agricultural": ("التعليم الفني الزراعي", "الثانوي الزراعي", "دبلوم زراعي"),
+    "technical_hotel": ("الثانوي الفندقي", "دبلوم فندقي"),
+    "technical_nursing": ("مدارس التمريض", "الثانوي التمريضي"),
+    # Faculty names need a student/faculty context: bare "هندسة" also
+    # appears in ministry/company names and would over-restrict.
+    "engineering": ("كلية الهندسة", "طلاب الهندسة", "طالبات الهندسة",
+                    "طلاب هندسة", "خريجي هندسة", "خريجو هندسة",
+                    "الأولى هندسة", "الثانية هندسة", "الثالثة هندسة",
+                    "الرابعة هندسة", "الخامسة هندسة", "أولى هندسة", "تانية هندسة",
+                    "engineering students", "faculty of engineering"),
+    "computer_science": ("حاسبات ومعلومات", "علوم الحاسب", "computer science",
+                         "كلية الذكاء الاصطناعي"),
+    "medicine": ("كلية الطب", "طلاب الطب", "طالبات الطب", "طلاب طب",
+                 "medicine students", "medical students", "faculty of medicine"),
+    "pharmacy": ("كلية الصيدلة", "طلاب الصيدلة", "طلاب صيدلة",
+                 "pharmacy students", "pharmacy"),
+    "dentistry": ("طب الأسنان", "طب اسنان", "كلية طب الأسنان", "dentistry"),
+    "veterinary_medicine": ("الطب البيطري", "كلية الطب البيطري",
+                            "veterinary medicine"),
+    "commerce_business": ("كلية التجارة", "طلاب التجارة", "إدارة الأعمال",
+                          "ادارة الاعمال", "faculty of commerce"),
+    "economics_political_science": ("الاقتصاد والعلوم السياسية",
+                                    "كلية الاقتصاد", "علوم سياسية"),
+    "law": ("كلية الحقوق", "طلاب الحقوق", "law students", "faculty of law"),
+    "arts": ("كلية الآداب", "كلية الاداب", "طلاب الآداب", "faculty of arts"),
+    "education": ("كلية التربية", "طلاب التربية", "faculty of education"),
+    "languages_translation": ("كلية الألسن", "كلية الالسن", "لغات وترجمة",
+                              "كلية اللغات والترجمة"),
+    "media": ("كلية الإعلام", "كلية الاعلام", "طلاب الإعلام",
+              "media students", "faculty of mass communication"),
+    "fine_applied_arts": ("الفنون الجميلة", "الفنون التطبيقية",
+                          "كلية الفنون", "fine arts", "applied arts"),
+    "tourism_hotels": ("السياحة والفنادق", "كلية السياحة", "tourism and hotels"),
+    "physical_education": ("التربية الرياضية", "علوم الرياضة",
+                           "physical education"),
+    "agriculture": ("كلية الزراعة", "طلاب الزراعة", "agriculture"),
+    "science": ("كلية العلوم", "طلاب العلوم", "faculty of science"),
+    "nursing": ("كلية التمريض", "طلاب التمريض", "nursing"),
 }
 
 
@@ -1119,6 +1426,225 @@ def _keyword_in(normalized: str, keyword: str) -> bool:
 
 def _contains_any(normalized: str, keywords: tuple[str, ...]) -> list[str]:
     return [k for k in keywords if _keyword_in(normalized, k)]
+
+
+_RELATED_TAIL_CUES = (
+    "فرص ذات صلة", "فرص مشابهة", "اقرأ أيضا", "اقرأ أيضاً", "اقرا ايضا",
+    "المزيد من الفرص", "أخبار ذات صلة", "related opportunities",
+    "related news", "you may also like", "more opportunities",
+    "read also", "similar opportunities",
+    # Other-announcement / news-list tails (P-5): everything after one
+    # of these headings describes neighbours, not this candidate.
+    "فرص أخرى", "منح أخرى", "دورات أخرى", "برامج أخرى", "مسابقات أخرى",
+    "أحدث الأخبار", "آخر الأخبار", "أخبار أخرى", "شاهد أيضا",
+    "تصفح أيضا", "قد يعجبك أيضا", "other opportunities", "more news",
+    "latest news", "you might also like", "recommended for you",
+    "other scholarships", "other courses",
+)
+
+# Footer markers: a tail starting here is site chrome. Only cut when
+# it sits in the latter part of the body, so a header mention cannot
+# amputate the announcement; sentence-level filtering below handles
+# the rest.
+_FOOTER_TAIL_CUES = (
+    "جميع الحقوق محفوظة", "حقوق النشر محفوظة", "all rights reserved",
+    "copyright ©", "© جميع", "سياسة الخصوصية |", "privacy policy |",
+)
+
+# Sentences that are site chrome even when flattened into body text.
+# Copyright/rights sentences are never eligibility evidence; the rest
+# are dropped unless they carry a strong eligibility cue.
+_ALWAYS_CHROME_MARKERS = (
+    "جميع الحقوق محفوظة", "حقوق النشر", "all rights reserved",
+    "copyright", "©",
+)
+_CHROME_SENTENCE_MARKERS = (
+    "سياسة الخصوصية", "الشروط والأحكام", "privacy policy",
+    "terms and conditions", "terms of use", "تابعنا على",
+    "follow us", "اتصل بنا", "contact us", "خريطة الموقع",
+    "روابط سريعة", "quick links", "جميع الحقوق", "الأسئلة الشائعة",
+)
+_STRONG_ELIGIBILITY_CUES = (
+    "يشترط", "الفئة المستهدفة", "شروط التقديم", "شروط القبول",
+    "eligible", "eligibility", "open to",
+)
+
+
+def _is_chrome_sentence(sentence: str) -> bool:
+    if "©" in sentence:
+        return True
+    normalized = normalize_text(sentence)
+
+    def _hit(markers: tuple[str, ...]) -> bool:
+        return any(
+            (needle := normalize_text(marker)) and needle in normalized
+            for marker in markers
+        )
+
+    if _hit(_ALWAYS_CHROME_MARKERS):
+        return True
+    if _hit(_CHROME_SENTENCE_MARKERS):
+        return not any(
+            normalize_text(c) in normalized
+            for c in _STRONG_ELIGIBILITY_CUES
+        )
+    return False
+
+_EVIDENCE_CUE_PHRASES = (
+    # eligibility / academic segment
+    "شروط", "يشترط", "الفئة المستهدفة", "المستهدف", "eligible",
+    "eligibility", "open to", "للطلاب", "طلاب", "طالبات", "تلاميذ",
+    "الصف", "الفرقة", "السنة", "سنة أولى", "خريج", "كلية", "جامعة",
+    "ثانوي", "إعدادي", "ابتدائي", "محافظة", "أبناء",
+    # deadline / lifecycle
+    "آخر موعد", "الموعد النهائي", "ينتهي", "يغلق", "deadline",
+    "فتح باب", "التسجيل مفتوح", "التقديم مفتوح", "انتهى التسجيل",
+    "انتهى التقديم", "apply now", "applications open",
+    # constraints
+    "مجاني", "مجانا", "رسوم", "جنيه", "دولار", "free", "fee",
+    "السن", "العمر", "أعمار", "الفئة العمرية", "age", "الجنسية",
+    "المصريين", "nationality",
+)
+
+
+def cut_related_tail(text: str | None) -> str:
+    """Drop a related-links/news tail from extracted body text.
+
+    Everything after a "related opportunities / اقرأ أيضا" heading
+    describes OTHER announcements; letting it feed classification,
+    constraints, or deadlines contaminates this candidate with a
+    neighbour's stage, price, age, or closing date.
+    """
+    raw = text or ""
+    # Footer pre-cut on the RAW text: navigation cleaning strips the
+    # "جميع الحقوق محفوظة" phrase itself, which would hide the footer
+    # boundary and leave the footer's other sentences (a neighbour's
+    # grade/fee/deadline flattened after it) in the body.
+    raw_lowered = raw.casefold()
+    for cue in _FOOTER_TAIL_CUES:
+        index = raw_lowered.find(cue.casefold())
+        # Footer chrome lives at the end; a marker in the first half
+        # is more likely a header/link mention than the footer itself.
+        if index > len(raw) // 2:
+            raw = raw[:index]
+            break
+    cleaned = clean_navigation_text(raw)
+    lowered = cleaned.casefold()
+    cut = len(cleaned)
+    for cue in _RELATED_TAIL_CUES:
+        index = lowered.find(cue.casefold())
+        if index > 0:
+            cut = min(cut, index)
+    return cleaned[:cut].strip()
+
+
+def _evidence_sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!؟])\s+|\n+", text)
+    return [re.sub(r"\s+", " ", part).strip() for part in parts if part.strip()]
+
+
+def _scoped_lead(body: str, lead_chars: int) -> tuple[str, list[str]]:
+    """Chrome-filtered lead sentences + the remaining sentences.
+
+    The lead used to be a raw char slice, so a footer/related sentence
+    flattened into the first 1200 chars fed classification directly.
+    Sentence-level scoping drops chrome sentences wherever they sit
+    and never splits a sentence at the char boundary.
+    """
+    sentences = [
+        s for s in _evidence_sentences(body) if not _is_chrome_sentence(s)
+    ]
+    lead: list[str] = []
+    total = 0
+    rest: list[str] = []
+    for index, sentence in enumerate(sentences):
+        if lead and total + len(sentence) > lead_chars:
+            rest = sentences[index:]
+            break
+        lead.append(sentence[:lead_chars])
+        total += len(sentence)
+        if total >= lead_chars:
+            rest = sentences[index + 1:]
+            if len(sentence) > lead_chars:
+                # One very long sentence: its remainder still gets
+                # cue-sentence selection instead of being dropped.
+                rest = [sentence[lead_chars:], *rest]
+            break
+    return "\n".join(lead), rest
+
+
+def evidence_scoped_text(
+    title: str, text: str | None, *, lead_chars: int = 1200
+) -> str:
+    """Title + body lead + cue-bearing sentences from the rest.
+
+    Eligibility/constraint/deadline facts may sit low in a long page,
+    so they are pulled in by cue; unrelated tail prose (other
+    programmes, venue history, related links) is not. Chrome/footer
+    sentences are dropped at every position (P-5), even when they
+    carry an eligibility-looking cue. This is the text classification
+    and constraint extraction may read.
+    """
+    body = cut_related_tail(text or "")
+    lead, rest_sentences = _scoped_lead(body, lead_chars)
+    selected: list[str] = []
+    seen = {normalize_text(lead)}
+    for sentence in rest_sentences:
+        normalized = normalize_text(sentence)
+        if not normalized or normalized in seen:
+            continue
+        if any(normalize_text(cue) in normalized for cue in _EVIDENCE_CUE_PHRASES):
+            # Head+tail, not head-only: a deadline/eligibility fact
+            # at the end of one very long sentence must survive.
+            selected.append(
+                sentence if len(sentence) <= 600
+                else sentence[:300] + " … " + sentence[-300:]
+            )
+            seen.add(normalized)
+        if sum(len(item) for item in selected) > 3000:
+            break
+    return "\n".join(
+        part for part in (title or "", lead, *selected) if part
+    ).strip()
+
+
+def structured_excerpt(
+    title: str,
+    description: str | None,
+    body: str | None,
+    *,
+    cap: int = 4000,
+) -> str:
+    """Selective snapshot excerpt within ``cap`` chars.
+
+    Head-only truncation lost deadline/eligibility/constraint lines
+    sitting past char 4000 of a long page. The structured form keeps
+    title, description, every cue-bearing sentence, then as much
+    lead prose as fits — in that priority order.
+    """
+    scoped = evidence_scoped_text(title, body or "", lead_chars=1200)
+    pieces: list[str] = []
+    seen: set[str] = set()
+    for piece in (title or "", description or "", scoped):
+        cleaned = re.sub(r"\s+", " ", piece or "").strip()
+        if cleaned and normalize_text(cleaned) not in seen:
+            pieces.append(cleaned)
+            seen.add(normalize_text(cleaned))
+    excerpt = "\n".join(pieces)
+    if len(excerpt) <= cap:
+        return excerpt
+    # Keep title+description+cue sentences; trim the longest prose
+    # piece (the lead) rather than cutting the tail blindly.
+    head = "\n".join(pieces[:2])
+    tail = "\n".join(pieces[2:])
+    budget = max(0, cap - len(head) - 1)
+    if len(tail) > budget:
+        # Cue sentences were appended after the lead inside ``scoped``;
+        # preserve sentence tails by keeping both ends.
+        keep_head = budget // 2
+        keep_tail = budget - keep_head
+        tail = tail[:keep_head] + "\n" + tail[-keep_tail:] if keep_tail else tail[:budget]
+    return (head + "\n" + tail).strip()[:cap]
 
 
 def explicit_grades(text: str) -> tuple[list[str], list[str]]:
@@ -1163,7 +1689,65 @@ def explicit_grades(text: str) -> tuple[list[str], list[str]]:
             grade = build(match)
             if grade in ALL_GRADES:
                 add(grade, match.group(0))
+    # Colloquial / list forms: "أولى ثانوي وتانية ثانوي",
+    # "الصفوف الأول والثاني والثالث الثانوي",
+    # "الفرقة الأولى والثانية", "سنة أولى هندسة".
+    colloquial = {
+        "أولى": 1, "اولى": 1, "تانية": 2, "تانيه": 2,
+        "تالتة": 3, "تالته": 3, "رابعة": 4, "رابعه": 4,
+    }
+    for word, num in colloquial.items():
+        if re.search(rf"{word}\s+ثانوي", cleaned) and num <= 3:
+            add(f"secondary_{num}", f"{word} ثانوي")
+        if re.search(rf"(?:سنة|سنه)\s+{word}\b", cleaned):
+            add(f"year_{num}", f"سنة {word}")
+        if re.search(rf"{word}\s+(?:جامعة|جامعه|كلية|كليه)\b", cleaned):
+            add(f"year_{num}", f"{word} جامعة")
+    for match in re.finditer(
+        rf"الصفوف\s+((?:{_ORDINAL_ALT})(?:\s+و(?:{_ORDINAL_ALT}))+)"
+        rf"\s+(الثانوي|الإعدادي|الاعدادي|الابتدائي)",
+        cleaned,
+    ):
+        prefix = {"الثانوي": "secondary", "الإعدادي": "preparatory",
+                  "الاعدادي": "preparatory", "الابتدائي": "primary"}[match.group(2)]
+        for ordinal in re.findall(_ORDINAL_ALT, match.group(1)):
+            add(f"{prefix}_{_ORDINALS_AR[ordinal]}", match.group(0))
+    for match in re.finditer(
+        rf"الفرقة\s+((?:{_ORDINAL_ALT})(?:\s+و(?:{_ORDINAL_ALT}))+)",
+        cleaned,
+    ):
+        for ordinal in re.findall(_ORDINAL_ALT, match.group(1)):
+            add(f"year_{_ORDINALS_AR[ordinal]}", match.group(0))
+    # Ranges: "الفرقة الأولى حتى الرابعة", "الصف الأول حتى الثالث الثانوي"
+    for match in re.finditer(
+        rf"الفرقة\s+({_ORDINAL_ALT})\s+(?:حتى|إلى|الى)\s+(?:الفرقة\s+)?({_ORDINAL_ALT})",
+        cleaned,
+    ):
+        for num in range(_ORDINALS_AR[match.group(1)], _ORDINALS_AR[match.group(2)] + 1):
+            add(f"year_{num}", match.group(0))
+    for match in re.finditer(
+        rf"الصف\s+({_ORDINAL_ALT})\s+(?:حتى|إلى|الى)\s+(?:الصف\s+)?({_ORDINAL_ALT})\s+(الثانوي|الإعدادي|الاعدادي|الابتدائي)",
+        cleaned,
+    ):
+        prefix = {"الثانوي": "secondary", "الإعدادي": "preparatory",
+                  "الاعدادي": "preparatory", "الابتدائي": "primary"}[match.group(3)]
+        for num in range(_ORDINALS_AR[match.group(1)], _ORDINALS_AR[match.group(2)] + 1):
+            add(f"{prefix}_{num}", match.group(0))
     normalized = normalize_text(cleaned)
+    if _contains_any(normalized, ("university", "undergraduate", "college")):
+        for match in re.finditer(r"\byears?\s*([1-6])\s*(?:-|–|to)\s*([1-6])\b", cleaned, re.I):
+            for num in range(int(match.group(1)), int(match.group(2)) + 1):
+                add(f"year_{num}", match.group(0))
+        for match in re.finditer(r"\byear\s*([1-6])\b", cleaned, re.I):
+            add(f"year_{match.group(1)}", match.group(0))
+    if _contains_any(normalized, ("high school", "secondary")):
+        for match in re.finditer(r"\bgrades?\s*(10|11|12)\s*(?:-|–|to)\s*(10|11|12)\b", cleaned, re.I):
+            for num in range(int(match.group(1)), int(match.group(2)) + 1):
+                add(f"secondary_{num - 9}", match.group(0))
+        for match in re.finditer(r"\bgrade\s*(10|11|12)\b", cleaned, re.I):
+            add(f"secondary_{int(match.group(1)) - 9}", match.group(0))
+    if _contains_any(normalized, ("postgraduate", "master's students", "doctoral students", "طلاب الدراسات العليا")):
+        add("graduate", "postgraduate keyword")
     if _contains_any(normalized, ("خريج", "خريجين", "الخريجين", "graduates", "fresh graduates")):
         add("graduate", "graduate keyword")
     if _contains_any(normalized, ("السنة النهائية", "الفرقة النهائية", "final year students")):
@@ -1194,25 +1778,54 @@ def classify(title: str, text: str) -> Classification:
     # lead of the cleaned body (description/first paragraphs), never
     # the whole page tail where related links live. Stage/grade/system
     # eligibility may sit lower in the page, so those use full text.
-    cleaned_text = clean_navigation_text(text)
-    combined = f"{title}\n{cleaned_text}"
+    cleaned_text = cut_related_tail(text)
+    # Eligibility (stage/grade/system/track/governorate) reads the
+    # evidence-scoped text, not the whole body: a neighbouring
+    # announcement's segment in the page tail must not restrict or
+    # widen this candidate.
+    combined = evidence_scoped_text(title, cleaned_text)
     normalized = normalize_text(combined)
     title_normalized = normalize_text(title)
-    lead_normalized = normalize_text(cleaned_text[:1200])
+    lead_text, _ = _scoped_lead(cleaned_text, 1200)
+    lead_normalized = normalize_text(lead_text)
     result = Classification()
 
+    # Precedence/context: a form category stated in the scope
+    # (scholarship/competition/internship/exchange/camp/training...)
+    # beats a topic category (sports/arts/languages/science) in the
+    # same scope — "دورة لغة إنجليزية" and "تدريب رياضي" are
+    # trainings, "مسابقة رسم" is a competition. Among form
+    # categories the earliest keyword in the text is the head noun
+    # ("منحة تدريبية" scholarship vs "تدريب على المنح" training),
+    # with list order only as a tie-break.
+    _TOPIC_CATEGORIES = {"sports", "arts_culture", "languages",
+                         "science_technology", "volunteering"}
     for scope_name, scope in (
         ("title", title_normalized),
         ("lead", lead_normalized),
     ):
-        for category, keywords in _CATEGORY_KEYWORDS:
+        found: list[tuple[int, int, int, str, list[str]]] = []
+        for order, (category, keywords) in enumerate(_CATEGORY_KEYWORDS):
             hits = _contains_any(scope, keywords)
-            if hits:
-                result.category = category
-                result.signals["category_keywords"] = hits
-                result.signals["category_scope"] = scope_name
-                break
-        if result.category:
+            if not hits:
+                continue
+            position = min(
+                scope.find(normalize_text(hit)) for hit in hits
+                if scope.find(normalize_text(hit)) >= 0
+            )
+            found.append((
+                1 if category in _TOPIC_CATEGORIES else 0,
+                position, order, category, hits,
+            ))
+        if found:
+            found.sort()
+            _, _, _, category, hits = found[0]
+            result.category = category
+            result.signals["category_keywords"] = hits
+            result.signals["category_scope"] = scope_name
+            result.signals["category_candidates"] = [
+                item[3] for item in found
+            ]
             break
     if not result.category:
         result.warnings.append("category_not_explicit")
@@ -1227,13 +1840,54 @@ def classify(title: str, text: str) -> Classification:
         stage for stage, allowed in GRADES_BY_STAGE.items()
         if any(g in allowed for g in grades)
     }
+    # Lead anchoring (P-5, cross-stage): when the title+lead already
+    # establishes one stage/grade, a different stage appearing only in
+    # tail cue sentences is a neighbour announcement leaking in. It
+    # must not wipe or replace the lead segment; it is flagged for
+    # admin review instead. With no lead segment, tail evidence is
+    # still used exactly as before (eligibility often sits low).
+    lead_combined = f"{title}\n{lead_text}"
+    lead_grades, _ = explicit_grades(lead_combined)
+    lead_grade_stages = {
+        stage for stage, allowed in GRADES_BY_STAGE.items()
+        if any(g in allowed for g in lead_grades)
+    }
+    lead_stage_hits = {
+        stage for stage, keywords in _STAGE_KEYWORDS.items()
+        if _contains_any(normalize_text(lead_combined), keywords)
+    }
+    if len(lead_grade_stages) == 1 and grade_stages - lead_grade_stages:
+        lead_stage = next(iter(lead_grade_stages))
+        result.warnings.append("competing_stage_evidence")
+        grades = [g for g in grades if g in GRADES_BY_STAGE[lead_stage]]
+        grade_stages = {lead_stage}
+        stage_hits = {
+            s: h for s, h in stage_hits.items() if s == lead_stage
+        }
+    elif (
+        not lead_grade_stages
+        and len(lead_stage_hits) == 1
+        and grade_stages
+        and not (grade_stages & lead_stage_hits)
+    ):
+        lead_stage = next(iter(lead_stage_hits))
+        result.warnings.append("competing_stage_evidence")
+        grades = []
+        grade_stages = set()
+        stage_hits = {
+            s: h for s, h in stage_hits.items() if s == lead_stage
+        }
     result.signals["stage_keywords"] = stage_hits
     result.signals["grade_evidence"] = grade_evidence
 
     candidate_stages = set(stage_hits) | grade_stages
-    # "طلاب المدارس" (youth) alongside an explicit secondary grade is a
-    # generic phrase, not a second audience; exact grades win.
-    if len(grade_stages) == 1 and candidate_stages - grade_stages <= {"youth"}:
+    # Exact grades win over stage keywords: provider/venue mentions
+    # ("تنظم الجامعة مسابقة لطلاب الصف الأول الثانوي", "يشرف عليها
+    # خريجون") must not wipe an explicit grade. Conflict is flagged
+    # for admin review instead of ambiguous_stage data loss.
+    if len(grade_stages) == 1:
+        if candidate_stages - grade_stages:
+            result.warnings.append("stage_keyword_conflict")
         candidate_stages = grade_stages
     if len(candidate_stages) == 1:
         result.stage = next(iter(candidate_stages))
@@ -1252,12 +1906,20 @@ def classify(title: str, text: str) -> Classification:
     if result.stage and not result.grades:
         result.warnings.append("grades_not_explicit")
 
+    # With competing tail evidence, segment restrictions come from
+    # the lead only: a neighbour's faculty/system must not narrow
+    # this candidate (strict stage+grade+system+track isolation).
+    segment_normalized = (
+        normalize_text(lead_combined)
+        if "competing_stage_evidence" in result.warnings
+        else normalized
+    )
     for system, keywords in _SYSTEM_KEYWORDS.items():
-        if _contains_any(normalized, keywords):
+        if _contains_any(segment_normalized, keywords):
             if not result.stage or system in SYSTEMS_BY_STAGE[result.stage]:
                 result.education_systems.append(system)
     for track, keywords in _TRACK_KEYWORDS.items():
-        if _contains_any(normalized, keywords):
+        if _contains_any(segment_normalized, keywords):
             if not result.stage or track in TRACKS_BY_STAGE[result.stage]:
                 result.tracks.append(track)
     title_interests = [
@@ -1278,7 +1940,14 @@ def classify(title: str, text: str) -> Classification:
         ]
         result.signals["interest_scope"] = "lead" if result.interests else "none"
     for governorate in sorted(GOVERNORATES):
-        if normalize_text(governorate) in normalized:
+        # Governorate restriction needs explicit context: bare names
+        # false-positive on قناة السويس / موضوع مطروح / قنا inside قناة.
+        gov = re.escape(normalize_text(governorate))
+        if re.search(
+            rf"(?:محافظه|محافظات|ابناء|أبناء)\s+(?:ال)?{gov}(?![\u0600-\u06ff])"
+            rf"|{gov}\s+(?:فقط|حصريا)",
+            segment_normalized,
+        ):
             result.governorates.append(governorate)
     return result
 
@@ -1290,8 +1959,10 @@ def extract_requirements(text: str) -> str | None:
     must carry an eligibility cue (شروط التقديم/يشترط/eligibility...)
     and survive navigation cleaning with real content left.
     """
-    cleaned_text = clean_navigation_text(text)
+    cleaned_text = cut_related_tail(text)
     for sentence in re.split(r"(?<=[.!؟\n])\s+", cleaned_text):
+        if _is_chrome_sentence(sentence):
+            continue
         cleaned = clean_navigation_text(sentence)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         if not 20 <= len(cleaned) <= 600:
@@ -1304,7 +1975,9 @@ def extract_requirements(text: str) -> str | None:
         if _contains_any(
             normalized,
             ("شروط التقديم", "شروط القبول", "شروط", "متطلبات", "يشترط",
-             "requirements", "eligibility", "eligible"),
+             "المؤهلون", "من يمكنه التقديم", "الفئة المستهدفة",
+             "requirements", "eligibility", "eligible", "who can apply",
+             "eligibility criteria"),
         ):
             return cleaned
     return None
@@ -1345,25 +2018,35 @@ _CURRENCIES = (
 )
 _CURRENCY_RE = "|".join(f"(?:{pattern})" for pattern, _ in _CURRENCIES)
 _FEE_CUE = (
-    r"رسوم|تكلفه|سعر|مقابل مادي|قيمه الاشتراك|رسوم الاشتراك|"
-    r"application fee|registration fee|tuition|fee|cost|price|charge"
+    r"رسوم|تكلفه|سعر|مقابل مادي|قيمه الاشتراك|رسوم الاشتراك|مدفوع[اه]?|"
+    r"application fee|registration fee|tuition|fee|cost|price|charge|paid"
 )
 _FREE_PATTERNS = (
-    r"مجاني[اه]?\b", r"مجانا\b", r"بدون رسوم", r"دون رسوم",
+    r"مجاني[اه]?\b", r"مجانا\b", r"بالمجان\b", r"بدون (?:اي )?رسوم", r"دون رسوم",
     r"لا توجد رسوم", r"بدون مقابل", r"free of charge",
     r"no (?:application |registration )?fee", r"tuition[- ]free",
-    r"fully funded", r"منحه كامله التمويل", r"تمويل كامل",
+    r"fully[- ]funded", r"منحه كامله التمويل", r"تمويل كامل",
     r"\bfree\s+(?:training|program|programme|course|scholarship|"
     r"workshop|competition|camp|internship|opportunit\w*|education|"
     r"tuition|registration|application|access|certificate|webinar|event)\b",
     r"\b(?:training|program|programme|course|scholarship|workshop|"
     r"competition|camp|internship|opportunity|is|are|completely|"
     r"totally|100%)\s+free\b",
-    r"\bfor free\b",
+    r"\bfor free\b", r"free admission", r"no cost", r"بدون اي مقابل",
+    r"دون اي رسوم", r"معفي من الرسوم", r"إعفاء من الرسوم",
+    r"اعفاء من الرسوم", r"fee waiver", r"fees waived",
+    r"ممول[اه]? بالكامل", r"منحه كامله\b", r"بدون تكلفه", r"دون تكلفه",
+    r"at no charge", r"no charges?\b", r"free of cost",
+    r"full scholarship",
 )
 _NOT_FREE_PATTERNS = (
     r"غير مجاني", r"ليس مجانيا", r"ليست مجانيه", r"مش مجاني",
+    r"(?:ليس|ليست|غير)\s+(?:\S+\s+){0,2}مجاني[اه]?\b", r"\bnot\s+(?:a\s+|an\s+)?free\b",
     r"\bnot free\b", r"بمقابل مادي", r"\bبرسوم\b",
+    # Explicitly paid wording ("دورة مدفوعة", "paid course") is a price
+    # signal even when no fee cue sits next to the amount.
+    r"\bمدفوع[اه]?\b", r"\bpaid\s+(?:course|training|program|programme|"
+    r"workshop|internship|certificate)\b",
 )
 
 
@@ -1387,10 +2070,16 @@ def extract_constraints(text: str | None) -> dict[str, Any]:
     for pattern in (
         rf"(?:{_FEE_CUE})[^\n.]{{0,40}}?{_AMOUNT}\s*({_CURRENCY_RE})",
         rf"{_AMOUNT}\s*({_CURRENCY_RE})[^\n.]{{0,30}}?(?:{_FEE_CUE})",
+        rf"(?:{_FEE_CUE})[^\n.]{{0,30}}?({_CURRENCY_RE})\s*{_AMOUNT}",
+        rf"({_CURRENCY_RE})\s*{_AMOUNT}[^\n.]{{0,30}}?(?:{_FEE_CUE})",
     ):
         price_match = re.search(pattern, normalized)
         if price_match:
-            raw_amount, raw_currency = price_match.groups()
+            g1, g2 = price_match.groups()
+            if _currency_code(g1) is not None and _currency_code(g2) is None:
+                raw_currency, raw_amount = g1, g2
+            else:
+                raw_amount, raw_currency = g1, g2
             price_amount = float(raw_amount.replace(",", "").replace(" ", ""))
             price_currency = _currency_code(raw_currency)
             break
@@ -1407,6 +2096,12 @@ def extract_constraints(text: str | None) -> dict[str, Any]:
             amount = float(bare.group(1).replace(",", "").replace(" ", ""))
             if not (1900 <= amount <= 2100 and amount == int(amount)):
                 price_match, price_amount = bare, amount
+    if price_match is not None and re.search(
+        r"جائزه|قيمه الجائزه|تكلفه المشروع|ميزانيه|prize|award of|project cost",
+        normalized[max(0, price_match.start() - 40):price_match.start() + 20],
+    ):
+        # Prize/project amounts are not applicant fees.
+        price_match, price_amount, price_currency = None, None, None
     if price_match is not None:
         evidence["price"] = _snippet(normalized, price_match)
 
@@ -1416,8 +2111,10 @@ def extract_constraints(text: str | None) -> dict[str, Any]:
         if free_match:
             # "غير مجاني" contains "مجاني": a negation right before the
             # cue cancels it.
-            before = normalized[max(0, free_match.start() - 12):free_match.start()]
-            if re.search(r"(غير|ليس|ليست|مش|not)\s*$", before):
+            before = normalized[max(0, free_match.start() - 30):free_match.start()]
+            if re.search(
+                r"(غير|ليس|ليست|مش)\s+(?:\S+\s+){0,2}$", before
+            ) or re.search(r"\bnot\s+(?:a\s+|an\s+)?$", before):
                 free_match = None
                 continue
             break
@@ -1457,16 +2154,29 @@ def extract_constraints(text: str | None) -> dict[str, Any]:
          "range"),
         (r"(?:بين|between)\s*(\d{1,2})\s*(?:و|and|-)\s*(\d{1,2})\s*"
          r"(?:سنه|عاما?|years?\s*old)", "range"),
-        (r"(?:لا يقل (?:عمر\w*|سن\w*) عن|الحد الادني (?:للسن|للعمر)|"
-         r"minimum age(?:\s+is)?|at least)\s*(\d{1,2})\s*"
+        # "من 10 إلى 14 سنة" / "الفئة العمرية من 15 حتى 18 عامًا":
+        # normalized text folds إلى -> الي and سنة -> سنه.
+        (r"(?:من|from)\s*(\d{1,2})\s*(?:الي|حتي|-|–|to)\s*(\d{1,2})\s*"
+         r"(?:سنه|عاما?|years?\s*old)", "range"),
+        (r"(?<!\d)(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)\s*"
+         r"(?:سنه|عاما?|years?\s*old)", "range"),
+        (r"(?:لا يقل (?:عمر\w*|(?:ال)?سن\w*) عن|الا يقل (?:عمر\w*|(?:ال)?سن\w*) عن|الحد الادني (?:للسن|للعمر)|"
+         r"minimum age(?:\s+is)?|at least)\s*(\d{1,2})\s*(?!(?:years?\s+of\s+experience))"
          r"(?:سنه|عام|years?(?:\s*old)?)", "min"),
-        (r"(?:لا يزيد (?:عمر\w*|سن\w*) عن|لا يتجاوز (?:عمر\w*|سن\w*)|"
+        (r"(?:لا يزيد (?:عمر\w*|(?:ال)?سن\w*) عن|الا يزيد (?:عمر\w*|(?:ال)?سن\w*) عن|لا يتجاوز (?:عمر\w*|(?:ال)?سن\w*)|"
          r"الحد الاقصي (?:للسن|للعمر)|maximum age(?:\s+is)?|"
          r"up to|no older than)\s*(\d{1,2})\s*"
          r"(?:سنه|عام|years?(?:\s*old)?)", "max"),
         (r"(?:اكبر من|older than)\s*(\d{1,2})\s*(?:سنه|عام|years?)", "min_plus"),
         (r"(?:اقل من|اصغر من|younger than|under)\s*(\d{1,2})\s*"
          r"(?:سنه|عام|years?)", "max_minus"),
+        # "الفئة العمرية 18-25" / "أعمارهم بين 18 و25 عامًا" (the
+        # بين...و form is covered above; bare عمريه range is not).
+        (r"(?:الفئه العمريه|فئه عمريه|الاعمار|اعمارهم|age group|ages?)"
+         r"\D{0,20}?(\d{1,2})\s*(?:الي|حتي|-|–|to)\s*(\d{1,2})"
+         r"(?:\s*(?:سنه|عاما?|years?))?", "range"),
+        (r"(?:فوق)\s*(\d{1,2})\s*(?:سنه|عاما?|years?)", "min"),
+        (r"(\d{1,2})\s*\+\s*(?:سنه|عاما?|years?\s*old)", "min"),
     )
     for pattern, kind in age_patterns:
         if age_min is not None and age_max is not None:
@@ -1603,6 +2313,23 @@ def _child_text(element: ElementTree.Element, names: set[str]) -> str:
     return ""
 
 
+def _parse_feed_date(value: str) -> date | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(
+            text.replace("Z", "+00:00")
+        ).date()
+    except ValueError:
+        pass
+    try:
+        parsed = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    return parsed.date() if parsed else None
+
+
 def parse_rss_atom(content: bytes | str, base_url: str) -> list[RawItem]:
     """Parse RSS 2.0 / Atom feeds into items. Raises DiscoveryError if bad."""
     try:
@@ -1614,17 +2341,45 @@ def parse_rss_atom(content: bytes | str, base_url: str) -> list[RawItem]:
         if _localname(element.tag) not in {"item", "entry"}:
             continue
         title = re.sub(r"\s+", " ", _child_text(element, {"title"})).strip()
-        link = _child_text(element, {"link", "guid"})
-        description = _child_text(
-            element, {"description", "summary", "content", "encoded"}
-        )
-        description = re.sub(r"<[^>]+>", " ", description)
+        # Atom: prefer rel="alternate" (or no rel) over rel="self".
+        link = ""
+        for child in element:
+            if _localname(child.tag) == "link":
+                rel = (child.get("rel") or "alternate").lower()
+                href = child.get("href") or (child.text or "").strip()
+                if href and rel == "alternate":
+                    link = href
+                    break
+                if href and not link and rel != "self":
+                    link = href
+        if not link:
+            link = _child_text(element, {"link"})
+        if not link:
+            # A guid is only a link when it actually is one; opaque
+            # ids (isPermaLink="false") must not become source URLs.
+            guid = _child_text(element, {"guid", "id"})
+            if guid.startswith("https://"):
+                link = guid
+        # RSS: full content:encoded beats a short description.
+        candidates = [
+            _child_text(element, {name})
+            for name in ("description", "summary", "content", "encoded")
+        ]
+        description = max(candidates, key=len) if candidates else ""
+        description = html_unescape(re.sub(r"<[^>]+>", " ", description))
         description = clean_navigation_text(
             re.sub(r"\s+", " ", description).strip()
         )
+        title = html_unescape(title)
+        published = _parse_feed_date(
+            _child_text(element, {"pubdate", "published", "updated", "date"})
+        )
         absolute = urljoin(base_url, link) if link else ""
         if title and normalize_url(absolute):
-            items.append(RawItem(title=title, url=absolute, description=description))
+            items.append(RawItem(
+                title=title, url=absolute, description=description,
+                published_at=published,
+            ))
     return items
 
 
@@ -1636,15 +2391,39 @@ def parse_sitemap(content: bytes | str, base_url: str) -> list[RawItem]:
         raise DiscoveryError("Sitemap XML could not be parsed") from exc
     items: list[RawItem] = []
     for element in root.iter():
-        if _localname(element.tag) != "loc":
+        if _localname(element.tag) not in {"url", "sitemap"}:
             continue
-        url = urljoin(base_url, (element.text or "").strip())
+        loc = _child_text(element, {"loc"})
+        url = urljoin(base_url, loc.strip())
         if not normalize_url(url):
             continue
         slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
         title = re.sub(r"[-_]+", " ", slug).strip() or url
-        items.append(RawItem(title=title, url=url))
+        items.append(RawItem(
+            title=title, url=url,
+            published_at=_parse_feed_date(_child_text(element, {"lastmod"})),
+        ))
+    if not items:
+        # Bare <loc> list without <url> wrappers.
+        for element in root.iter():
+            if _localname(element.tag) != "loc":
+                continue
+            url = urljoin(base_url, (element.text or "").strip())
+            if normalize_url(url):
+                slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+                items.append(RawItem(
+                    title=re.sub(r"[-_]+", " ", slug).strip() or url,
+                    url=url,
+                ))
     return items
+
+
+def _parse_iso_date(value: str) -> date | None:
+    match = re.match(r"\s*(20\d{2})-(\d{1,2})-(\d{1,2})", value or "")
+    if not match:
+        return None
+    return _valid_date(int(match.group(1)), int(match.group(2)),
+                       int(match.group(3)))
 
 
 class _HTMLCollector(HTMLParser):
@@ -1689,11 +2468,18 @@ class _HTMLCollector(HTMLParser):
         self.title_parts: list[str] = []
         self.meta_description = ""
         self.og_title = ""
+        # Declared feed/sitemap URLs (<link rel="alternate" ...>),
+        # the JS-shell fallback route (SRC-2).
+        self.feed_urls: list[str] = []
         self.text_parts: list[str] = []
         self.anchors: list[tuple[str, str]] = []
         self.headings: list[tuple[str, str]] = []  # (tag, text)
         self.breadcrumb_parts: list[str] = []
         self.course_title_parts: list[str] = []
+        self.structured_deadlines: list[tuple[date, str]] = []
+        self._ld_parts: list[str] = []
+        self._in_ld = False
+        self._time_context: list[tuple[str, str]] = []
         self._skip_depth = 0
         self._chrome_depth = 0
         self._in_title = False
@@ -1716,9 +2502,20 @@ class _HTMLCollector(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {k.lower(): (v or "") for k, v in attrs}
+        if tag == "script" and "ld+json" in (attr.get("type") or "").lower():
+            # Structured data often carries the only explicit deadline
+            # (validThrough / applicationDeadline); capture, don't skip.
+            self._in_ld = True
+            self._ld_parts = []
+            self._skip_depth += 1
+            return
         if tag in {"script", "style", "noscript", "svg"}:
             self._skip_depth += 1
             return
+        if tag == "time" and attr.get("datetime"):
+            recent = " ".join(self.text_parts)[-160:]
+            marker = f"{attr.get('class', '')} {attr.get('id', '')}"
+            self._time_context.append((attr["datetime"].strip(), f"{recent} {marker}"))
         if self._skip_depth:
             return
         if tag == "title":
@@ -1729,6 +2526,18 @@ class _HTMLCollector(HTMLParser):
                 self.meta_description = attr["content"].strip()
             elif name in {"og:title", "twitter:title"} and attr.get("content"):
                 self.og_title = attr["content"].strip()
+        elif tag == "link" and attr.get("href"):
+            rel = (attr.get("rel") or "").lower()
+            link_type = (attr.get("type") or "").lower()
+            if (
+                ("alternate" in rel and (
+                    "rss" in link_type or "atom" in link_type
+                ))
+                or "rss+xml" in link_type
+                or "atom+xml" in link_type
+                or rel == "sitemap"
+            ):
+                self.feed_urls.append(attr["href"].strip())
         elif tag == "a" and attr.get("href"):
             self._anchor_href = attr["href"].strip()
             self._anchor_parts = []
@@ -1750,9 +2559,19 @@ class _HTMLCollector(HTMLParser):
             )
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._in_ld:
+            self._in_ld = False
+            if self._skip_depth:
+                self._skip_depth -= 1
+            self._read_json_ld("".join(self._ld_parts))
+            self._ld_parts = []
+            return
         if tag in {"script", "style", "noscript", "svg"} and self._skip_depth:
             self._skip_depth -= 1
             return
+        if tag == "time" and self._time_context:
+            raw, context = self._time_context.pop()
+            self._read_time_deadline(raw, context)
         if self._skip_depth:
             return
         if tag == "title":
@@ -1801,7 +2620,43 @@ class _HTMLCollector(HTMLParser):
                 self.text_parts.append("\n")
             break
 
+    def _read_json_ld(self, raw: str) -> None:
+        try:
+            payload = json.loads(raw)
+        except (ValueError, TypeError):
+            return
+        keys = {"validThrough", "applicationDeadline",
+                "registrationDeadline", "applyDeadline", "deadline"}
+        stack = [payload]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in keys and isinstance(value, str):
+                        parsed = _parse_iso_date(value)
+                        if parsed:
+                            self.structured_deadlines.append(
+                                (parsed, f"json-ld:{key}={value[:40]}"))
+                    elif isinstance(value, (dict, list)):
+                        stack.append(value)
+            elif isinstance(node, list):
+                stack.extend(node)
+
+    def _read_time_deadline(self, raw: str, context: str) -> None:
+        # A <time datetime> is a deadline only when its surrounding
+        # text/class says so; a bare event/publication date is not.
+        normalized = normalize_text(context)
+        if not any(normalize_text(cue) in normalized
+                   for cue in _DEADLINE_CUES):
+            return
+        parsed = _parse_iso_date(raw)
+        if parsed:
+            self.structured_deadlines.append((parsed, f"time:{raw[:40]}"))
+
     def handle_data(self, data: str) -> None:
+        if self._in_ld:
+            self._ld_parts.append(data)
+            return
         if self._skip_depth:
             return
         text = data.strip()
@@ -1829,6 +2684,9 @@ class HTMLPage:
     og_title: str = ""
     breadcrumb: list[str] = field(default_factory=list)
     course_title: str = ""
+    feed_urls: list[str] = field(default_factory=list)
+    structured_deadline: date | None = None
+    structured_deadline_evidence: str = ""
 
 
 def parse_html_page(content: bytes | str, base_url: str) -> HTMLPage:
@@ -1874,6 +2732,19 @@ def parse_html_page(content: bytes | str, base_url: str) -> HTMLPage:
         og_title=collector.og_title,
         breadcrumb=breadcrumb,
         course_title=course_title,
+        feed_urls=[
+            absolute for href in collector.feed_urls
+            if (absolute := urljoin(base_url, href))
+            and normalize_url(absolute)
+        ],
+        structured_deadline=(
+            collector.structured_deadlines[0][0]
+            if collector.structured_deadlines else None
+        ),
+        structured_deadline_evidence=(
+            collector.structured_deadlines[0][1]
+            if collector.structured_deadlines else ""
+        ),
     )
 
 
@@ -1926,14 +2797,62 @@ _APPLICATION_CUES = (
 )
 
 
+_FORM_HOSTS = {"forms.gle", "docs.google.com", "forms.office.com",
+               "forms.cloud.microsoft", "form.typeform.com",
+               "tally.so", "airtable.com"}
+_FORM_HOST_SUFFIXES = (".typeform.com", ".jotform.com", ".surveymonkey.com")
+
+
 def find_application_url(page: HTMLPage, allowed_domains: list[str]) -> str | None:
+    """Best-scoring application anchor; login/intro links never win.
+
+    Known form hosts (Google/Microsoft Forms — the common Egyptian
+    application route) are allowed even off the source domain.
+    """
+    best: tuple[int, str] | None = None
     for url, text in page.anchors:
-        if not host_allowed(url, allowed_domains):
+        host = (urlsplit(url).hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        # docs.google.com also hosts documents/sheets; only its
+        # /forms/ paths are application forms.
+        is_form_host = (host in _FORM_HOSTS or host.endswith(_FORM_HOST_SUFFIXES)) and (
+            host != "docs.google.com"
+            or urlsplit(url).path.startswith("/forms")
+        )
+        if not (host_allowed(url, allowed_domains) or is_form_host):
             continue
         lowered = f"{text} {urlsplit(url).path}".casefold()
-        if any(cue.casefold() in lowered for cue in _APPLICATION_CUES):
-            return normalize_url(url)
-    return None
+        if any(bad in lowered for bad in (
+            "تسجيل الدخول", "login", "sign in", "مقدمة", "intro",
+        )):
+            continue
+        score = 0
+        if "استمارة التقديم" in lowered or "application form" in lowered:
+            score += 50
+        if any(cue in lowered for cue in ("قدّم الآن", "قدم الآن", "apply now",
+                                          "احجز مكانك", "اشترك الآن",
+                                          "انضم الآن", "سجل بياناتك",
+                                          "املأ الاستمارة", "رابط التسجيل",
+                                          "رابط التقديم", "enroll now",
+                                          "join now")):
+            score += 40
+        if "/apply" in lowered or "application" in lowered:
+            score += 30
+        if any(cue in lowered for cue in ("سجّل", "سجل", "register", "enroll")):
+            score += 20
+        if any(cue in lowered for cue in ("/join", "/enroll", "/registration",
+                                          "/register", "/apply", "/form")):
+            score += 15
+        if "التقديم" in lowered or "التسجيل" in lowered:
+            score += 10
+        if is_form_host:
+            score += 25
+        if score and (best is None or score > best[0]):
+            normalized = normalize_url(url)
+            if normalized:
+                best = (score, normalized)
+    return best[1] if best else None
 
 
 # --------------------------------------------------------------------------
@@ -1955,7 +2874,14 @@ def choose_candidate_title(
     """
     provider = source.provider or None
     listing_title = clean_candidate_title(item.title, provider=provider)
-    if listing_title and not is_generic_title(listing_title):
+    # A sitemap slug ("programming competition" from the URL path) is
+    # not a real headline; the detail page title must win over it.
+    slug = urlsplit(item.url).path.rstrip("/").rsplit("/", 1)[-1]
+    slug_title = re.sub(r"[-_]+", " ", slug).strip()
+    is_slug_title = bool(slug_title) and \
+        normalize_text(listing_title) == normalize_text(slug_title)
+    if listing_title and not is_generic_title(listing_title) \
+            and not (is_slug_title and page is not None):
         # A meaningful listing headline is usually cleaner and in the
         # listing language; detail chrome only replaces generic text.
         return listing_title, "listing"
@@ -1977,6 +2903,38 @@ def choose_candidate_title(
     return listing_title, "listing_generic"
 
 
+def listing_lifecycle_block(
+    item: RawItem, *, today: date | None = None
+) -> str | None:
+    """Pre-detail-fetch lifecycle filter for one listing item.
+
+    Returns a reason when the listing itself already proves the
+    announcement is closed/expired/old, so no detail page is fetched
+    and no candidate is created. A future explicit deadline with an
+    open call always survives (reopened annual edition).
+    """
+    current = today or cairo_today()
+    text = f"{item.title}\n{item.description}"
+    deadline, _ = extract_deadline(text, today=current)
+    if deadline is not None and deadline < current:
+        return "deadline_passed"
+    if is_closed_event_announcement(
+        item.title, item.description, deadline=deadline, today=current
+    ):
+        return "closed_announcement"
+    if is_old_or_report_content(
+        item.title, item.description, deadline=deadline, today=current
+    ):
+        return "old_or_report_content"
+    if item.published_at is not None and deadline is None \
+            and not open_call_hits(item.title, item.description) \
+            and (current - item.published_at).days > 730:
+        # A feed/sitemap entry published years ago with no open call
+        # or future deadline is archive material, not a live call.
+        return "stale_published"
+    return None
+
+
 def candidate_rank(item: RawItem, *, today: date | None = None) -> int:
     """Ordering score: open calls/courses/deadlines first, news last."""
     score, _ = relevance_score(item.title, item.description)
@@ -1985,19 +2943,27 @@ def candidate_rank(item: RawItem, *, today: date | None = None) -> int:
         score += 4
     if any(cue in path for cue in ("apply", "register", "application")):
         score += 4
-    deadline, _ = extract_deadline(f"{item.title}\n{item.description}")
+    deadline, _ = extract_deadline(
+        f"{item.title}\n{item.description}", today=today
+    )
     if deadline is not None and deadline >= (today or cairo_today()):
         score += 5
     if is_generic_title(item.title) and not course_identity(item.url):
         score -= 4
+    if listing_lifecycle_block(item, today=today):
+        score -= 20
     return score
 
 
 def dedupe_raw_items(items: list[RawItem]) -> list[RawItem]:
-    """Within-run listing dedupe by URL/course id/meaningful title.
+    """Within-run listing dedupe by URL/course identity.
 
-    Generic titles do not dedupe distinct course IDs here; those are
-    resolved (or filtered) after the detail page supplies a real name.
+    Same title alone does NOT merge items: two distinct courses (or
+    cohorts/editions) can share a title at different URLs/ids, and
+    merging them silently drops a real opportunity. Title dedupe is
+    scoped to the same host+path (query/session variants of one
+    announcement), which normalize_url already mostly collapses.
+    Generic titles never dedupe distinct course IDs.
     """
     seen: set[str] = set()
     unique: list[RawItem] = []
@@ -2006,12 +2972,17 @@ def dedupe_raw_items(items: list[RawItem]) -> list[RawItem]:
         normalized = normalize_url(item.url)
         if normalized:
             keys.append(f"url:{normalized}")
-        identity = course_identity(item.url)
+            parts = urlsplit(normalized)
+            cleaned = clean_candidate_title(item.title)
+            if cleaned and not is_generic_title(cleaned) \
+                    and not item_identity(item.url):
+                keys.append(
+                    f"title:{parts.hostname}{parts.path}:"
+                    f"{normalize_text(cleaned)}"
+                )
+        identity = item_identity(item.url)
         if identity:
             keys.append(f"course:{identity}")
-        cleaned = clean_candidate_title(item.title)
-        if cleaned and not is_generic_title(cleaned):
-            keys.append(f"title:{normalize_text(cleaned)}")
         if keys and any(key in seen for key in keys):
             continue
         seen.update(keys)
@@ -2074,16 +3045,37 @@ def build_candidate(
         source=source, item=item, page=page
     )
     raw_description = (page.description if page else "") or item.description or ""
-    description = clean_navigation_text(raw_description) or None
+    # Description gets the same related/footer tail cut as the body:
+    # a feed excerpt flattened with footer/neighbour text must not
+    # reintroduce contamination through the scoped-text input.
+    description = cut_related_tail(raw_description) or None
     if description is not None and len(description) < 20:
         # A meta description that is only chrome/a slogan is not a
         # description; report it missing instead of showing nav text.
         description = None
-    body = clean_navigation_text(page.text if page else item.description)
-    excerpt_source = f"{title}\n{description or ''}\n{body}"
-    relevance, hits = relevance_score(title, body)
+    body = cut_related_tail(page.text if page else item.description)
+    if not description and len(body) >= 80:
+        lead, _ = _scoped_lead(body, 500)
+        lead = re.sub(r"\s+", " ", lead).strip()
+        if lead.casefold() != title.casefold():
+            description = lead[:500] or None
+    # Whole-body contamination guard: deadline/constraints/relevance/
+    # lifecycle read title+description+lead+cue sentences, never the
+    # unrelated page tail or a related-links section.
+    scoped = evidence_scoped_text(
+        title, f"{description or ''}\n{body}"
+    )
+    excerpt_source = scoped
+    relevance, hits = relevance_score(title, scoped)
     classification = classify(title, f"{description or ''}\n{body}")
-    deadline, deadline_evidence = extract_deadline(excerpt_source)
+    current_day = today or cairo_today()
+    deadline, deadline_evidence = extract_deadline(
+        scoped, today=current_day
+    )
+    if deadline is None and page is not None and page.structured_deadline:
+        deadline = page.structured_deadline
+        deadline_evidence = page.structured_deadline_evidence
+    competing = competing_deadlines(scoped)
     allowed = source.effective_allowed_domains()
     application_url = (
         find_application_url(page, allowed) if page else None
@@ -2091,10 +3083,15 @@ def build_candidate(
     if application_url == normalize_url(item.url):
         application_url = None
 
-    constraints = extract_constraints(excerpt_source)
+    constraints = extract_constraints(scoped)
     warnings = list(classification.warnings) + list(constraints["warnings"])
     if deadline is None:
         warnings.append("deadline_not_explicit")
+    if competing:
+        # Two unrelated cued deadlines in the scoped text: the chosen
+        # one is lead-anchored, but an admin must confirm which
+        # announcement it belongs to before this can be pending.
+        warnings.append("competing_deadlines")
     if not description:
         warnings.append("description_missing")
     if relevance < 3:
@@ -2102,15 +3099,17 @@ def build_candidate(
     generic_title = is_generic_title(title)
     if generic_title:
         warnings.append("generic_title_unresolved")
-    current_day = today or cairo_today()
-    closed_hits = closed_event_hits(title, body)
+    closed_hits = closed_event_hits(title, scoped) + \
+        closed_registration_hits(title, scoped)
     closed_event = is_closed_event_announcement(
-        title, body, deadline=deadline, today=current_day
+        title, scoped, deadline=deadline, today=current_day
     )
     if closed_event:
         warnings.append("closed_event_announcement")
+    if closed_registration_hits(title, scoped) and closed_event:
+        warnings.append("closed_registration")
     old_report = is_old_or_report_content(
-        title, body, deadline=deadline, today=current_day
+        title, scoped, deadline=deadline, today=current_day
     )
     if old_report:
         warnings.append("old_or_report_content")
@@ -2144,6 +3143,8 @@ def build_candidate(
         w in warnings
         for w in (
             "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
+            "stage_keyword_conflict", "competing_stage_evidence",
+            "competing_deadlines",
             "grades_not_explicit", "category_not_explicit", "low_relevance",
             "generic_title_unresolved", "free_not_confirmed",
             "paid_opportunity", "free_and_paid_conflict",
@@ -2153,7 +3154,12 @@ def build_candidate(
     else:
         status = "pending"
 
-    excerpt = re.sub(r"\s+", " ", excerpt_source).strip()[:4000]
+    excerpt = structured_excerpt(title, description, body, cap=4000)
+    if page is not None and page.structured_deadline:
+        excerpt = (
+            f"{excerpt}\ndeadline: {page.structured_deadline.isoformat()} "
+            f"({page.structured_deadline_evidence})"
+        )[:4000]
     draft = CandidateDraft(
         title=title[:500],
         provider=source.provider or None,
@@ -2168,7 +3174,10 @@ def build_candidate(
         deadline=deadline,
         application_url=application_url,
         source_url=normalize_url(item.url) or item.url,
-        requirements=extract_requirements(body),
+        # Requirements read the scoped text, not the whole body: a
+        # neighbour's eligibility sentence in the tail is not this
+        # candidate's requirements.
+        requirements=extract_requirements(scoped),
         is_free=constraints["is_free"],
         price_amount=constraints["price_amount"],
         price_currency=constraints["price_currency"],
@@ -2187,9 +3196,19 @@ def build_candidate(
             "title_source": title_source,
             "generic_title": generic_title,
             "closed_event_hits": closed_hits,
-            "old_or_report_hits": old_or_report_hits(title, body, today=current_day),
-            "open_call_hits": open_call_hits(title, body),
+            "old_or_report_hits": old_or_report_hits(title, scoped, today=current_day),
+            "open_call_hits": open_call_hits(title, scoped),
             "course_identity": course_identity(item.url),
+            "published_at": (
+                item.published_at.isoformat() if item.published_at else None
+            ),
+            "lifecycle_block": listing_lifecycle_block(
+                item, today=current_day
+            ),
+            "competing_deadlines": [
+                value.isoformat() for value in competing
+            ],
+            "discovery_via": item.discovery_via or None,
         },
         warnings=sorted(set(warnings)),
         confidence=confidence,
@@ -2316,7 +3335,8 @@ def merge_gemini_payload(
         if explicit.signals.get("category_scope") == "title"
         else None
     )
-    if isinstance(category, str) and category in CATEGORIES and not merged.category:
+    if isinstance(category, str) and category in CATEGORIES and not merged.category \
+            and explicit.category == category:
         if title_category and category != title_category:
             # e.g. Gemini must not turn "Grant announcements" into
             # sports/arts_culture from menu text in the excerpt.
@@ -2360,7 +3380,7 @@ def merge_gemini_payload(
         if isinstance(values, list):
             current = getattr(merged, field_name)
             safe = [v for v in values if isinstance(v, str) and v in allowed]
-            if field_name == "interests" and explicit.interests:
+            if field_name == "interests":
                 # A topical title/lead already decided interests (e.g.
                 # quantum computing = science); Gemini cannot bolt on
                 # languages/AI/sports tags from page chrome.
@@ -2395,17 +3415,37 @@ def merge_gemini_payload(
 
     # Price/free/age/nationality come only from deterministic extraction
     # of the excerpt; Gemini keys for them are ignored entirely.
+    _prior = (merged.is_free, merged.price_amount, merged.price_currency,
+              merged.age_min, merged.age_max, list(merged.nationalities),
+              dict(merged.constraint_evidence))
     apply_constraints(merged, excerpt)
+    if merged.is_free is None and _prior[0] is not None:
+        (merged.is_free, merged.price_amount, merged.price_currency,
+         merged.age_min, merged.age_max, merged.nationalities,
+         merged.constraint_evidence) = _prior
+        merged.warnings = [w for w in merged.warnings
+                           if w != "free_not_confirmed"]
     merged, taxonomy_warnings = validate_taxonomy(merged)
     merged.evidence["gemini_accepted_fields"] = accepted
     merged.evidence["gemini_rejected_fields"] = rejected + taxonomy_warnings
     if accepted:
         merged.extraction_method = "gemini"
+        # An explicitly stated deadline that has already passed makes
+        # the candidate expired — never pending, however complete the
+        # other fields are.
+        if merged.deadline is not None \
+                and merged.deadline < cairo_today() \
+                and merged.status in {"pending", "needs_review"}:
+            merged.status = "expired"
+            merged.warnings = sorted(
+                set(merged.warnings + ["deadline_passed"])
+            )
         # Re-derive review status now that gaps may be filled, but never
         # upgrade an expired candidate.
         if merged.status == "needs_review" and merged.deadline and merged.stage \
                 and merged.grades and merged.category \
-                and merged.is_free is True:
+                and merged.is_free is True \
+                and "low_relevance" not in merged.warnings:
             merged.status = "pending"
             merged.warnings = [
                 w for w in merged.warnings
@@ -2536,6 +3576,31 @@ class DiscoveryFetcher:
             return False  # fail closed
         return parser.can_fetch(self.settings.discovery_user_agent, url)
 
+    def robots_sitemaps(
+        self, url: str, allowed_domains: list[str], *, timeout: float
+    ) -> list[str]:
+        """Sitemap URLs declared in robots.txt (SRC-2), [] on failure.
+
+        Reuses the cached robots parser; never raises — the alternate
+        listing fallback is best-effort and must not fail a source
+        whose HTML listing already answered.
+        """
+        if not self.settings.discovery_respect_robots:
+            return []
+        try:
+            parser = self._robots_for(
+                url, allowed_domains,
+                deadline=time.monotonic() + max(0.1, timeout),
+            )
+        except Exception:
+            return []
+        if parser is None:
+            return []
+        try:
+            return list(parser.site_maps() or [])
+        except Exception:
+            return []
+
     def robots_error(self, url: str) -> str:
         host = (urlsplit(url).hostname or "").lower()
         detail = self._robots_errors.get(host)
@@ -2586,6 +3651,9 @@ class DiscoveryFetcher:
                         pool=min(3.0, remaining),
                     ),
                     transport=self.transport,
+                    # Direct fetch only: ambient proxy env vars must not
+                    # reroute (or break) allowed-domain requests.
+                    trust_env=False,
                     follow_redirects=False,
                     headers={
                         "User-Agent": self.settings.discovery_user_agent,
@@ -2669,13 +3737,17 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         slug="mcit-news", name_ar="وزارة الاتصالات وتكنولوجيا المعلومات",
         name_en="Ministry of Communications and Information Technology",
         provider="MCIT", url="https://mcit.gov.eg/ar/Whats_New",
-        allowed_domains=["mcit.gov.eg"], enabled=True, frequency_hours=12,
+        allowed_domains=["mcit.gov.eg"], enabled=True, frequency_hours=6,
     ),
     DiscoverySource(
         slug="moe-news", name_ar="وزارة التربية والتعليم والتعليم الفني",
         name_en="Ministry of Education and Technical Education",
         provider="MOE", url="https://moe.gov.eg/what-s-on/news",
-        allowed_domains=["moe.gov.eg"], enabled=True, frequency_hours=24,
+        allowed_domains=["moe.gov.eg"], enabled=False, frequency_hours=24,
+        disabled_reason=(
+            "HTTP 403 on robots.txt in audit 2026-12-19; "
+            "re-enable after successful dry-run"
+        ),
     ),
     DiscoverySource(
         slug="mohesr-news", name_ar="وزارة التعليم العالي والبحث العلمي",
@@ -2712,12 +3784,9 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         slug="isf", name_ar="صندوق رعاية المبتكرين والنوابغ",
         name_en="Innovators Support Fund",
         provider="ISF", url="https://www.isf.gov.eg/",
-        allowed_domains=["isf.gov.eg", "isf.org.eg"], enabled=False,
+        allowed_domains=["isf.gov.eg", "isf.org.eg"], enabled=True,
         frequency_hours=24,
-        disabled_reason=(
-            "Domain transition isf.org.eg -> isf.gov.eg; verify the live "
-            "listing page and robots.txt before enabling."
-        ),
+
     ),
 ]
 
@@ -2728,6 +3797,21 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
 
 
 GEMINI_USAGE_KIND = "discovery_gemini_enrichment"
+
+# Dedupe snapshot caps (P-6). Finite by design, but truncation past a
+# cap is detected with a cap+1 sentinel row and surfaced as a run
+# warning — never silent, because a truncated tombstone/candidate
+# snapshot can revive rejected items or duplicate known ones.
+SNAPSHOT_CAPS = {
+    "candidates": 5000, "opportunities": 5000, "tombstones": 10000,
+}
+
+
+@dataclass
+class SnapshotPage:
+    rows: list[dict[str, Any]]
+    truncated: bool
+    cap: int
 
 
 class DiscoveryStore(Protocol):
@@ -2749,13 +3833,16 @@ class DiscoveryStore(Protocol):
     def update_candidate(
         self, candidate_id: str, fields: dict[str, Any]
     ) -> dict[str, Any]: ...
-    def list_candidates_for_dedupe(self, limit: int = 1000) -> list[dict[str, Any]]: ...
+    def list_candidates_for_dedupe(self, limit: int = 5000) -> list[dict[str, Any]]: ...
     def list_opportunities_for_dedupe(
-        self, limit: int = 1000
-    ) -> list[dict[str, Any]]: ...
-    def list_tombstones_for_dedupe(
         self, limit: int = 5000
     ) -> list[dict[str, Any]]: ...
+    def list_tombstones_for_dedupe(
+        self, limit: int = 10000
+    ) -> list[dict[str, Any]]: ...
+    def candidates_snapshot(self, limit: int) -> SnapshotPage: ...
+    def opportunities_snapshot_page(self, limit: int) -> SnapshotPage: ...
+    def tombstones_snapshot(self, limit: int) -> SnapshotPage: ...
     def gemini_usage_between(
         self, start: datetime, end: datetime
     ) -> int: ...
@@ -2817,6 +3904,11 @@ class MemoryDiscoveryStore:
                 else:
                     stored.last_error = error
                     stored.consecutive_failures = parse_failure_streak(error)
+                return
+        # Silent no-op would break rotation/alerting invisibly.
+        raise DiscoveryError(
+            f"Discovery source not found for check update: {source.slug}"
+        )
 
     def get_candidate_by_fingerprint(self, fingerprint):
         row = self.candidates.get(fingerprint)
@@ -2834,14 +3926,30 @@ class MemoryDiscoveryStore:
                 return dict(row)
         raise DiscoveryError("Candidate not found for update")
 
-    def list_candidates_for_dedupe(self, limit=1000):
+    def list_candidates_for_dedupe(self, limit=5000):
         return [dict(r) for r in list(self.candidates.values())[:limit]]
 
-    def list_opportunities_for_dedupe(self, limit=1000):
+    def list_opportunities_for_dedupe(self, limit=5000):
         return [dict(r) for r in self.opportunities_snapshot[:limit]]
 
-    def list_tombstones_for_dedupe(self, limit=5000):
+    def list_tombstones_for_dedupe(self, limit=10000):
         return [dict(r) for r in self.tombstones[:limit]]
+
+    def _snapshot(self, rows, limit):
+        return SnapshotPage(
+            rows=[dict(r) for r in rows[:limit]],
+            truncated=len(rows) > limit,
+            cap=limit,
+        )
+
+    def candidates_snapshot(self, limit):
+        return self._snapshot(list(self.candidates.values()), limit)
+
+    def opportunities_snapshot_page(self, limit):
+        return self._snapshot(self.opportunities_snapshot, limit)
+
+    def tombstones_snapshot(self, limit):
+        return self._snapshot(self.tombstones, limit)
 
     def gemini_usage_between(self, start, end):
         return sum(
@@ -2872,10 +3980,12 @@ class MemoryDiscoveryStore:
             "application_url": row.get("application_url"),
             "title": row.get("title"),
             "provider": row.get("provider"),
+            "deadline": row.get("deadline"),
             "reason": reason or (
                 "rejected" if row.get("status") == "rejected" else "deleted"
             ),
             "candidate_id": row.get("id"),
+            "created_at": utcnow().isoformat(),
         })
         return row
 
@@ -2989,9 +4099,13 @@ class SupabaseDiscoveryStore:
                     "sources_due": summary.sources_due,
                     "sources_selected": summary.sources_selected,
                     "preserved": summary.preserved,
-                    "source_errors": summary.source_errors[:20],
-                    "source_results": summary.source_results[:50],
-                    "source_alerts": summary.source_alerts[:20],
+                    # Caps with totals: truncation is never silent.
+                    "source_errors": summary.source_errors[:100],
+                    "source_errors_total": len(summary.source_errors),
+                    "source_results": summary.source_results[:100],
+                    "source_results_total": len(summary.source_results),
+                    "source_alerts": summary.source_alerts[:100],
+                    "source_alerts_total": len(summary.source_alerts),
                     "timed_out": summary.timed_out,
                     "sources_timed_out": summary.sources_timed_out,
                     "deadline_seconds": summary.deadline_seconds,
@@ -3004,6 +4118,18 @@ class SupabaseDiscoveryStore:
                     "gemini_skipped_daily_cap": (
                         summary.gemini_skipped_daily_cap
                     ),
+                    "gemini_skipped_cache": summary.gemini_skipped_cache,
+                    "gemini_skipped_low_priority": (
+                        summary.gemini_skipped_low_priority
+                    ),
+                    "gemini_skipped_budget": summary.gemini_skipped_budget,
+                    "snapshot_warnings": summary.snapshot_warnings,
+                    "alternate_listings": summary.alternate_listings[:20],
+                    "filtered_closed": summary.filtered_closed,
+                    "filtered_low_quality": summary.filtered_low_quality,
+                    "filtered_generic_title": (
+                        summary.filtered_generic_title
+                    ),
                 },
             },
             prefer="return=minimal",
@@ -3011,7 +4137,11 @@ class SupabaseDiscoveryStore:
 
     def update_source_check(self, source, *, success, error, now):
         if not source.id:
-            return
+            # Silent no-op would break rotation/alerting invisibly.
+            raise DiscoveryError(
+                "Discovery source has no id for check update: "
+                f"{source.slug}"
+            )
         payload: dict[str, Any] = {"last_checked_at": now.isoformat()}
         if success:
             payload["last_success_at"] = now.isoformat()
@@ -3063,59 +4193,141 @@ class SupabaseDiscoveryStore:
             raise DiscoveryError("Candidate could not be updated")
         return rows[0]
 
-    def list_candidates_for_dedupe(self, limit=1000):
-        return self._rows(self._request(
-            "GET", "opportunity_candidates",
-            params={
-                "select": "id,title,provider,source_url,application_url,status,fingerprint",
-                "order": "last_seen_at.desc",
-                "limit": str(limit),
-            },
-        ))
+    def _paged_snapshot(self, table, *, select, order, limit,
+                        extra_params=None):
+        """Structured snapshot: only dedupe fields, paged past the
+        old single-page caps (1000/5000) that silently dropped older
+        duplicates/tombstones and let rejected items revive.
 
-    def list_opportunities_for_dedupe(self, limit=1000):
+        Fetches one sentinel row past ``limit`` so truncation at the
+        cap is detected exactly (P-6): exactly ``limit`` rows total
+        is complete, ``limit``+1 means older rows were left behind.
+        A short page does not end paging by itself — PostgREST may
+        cap page size below the request — only an empty page or the
+        sentinel does. ``order`` must be stable (unique tiebreak) so
+        offset paging cannot skip/repeat rows between pages.
+        """
+        rows: list[dict[str, Any]] = []
+        page_size = 1000
+        target = limit + 1
+        while len(rows) < target:
+            requested = min(page_size, target - len(rows))
+            params: list[tuple[str, str]] = [
+                ("select", select),
+                ("order", order),
+                ("limit", str(requested)),
+                ("offset", str(len(rows))),
+            ]
+            params.extend(extra_params or [])
+            batch = self._rows(self._request("GET", table, params=params))
+            if not batch:
+                break
+            rows.extend(batch)
+            if len(batch) < requested and len(rows) >= target:
+                break
+        return SnapshotPage(
+            rows=rows[:limit], truncated=len(rows) > limit, cap=limit
+        )
+
+    def _paged_rows(self, table, *, select, order, limit):
+        return self._paged_snapshot(
+            table, select=select, order=order, limit=limit
+        ).rows
+
+    def candidates_snapshot(self, limit):
+        return self._paged_snapshot(
+            "opportunity_candidates",
+            select=(
+                "id,title,provider,source_url,application_url,status,"
+                "fingerprint,deadline,content_hash,extraction_method"
+            ),
+            order="last_seen_at.desc,id.asc",
+            limit=limit,
+        )
+
+    def list_candidates_for_dedupe(self, limit=5000):
+        return self.candidates_snapshot(limit).rows
+
+    def opportunities_snapshot_page(self, limit):
         # Read-only duplicate check; discovery never writes this table.
-        return self._rows(self._request(
-            "GET", "opportunities",
-            params={
-                "select": "id,title,provider,source_url,application_url,status",
-                "order": "created_at.desc",
-                "limit": str(limit),
-            },
-        ))
+        return self._paged_snapshot(
+            "opportunities",
+            select=(
+                "id,title,provider,source_url,application_url,status,"
+                "deadline"
+            ),
+            order="created_at.desc,id.asc",
+            limit=limit,
+        )
 
-    def list_tombstones_for_dedupe(self, limit=5000):
+    def list_opportunities_for_dedupe(self, limit=5000):
+        return self.opportunities_snapshot_page(limit).rows
+
+    def tombstones_snapshot(self, limit):
         # Written by SQL triggers on candidate reject/delete (see
-        # 202612190002_review_fixes.sql); discovery only reads them so a
-        # rejected/deleted announcement is never revived. Raw URL/title
-        # are returned and normalized in Python, matching dedupe exactly.
-        return self._rows(self._request(
-            "GET", "discovery_tombstones",
-            params={
-                "select": (
+        # 202612190002_review_fixes.sql; historical deadline added by
+        # 202612190008); discovery only reads them so a rejected/
+        # deleted announcement is never revived, while a newer annual
+        # edition (later deadline) is not blocked by the old one.
+        # Raw URL/title are returned and normalized in Python,
+        # matching dedupe exactly.
+        try:
+            return self._paged_snapshot(
+                "discovery_tombstones",
+                select=(
                     "fingerprint,source_url,application_url,title,"
-                    "provider,reason"
+                    "provider,reason,created_at,deadline"
                 ),
-                "order": "created_at.desc",
-                "limit": str(limit),
-            },
-        ))
+                order="created_at.desc,fingerprint.asc",
+                limit=limit,
+            )
+        except DiscoveryError as exc:
+            if "HTTP 400" not in str(exc):
+                raise
+            # Migration 008 not applied yet: the deadline column does
+            # not exist. Degrade to the legacy select (edition logic
+            # falls back to title year / created_at) instead of
+            # losing the whole tombstone snapshot and reviving
+            # rejected candidates.
+            return self._paged_snapshot(
+                "discovery_tombstones",
+                select=(
+                    "fingerprint,source_url,application_url,title,"
+                    "provider,reason,created_at"
+                ),
+                order="created_at.desc,fingerprint.asc",
+                limit=limit,
+            )
 
+    def list_tombstones_for_dedupe(self, limit=10000):
+        return self.tombstones_snapshot(limit).rows
 
     def gemini_usage_between(self, start, end):
         # Persisted in the existing usage_records table (kind-scoped,
         # no user) so the daily cap survives restarts and is shared by
         # manual/scheduled/CLI runs. Bounds are the Cairo day in UTC.
-        rows = self._rows(self._request(
-            "GET", "usage_records",
-            params=[
-                ("select", "quantity"),
+        # Paged: an unpaged read silently undercounts past the
+        # PostgREST page cap and would overspend the daily budget.
+        page = self._paged_snapshot(
+            "usage_records",
+            select="quantity",
+            order="created_at.asc,id.asc",
+            limit=100_000,
+            extra_params=[
                 ("kind", f"eq.{GEMINI_USAGE_KIND}"),
                 ("created_at", f"gte.{start.isoformat()}"),
                 ("created_at", f"lt.{end.isoformat()}"),
             ],
+        )
+        if page.truncated:
+            # Fail closed: run_discovery turns this into budget 0.
+            raise DiscoveryError(
+                "Gemini daily usage snapshot truncated; refusing to "
+                "guess the remaining budget"
+            )
+        return int(sum(
+            float(row.get("quantity") or 0) for row in page.rows
         ))
-        return int(sum(float(row.get("quantity") or 0) for row in rows))
 
     def record_gemini_usage(self, *, now):
         self._request(
@@ -3147,13 +4359,88 @@ def get_discovery_store(settings: Settings | None = None) -> DiscoveryStore:
 # --------------------------------------------------------------------------
 
 
+def _row_deadline(row: dict[str, Any]) -> date | None:
+    raw = str(row.get("deadline") or "")[:10]
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _title_years(title: str | None) -> set[int]:
+    return {
+        int(year)
+        for year in re.findall(
+            r"\b(20\d{2})\b", (title or "").translate(_ARABIC_DIGITS)
+        )
+    }
+
+
+def _is_newer_edition(
+    draft: CandidateDraft, row: dict[str, Any], *, today: date | None = None
+) -> bool:
+    """True when the draft is a later annual edition/cohort of a row.
+
+    Evidence: a strictly later explicit deadline, or a strictly
+    later year in the title with no earlier deadline. Without such
+    evidence the row still matches (a rejected item must not revive
+    just because its deadline text was edited away).
+    """
+    current = today or cairo_today()
+    row_deadline = _row_deadline(row)
+    if draft.deadline is not None and row_deadline is not None:
+        if draft.deadline > row_deadline and draft.deadline >= current:
+            return True
+        if draft.deadline != row_deadline:
+            # Different explicit deadlines = different cohorts, even
+            # when neither is in the future relative to the other.
+            return draft.deadline > row_deadline
+    draft_years = _title_years(draft.title)
+    row_years = _title_years(row.get("title"))
+    if draft_years and row_years and max(draft_years) > max(row_years):
+        return draft.deadline is None or row_deadline is None \
+            or draft.deadline >= row_deadline
+    if row_deadline is not None and row_deadline < current \
+            and draft.deadline is not None and draft.deadline >= current:
+        return True
+    # Legacy tombstones (pre-202612190008, or deleted candidates whose
+    # deadline was never recorded) carry no deadline; their
+    # created_at plus a future deadline in a later year is then
+    # annual-edition evidence (a rejection from a previous cycle,
+    # not last week). With the historical deadline present, the
+    # deadline comparison above decides directly.
+    created = _parse_dt(row.get("created_at"))
+    if created is not None and draft.deadline is not None \
+            and draft.deadline >= current \
+            and draft.deadline.year > created.year \
+            and (current - created.date()).days > 300:
+        return True
+    return False
+
+
+def _distinct_course_identity(
+    draft: CandidateDraft, row: dict[str, Any]
+) -> bool:
+    """Same title, different item ids = distinct courses/items."""
+    draft_id = item_identity(draft.source_url)
+    row_id = item_identity(row.get("source_url"))
+    return bool(draft_id and row_id and draft_id != row_id)
+
+
 def find_duplicate(
     draft: CandidateDraft,
     *,
     candidates: list[dict[str, Any]],
     opportunities: list[dict[str, Any]],
+    today: date | None = None,
 ) -> dict[str, Any] | None:
-    """Match by normalized URL or normalized title+provider."""
+    """Edition-aware match by URL, title+deadline, or title+provider.
+
+    A newer annual edition (later deadline/title year) at the same
+    URL or with the same title+provider is NOT a duplicate of the
+    previous edition; distinct same-title courses (different course
+    ids) are not duplicates either.
+    """
     draft_urls = {
         u for u in (normalize_url(draft.source_url),
                     normalize_url(draft.application_url)) if u
@@ -3162,23 +4449,35 @@ def find_duplicate(
     draft_provider = normalize_text(draft.provider)
 
     def matches(row: dict[str, Any]) -> str | None:
+        if _is_newer_edition(draft, row, today=today):
+            return None
+        if _distinct_course_identity(draft, row):
+            return None
         row_urls = {
             u for u in (normalize_url(row.get("source_url")),
                         normalize_url(row.get("application_url"))) if u
         }
         if draft_urls & row_urls:
             return "url"
-        row_deadline = str(row.get("deadline") or "")[:10]
-        draft_deadline = draft.deadline.isoformat() if draft.deadline else ""
-        if draft_title and normalize_text(row.get("title")) == draft_title and draft_deadline and row_deadline == draft_deadline:
+        row_deadline = _row_deadline(row)
+        if draft_title and normalize_text(row.get("title")) == draft_title \
+                and draft.deadline is not None \
+                and row_deadline == draft.deadline:
             return "title_deadline"
         if (
             draft_title
             and normalize_text(row.get("title")) == draft_title
+            and len(draft_title) >= 12
             and (
                 not draft_provider
                 or not row.get("provider")
                 or normalize_text(row.get("provider")) == draft_provider
+            )
+            # Title+provider alone is weak evidence when both sides
+            # state different deadlines (different cohorts).
+            and not (
+                draft.deadline is not None and row_deadline is not None
+                and draft.deadline != row_deadline
             )
         ):
             return "title_provider"
@@ -3207,6 +4506,8 @@ def find_duplicate(
 def find_tombstone(
     draft: CandidateDraft,
     tombstones: list[dict[str, Any]],
+    *,
+    today: date | None = None,
 ) -> dict[str, Any] | None:
     """Match a draft against rejected/deleted tombstones.
 
@@ -3222,8 +4523,15 @@ def find_tombstone(
     draft_title = normalize_text(draft.title)
     draft_provider = normalize_text(draft.provider)
     for row in tombstones:
+        if _is_newer_edition(draft, row, today=today):
+            # Rejecting the 2026 edition must not block the 2027 one,
+            # even if the fingerprint still matches (e.g. the stored
+            # historical deadline was admin-edited after fingerprinting).
+            continue
         if row.get("fingerprint") and row["fingerprint"] == draft.fingerprint:
             return {**row, "match": "fingerprint"}
+        if _distinct_course_identity(draft, row):
+            continue
         row_urls = {
             u for u in (normalize_url(row.get("source_url")),
                         normalize_url(row.get("application_url"))) if u
@@ -3283,8 +4591,22 @@ def _is_empty_value(value: Any) -> bool:
 
 
 
+# Warnings that keep a candidate in needs_review even when every core
+# field is present (mirrors the status logic in build_candidate).
+BLOCKING_REVIEW_WARNINGS = {
+    "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
+    "stage_keyword_conflict", "competing_stage_evidence",
+    "competing_deadlines", "grades_not_explicit",
+    "category_not_explicit", "low_relevance",
+    "generic_title_unresolved", "free_not_confirmed",
+    "paid_opportunity", "free_and_paid_conflict",
+    "possible_duplicate",
+}
+
+
 def _merge_rediscovery_row(
-    row: dict[str, Any], existing: dict[str, Any]
+    row: dict[str, Any], existing: dict[str, Any],
+    *, today: date | None = None,
 ) -> dict[str, Any]:
     """Fresh extraction wins; empty fresh fields keep known facts.
 
@@ -3336,6 +4658,14 @@ def _merge_rediscovery_row(
     if constraints.get("is_free") is True:
         warnings.discard("free_not_confirmed")
         warnings.discard("missing_free_confirmation")
+    # A deadline kept from the known row may have passed since it was
+    # recorded: the merged candidate is expired, never pending/ready.
+    merged_deadline = _row_deadline(merged)
+    current = today or cairo_today()
+    if merged_deadline is not None and merged_deadline < current:
+        warnings.add("deadline_passed")
+        if merged.get("status") in {"pending", "needs_review"}:
+            merged["status"] = "expired"
     merged["warnings"] = sorted(warnings)
     missing = [
         name for name in (
@@ -3353,8 +4683,22 @@ def _merge_rediscovery_row(
     ]
     if merged.get("status") == "needs_review" and not (
         CORE_MISSING_FIELDS & set(missing)
-    ):
+    ) and not (BLOCKING_REVIEW_WARNINGS & set(merged["warnings"])):
         merged["status"] = "pending"
+    # Recompute admin priority from the merged row, not the stale
+    # pre-merge extraction.
+    probe = CandidateDraft(
+        title=str(merged.get("title") or ""),
+        source_url=str(merged.get("source_url") or ""),
+        deadline=_row_deadline(merged),
+        confidence=int(merged.get("confidence") or 0),
+        missing_fields=list(missing),
+        warnings=list(merged.get("warnings") or []),
+    )
+    label, priority = candidate_quality(probe, today=current)
+    evidence["quality_label_ar"] = label
+    evidence["priority_score"] = priority
+    merged["evidence"] = evidence
     return merged
 
 
@@ -3405,9 +4749,38 @@ def upsert_candidate(
                     {"last_seen_at": now.isoformat(), "evidence": evidence},
                 )
             return "preserved"
+        # Duplicate verdict for this rediscovery: a fresh non-self
+        # match, or the stored verdict while the candidate is still
+        # marked duplicate. The warning/evidence must survive the
+        # update — fresh extraction warnings alone would erase it and
+        # the queue would show a duplicate with no reason.
+        self_match = duplicate_of is not None and (
+            duplicate_of.get("kind") == "candidate"
+            and (
+                duplicate_of.get("fingerprint")
+                == existing.get("fingerprint")
+                or str(duplicate_of.get("id")) == str(existing.get("id"))
+            )
+        )
+        effective_duplicate = (
+            duplicate_of if duplicate_of is not None and not self_match
+            else evidence.get("duplicate_of")
+            if status == "duplicate" else None
+        )
+        if effective_duplicate is not None or status == "duplicate":
+            draft.warnings = sorted(
+                set(draft.warnings + ["possible_duplicate"])
+            )
+            if effective_duplicate is not None:
+                draft.evidence["duplicate_of"] = effective_duplicate
+                evidence["duplicate_of"] = effective_duplicate
+            if status == "duplicate":
+                draft.status = "duplicate"
         row = draft.to_row(run_id=run_id, now=now)
         row.pop("first_seen_at", None)
-        row = _merge_rediscovery_row(row, existing)
+        row = _merge_rediscovery_row(
+            row, existing, today=cairo_today(now)
+        )
         if candidate_admin_edited(existing):
             # Protect admin edits: fill only empty fields, never change
             # status/review fields, keep admin evidence and warnings
@@ -3421,11 +4794,50 @@ def upsert_candidate(
                     fields[field_name] = row[field_name]
                     filled.append(field_name)
             if filled:
-                fields["warnings"] = [
-                    w for w in (existing.get("warnings") or [])
-                    if w not in {f"missing_{name}" for name in filled}
-                ]
                 evidence["rediscovery_filled_fields"] = filled
+            # Recompute missing/warnings/quality from the effective
+            # (admin + filled) row so the review queue never shows
+            # stale gaps for fields that now exist.
+            effective = {**existing, **fields}
+            constraints = (
+                (effective.get("evidence") or {}).get("constraints") or {}
+            )
+            missing = [
+                name for name in (
+                    "title", "provider", "description", "category",
+                    "stage", "grades", "deadline", "application_url",
+                    "source_url", "requirements",
+                )
+                if _is_empty_value(effective.get(name))
+            ]
+            if constraints.get("is_free") is not True:
+                missing.append("free_confirmation")
+            evidence["missing_fields"] = missing
+            evidence["missing_fields_ar"] = [
+                MISSING_FIELD_LABELS_AR.get(name, name) for name in missing
+            ]
+            warnings = [
+                w for w in (existing.get("warnings") or [])
+                if not w.startswith("missing_")
+            ]
+            warnings.extend(f"missing_{name}" for name in missing)
+            if effective_duplicate is not None or status == "duplicate":
+                warnings.append("possible_duplicate")
+            fields["warnings"] = sorted(set(warnings))
+            probe = CandidateDraft(
+                title=str(effective.get("title") or ""),
+                source_url=str(effective.get("source_url") or ""),
+                deadline=_row_deadline(effective),
+                confidence=int(effective.get("confidence") or 0),
+                missing_fields=list(missing),
+                warnings=list(fields["warnings"]),
+            )
+            label, priority = candidate_quality(
+                probe, today=cairo_today(now)
+            )
+            evidence["quality_label_ar"] = label
+            evidence["priority_score"] = priority
+            fields["evidence"] = evidence
             if not dry_run:
                 store.update_candidate(str(existing["id"]), fields)
             return "preserved"
@@ -3448,7 +4860,9 @@ def upsert_candidate(
             # behaviour rather than failing the whole run. The run
             # snapshot path surfaces this as a run error instead.
             tombstones = []
-    if find_tombstone(draft, tombstones) is not None:
+    if find_tombstone(
+        draft, tombstones, today=cairo_today(now)
+    ) is not None:
         return "preserved"
     if duplicate_of is not None and (
         duplicate_of.get("kind") == "tombstone"
@@ -3498,7 +4912,20 @@ Excerpt: {(draft.raw_excerpt or '')[:3000]}
 """.strip()
 
 
+_GEMINI_PAYLOAD_KEYS = {
+    "category", "stage", "grades", "education_systems", "tracks",
+    "interests", "governorates", "deadline",
+}
+
+
 def parse_gemini_json(answer: str | None) -> dict[str, Any] | None:
+    """Parse + shape-validate a Gemini classification payload.
+
+    Unknown keys are dropped (title/URLs/price from the model are
+    never accepted), wrong-typed fields are dropped individually,
+    and a deadline must be a real YYYY-MM-DD date. Taxonomy and
+    evidence checks happen in merge_gemini_payload.
+    """
     if not answer:
         return None
     text = answer.strip()
@@ -3510,7 +4937,29 @@ def parse_gemini_json(answer: str | None) -> dict[str, Any] | None:
         payload = json.loads(text[start:end + 1])
     except ValueError:
         return None
-    return payload if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    cleaned: dict[str, Any] = {}
+    for key, value in payload.items():
+        if key not in _GEMINI_PAYLOAD_KEYS:
+            continue
+        if key in {"category", "stage"}:
+            if value is None or isinstance(value, str):
+                cleaned[key] = value
+        elif key == "deadline":
+            if value is None:
+                cleaned[key] = None
+            elif isinstance(value, str):
+                try:
+                    cleaned[key] = date.fromisoformat(value).isoformat()
+                except ValueError:
+                    continue
+        else:
+            if isinstance(value, list):
+                cleaned[key] = [
+                    item for item in value if isinstance(item, str)
+                ][:20]
+    return cleaned
 
 
 def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
@@ -3522,7 +4971,11 @@ def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
 
         try:
             result = await generate_grounded_answer(
-                settings, build_gemini_prompt(draft)
+                settings,
+                build_gemini_prompt(draft),
+                json_response=True,
+                max_output_tokens=512,
+                temperature=0.0,
             )
             payload = parse_gemini_json(result.answer)
             if payload is None:
@@ -3536,6 +4989,101 @@ def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
             return draft
 
     return enrich
+
+
+def gemini_priority(
+    draft: CandidateDraft, *, today: date | None = None
+) -> tuple[int, str | None]:
+    """(priority score, skip reason) for spending Gemini budget.
+
+    Gemini can only fill taxonomy/deadline gaps under evidence rules;
+    it cannot confirm free status, invent a description, or fix a
+    generic title. Candidates whose only gaps are deterministic-only
+    fields, paid/low-relevance items, and very weak extractions are
+    skipped so the daily budget reaches candidates it can actually
+    move toward pending. Higher score = enrich first.
+    """
+    current = today or cairo_today()
+    if draft.status != "needs_review":
+        return 0, "not_needs_review"
+    warnings = set(draft.warnings)
+    if warnings & {"low_relevance", "generic_title_unresolved",
+                   "closed_event_announcement", "old_or_report_content",
+                   "paid_opportunity"}:
+        return 0, "low_priority"
+    missing = set(draft.missing_fields or compute_missing_fields(draft))
+    fillable = missing & {"category", "stage", "grades", "deadline"}
+    conflict = bool(warnings & {"ambiguous_stage",
+                                "stage_keyword_conflict"})
+    if not fillable and not conflict:
+        return 0, "deterministic_only_gap"
+    score = draft.confidence
+    relevance = draft.evidence.get("relevance_score") or 0
+    score += min(20, int(relevance) * 2)
+    score += 8 * len(fillable)
+    if conflict:
+        score += 10
+    if draft.deadline is not None and draft.deadline >= current:
+        days = (draft.deadline - current).days
+        score += max(0, 20 - min(days, 20))
+    score -= 5 * len(CORE_MISSING_FIELDS & missing)
+    if score < 25:
+        return score, "low_priority"
+    return score, None
+
+
+@dataclass
+class PreparedCandidate:
+    """One deduped draft awaiting the global Gemini decision (AI-1).
+
+    ``source_index``/``item_index`` are the deterministic positions in
+    the selected-source order and that source's ranked item order, so
+    prioritization never depends on which source finished first.
+    """
+
+    draft: CandidateDraft
+    source_slug: str
+    source_index: int
+    item_index: int
+    duplicate_of: dict[str, Any] | None = None
+    tombstoned: bool = False
+    already_known_unchanged: bool = False
+    priority_score: int = 0
+    priority_skip: str | None = None
+
+    @property
+    def gemini_eligible(self) -> bool:
+        return (
+            self.draft.status == "needs_review"
+            and not self.tombstoned
+            and self.duplicate_of is None
+            and not self.already_known_unchanged
+            and self.priority_skip is None
+        )
+
+
+def gemini_sort_key(entry: PreparedCandidate) -> tuple:
+    """Deterministic global Gemini order: priority, then urgency."""
+    draft = entry.draft
+    return (
+        -entry.priority_score,
+        draft.deadline or date.max,
+        -draft.confidence,
+        entry.source_index,
+        entry.item_index,
+        normalize_text(draft.title),
+        draft.source_url,
+    )
+
+
+def order_gemini_candidates(
+    prepared: list[PreparedCandidate],
+) -> list[PreparedCandidate]:
+    """Eligible candidates in the order Gemini budget is spent."""
+    return sorted(
+        (entry for entry in prepared if entry.gemini_eligible),
+        key=gemini_sort_key,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -3567,6 +5115,89 @@ def _parse_listing(
     if source.parser_type == "sitemap":
         return parse_sitemap(fetched.content, source.url)
     return parse_html_listing(fetched.content, source.url)
+
+
+# JS-shell sources (debi/iti/pvtd/deci/depi in the audit) render their
+# listings client-side: the HTML answer has scripts and an empty root
+# div, so the anchor parser finds ~nothing. The same sites usually
+# still expose a server-side feed/sitemap. Alternate candidates, in
+# order: feeds declared in the page <head>, sitemaps declared in
+# robots.txt, then well-known paths on the source host. Every
+# candidate still goes through the fetcher (https + allowed domains
+# + robots.txt) and the per-source page budget; nothing here enables
+# a source or changes its configured parser.
+_ALTERNATE_LISTING_PATHS = (
+    "/sitemap.xml", "/sitemap_index.xml", "/feed", "/rss",
+    "/feed.xml", "/atom.xml",
+)
+MAX_ALTERNATE_LISTING_ATTEMPTS = 3
+MAX_SITEMAP_INDEX_CHILDREN = 2
+
+
+def alternate_listing_urls(
+    source: DiscoverySource,
+    *,
+    declared_feed_urls: list[str] | None = None,
+    robots_sitemap_urls: list[str] | None = None,
+) -> list[str]:
+    """Ordered, deduped alternate listing URLs on allowed domains."""
+    allowed = source.effective_allowed_domains()
+    host = urlsplit(source.url).hostname or ""
+    candidates: list[str] = []
+    candidates.extend(declared_feed_urls or [])
+    candidates.extend(robots_sitemap_urls or [])
+    if host:
+        candidates.extend(
+            f"https://{host}{path}" for path in _ALTERNATE_LISTING_PATHS
+        )
+    seen: set[str] = set()
+    urls: list[str] = []
+    source_normalized = normalize_url(source.url)
+    for candidate in candidates:
+        absolute = urljoin(source.url, candidate)
+        normalized = normalize_url(absolute)
+        if not normalized or normalized in seen:
+            continue
+        if normalized == source_normalized:
+            continue
+        if not host_allowed(absolute, allowed):
+            continue
+        seen.add(normalized)
+        urls.append(absolute)
+    return urls
+
+
+def parse_alternate_listing(
+    content: bytes | str, base_url: str
+) -> tuple[list[RawItem], str, list[str]]:
+    """Sniff an alternate listing body: (items, kind, child_sitemaps).
+
+    kind is "feed" / "sitemap" / "html". A sitemap index returns its
+    child sitemap URLs separately so the caller can follow one level
+    (bounded) instead of treating child sitemaps as announcements.
+    """
+    text = (
+        content.decode("utf-8", errors="replace")
+        if isinstance(content, bytes) else content
+    )
+    head = text[:2000].casefold()
+    if "<sitemapindex" in head:
+        children = [
+            item.url for item in parse_sitemap(content, base_url)
+            if normalize_url(item.url)
+        ]
+        return [], "sitemap", children
+    if "<urlset" in head:
+        items = parse_sitemap(content, base_url)
+        for item in items:
+            item.discovery_via = "sitemap"
+        return items, "sitemap", []
+    if "<rss" in head or "<feed" in head or "<rdf" in head:
+        items = parse_rss_atom(content, base_url)
+        for item in items:
+            item.discovery_via = "feed"
+        return items, "feed", []
+    return parse_html_listing(content, base_url), "html", []
 
 
 async def run_discovery(
@@ -3649,8 +5280,17 @@ async def run_discovery(
             settings.discovery_interactive_max_pages)
         if interactive else settings.discovery_max_pages
     )
-    source_cap = max(1, min(max_sources or source_ceiling, source_ceiling, 50))
-    page_cap = max(1, min(max_pages or page_ceiling, page_ceiling, 500))
+    # An explicit 0/negative cap clamps to 1; it must not fall back
+    # to the full ceiling (``max_sources or ceiling`` did exactly
+    # that for --max-sources 0).
+    source_cap = max(1, min(
+        source_ceiling if max_sources is None else max_sources,
+        source_ceiling, 50,
+    ))
+    page_cap = max(1, min(
+        page_ceiling if max_pages is None else max_pages,
+        page_ceiling, 500,
+    ))
     candidate_cap = (
         min(settings.discovery_max_candidates_per_source,
             settings.discovery_interactive_max_candidates_per_source)
@@ -3702,10 +5342,17 @@ async def run_discovery(
             task.cancel()
             raise
 
-    async def call_store(func, *args, **kwargs):
+    async def call_store(func, *args, grace_seconds: float = 0.0, **kwargs):
         # One store call must not consume the whole interactive budget;
         # dedupe/source metadata can degrade to a partial result.
-        budget = min(remaining(reserve=False), 10.0 if interactive else 30.0)
+        # grace_seconds lets a source-check stamp land even after the
+        # work deadline: without it a timed-out source is never
+        # stamped, stays oldest forever, and its failure streak (and
+        # alert) never accumulates.
+        budget = min(
+            max(remaining(reserve=False), grace_seconds),
+            10.0 if interactive else 30.0,
+        )
         if budget <= 0:
             raise DiscoveryError("Discovery deadline exceeded")
         try:
@@ -3762,8 +5409,14 @@ async def run_discovery(
                 if source.last_checked_at else None
             ),
             "consecutive_failures": streak,
+            # An alerting source stays visible even when this run
+            # skips it (cap/not-due/deadline): going quiet exactly
+            # when it is not being checked hides the failure. A
+            # disabled source is an admin choice, not an alert.
             "alert": bool(
-                status == "error" and streak >= FAILURE_ALERT_THRESHOLD
+                streak >= FAILURE_ALERT_THRESHOLD
+                and status in {"error", "skipped"}
+                and source.enabled
             ),
             "error": error,
             "error_code": code,
@@ -3780,6 +5433,59 @@ async def run_discovery(
                     f"{arabic or ''}"
                 ).strip(),
             })
+
+    def amend_source_result_for_store_failure(
+        source: DiscoverySource, *, streak: int
+    ) -> None:
+        """Source-check metadata could not be persisted.
+
+        Rotation and the failure streak live in that metadata, so a
+        silent failure means the source is rechecked first next run
+        and its alert state never updates. Surface it as a store
+        error on the source result (keeping any original fetch
+        error) and alert at the attempted streak.
+        """
+        error = (
+            "Source check update failed: store error; "
+            "last_checked_at/failure streak not persisted"
+        )
+        record_source_error(
+            source.slug, error, consecutive_failures=streak
+        )
+        code, arabic = classify_source_error(error)
+        for result in summary.source_results:
+            if result["source"] != source.slug:
+                continue
+            if result["status"] != "error":
+                result["status"] = "error"
+                result["error"] = error
+                result["error_code"] = code
+                result["error_ar"] = arabic
+            result["consecutive_failures"] = max(
+                int(result.get("consecutive_failures") or 0), streak
+            )
+            result["alert"] = bool(
+                source.enabled
+                and result["consecutive_failures"]
+                >= FAILURE_ALERT_THRESHOLD
+            )
+            if result["alert"] and not any(
+                a["source"] == source.slug
+                for a in summary.source_alerts
+            ):
+                summary.source_alerts.append({
+                    "source": source.slug,
+                    "consecutive_failures":
+                        result["consecutive_failures"],
+                    "error_code": code,
+                    "error_ar": (
+                        "تنبيه: فشل فحص المصدر "
+                        f"{result['consecutive_failures']} مرات متتالية "
+                        "ولم يُحفظ تحديث حالته. "
+                        f"{arabic}"
+                    ).strip(),
+                })
+            return
 
     try:
         sources = await call_store(
@@ -3816,29 +5522,89 @@ async def run_discovery(
             s.slug,
         )
     )
-    selected = due[:source_cap]
+    # Selection is bounded by BOTH caps: every selected source is
+    # guaranteed a listing page. Selecting past the page cap only
+    # inflated sources_selected with sources that were then skipped
+    # unchecked ("page limit reached") inside process_source.
+    selection_cap = min(source_cap, page_cap)
+    selected = due[:selection_cap]
     source_limit_skipped = 0
-    for source in due[source_cap:]:
+    for index, source in enumerate(due[selection_cap:], start=selection_cap):
         summary.sources_skipped += 1
         source_limit_skipped += 1
         record_source_result(
             source, "skipped",
-            error="Skipped: source limit reached (max_sources)",
+            error=(
+                "Skipped: source limit reached (max_sources)"
+                if index >= source_cap
+                else "Skipped: page limit reached (max_pages)"
+            ),
         )
     summary.sources_selected = len(selected)
+    summary.limits["selection_cap"] = selection_cap
+    summary.limits["sources_cut_by_cap"] = source_limit_skipped
+
+    # Structured/selective snapshots: only dedupe fields, paged in
+    # the store past the old 1000/5000 single-page caps. Truncation
+    # at a cap is detected (cap+1 sentinel) and warned, never silent
+    # (P-6): a truncated snapshot can miss older duplicates or let a
+    # rejected candidate revive, so the run is partial, not clean.
+    snapshot_caps = dict(SNAPSHOT_CAPS)
+    snapshot_truncated: dict[str, bool] = {}
+    snapshot_possible_truncation: set[str] = set()
+
+    def warn_snapshot_truncation(name: str) -> None:
+        if not snapshot_truncated.get(name):
+            return
+        possible = (
+            " (possible truncation: store has no sentinel support)"
+            if name in snapshot_possible_truncation else ""
+        )
+        message = (
+            f"snapshot truncated: {name} cap "
+            f"{snapshot_caps[name]} reached; older rows were not "
+            f"loaded for dedupe in this run{possible}"
+        )
+        summary.snapshot_warnings.append(message)
+        summary.errors += 1
+        record_source_error("-", message)
+
+    async def load_snapshot(name, snapshot_method, legacy_method):
+        cap = snapshot_caps[name]
+        method = getattr(store, snapshot_method, None)
+        if method is not None:
+            page = await call_store(method, cap)
+            snapshot_truncated[name] = bool(page.truncated)
+            rows = list(page.rows)
+        else:
+            rows = await call_store(getattr(store, legacy_method), cap)
+            # Legacy store without sentinel support: hitting the cap
+            # may be truncation; warn as possible, never assume
+            # complete.
+            snapshot_truncated[name] = len(rows) >= cap
+            if snapshot_truncated[name]:
+                snapshot_possible_truncation.add(name)
+            rows = list(rows)
+        warn_snapshot_truncation(name)
+        return rows
 
     try:
-        existing_candidates = await call_store(store.list_candidates_for_dedupe)
-        existing_opportunities = await call_store(
-            store.list_opportunities_for_dedupe
+        existing_candidates = await load_snapshot(
+            "candidates", "candidates_snapshot",
+            "list_candidates_for_dedupe",
+        )
+        existing_opportunities = await load_snapshot(
+            "opportunities", "opportunities_snapshot_page",
+            "list_opportunities_for_dedupe",
         )
     except DiscoveryError:
         existing_candidates, existing_opportunities = [], []
         summary.errors += 1
         record_source_error("-", "dedupe snapshot unavailable: store error")
     try:
-        existing_tombstones = await call_store(
-            store.list_tombstones_for_dedupe
+        existing_tombstones = await load_snapshot(
+            "tombstones", "tombstones_snapshot",
+            "list_tombstones_for_dedupe",
         )
     except DiscoveryError:
         # Without tombstones a rejected/deleted candidate could revive;
@@ -3850,6 +5616,26 @@ async def run_discovery(
             "-", "tombstone snapshot unavailable: store error"
         )
 
+    # Already-known item identities (candidates + published
+    # opportunities + tombstones). Selection deprioritises these so
+    # the per-source candidate cap rotates through the whole listing
+    # instead of re-selecting the same top-ranked known items every
+    # run while unseen items below the cap starve forever. Known
+    # items still fill any remaining cap slots, so rediscovery
+    # updates keep happening when the listing fits.
+    known_item_urls: set[str] = set()
+    known_item_identities: set[str] = set()
+    for row in (
+        existing_candidates + existing_opportunities + existing_tombstones
+    ):
+        for field_name in ("source_url", "application_url"):
+            normalized = normalize_url(row.get(field_name))
+            if normalized:
+                known_item_urls.add(normalized)
+            identity = item_identity(row.get(field_name))
+            if identity:
+                known_item_identities.add(identity)
+
     # Daily Gemini cap across all runs (Cairo day), from persisted
     # usage. Fail closed: if usage cannot be read, enrichment is
     # skipped this run rather than risking an unbounded spend.
@@ -3857,6 +5643,10 @@ async def run_discovery(
         0, int(getattr(settings, "discovery_gemini_daily_limit", 50))
     )
     gemini_used_today = 0
+    if dry_run:
+        # Dry runs never call Gemini and never read/record usage:
+        # a preview must cost nothing and write nothing.
+        gemini_budget = 0
     if enricher is not None and gemini_budget > 0:
         if gemini_daily_limit == 0:
             gemini_budget = 0
@@ -3880,6 +5670,14 @@ async def run_discovery(
         "gemini_daily_limit": gemini_daily_limit,
         "gemini_used_today_before_run": gemini_used_today,
         "gemini_budget_this_run": gemini_budget,
+        "snapshot_caps": snapshot_caps,
+        "snapshot_counts": {
+            "candidates": len(existing_candidates),
+            "opportunities": len(existing_opportunities),
+            "tombstones": len(existing_tombstones),
+        },
+        "snapshot_truncated": dict(snapshot_truncated),
+        "snapshot_warnings": list(summary.snapshot_warnings),
     })
 
     run_id: str | None = None
@@ -3889,9 +5687,34 @@ async def run_discovery(
     seen_run_keys: set[str] = set()
     state_lock = asyncio.Lock()
     source_semaphore = asyncio.Semaphore(worker_cap)
-    gemini_remaining = gemini_budget
     started_sources: set[str] = set()
     finished_sources: set[str] = set()
+    # AI-1 global prioritization: when Gemini can actually spend
+    # budget this run, candidates are first COLLECTED from every
+    # source, then enriched in one deterministic priority order
+    # within the daily budget, then upserted. Previously the first
+    # sources to finish consumed the budget first-come. The collect
+    # phase gets 70% of the work budget so enrichment + upserts
+    # always have reserved time; collected candidates from a source
+    # cut at the collect deadline are still finalized. Dry runs and
+    # no-budget runs keep the immediate path (Gemini never called).
+    gemini_deferred = (
+        not dry_run and enricher is not None and gemini_budget > 0
+    )
+    collect_deadline = (
+        monotonic_start + (work_deadline - monotonic_start) * 0.7
+        if gemini_deferred else work_deadline
+    )
+
+    def collect_remaining() -> float:
+        return max(0.0, collect_deadline - time.monotonic())
+
+    prepared: list[PreparedCandidate] = []
+    source_index = {s.slug: i for i, s in enumerate(selected)}
+    summary.limits.update({
+        "gemini_global_prioritization": gemini_deferred,
+        "gemini_collect_fraction": 0.7 if gemini_deferred else 1.0,
+    })
 
     # Listing-first page allocation: every selected source's listing
     # page is reserved up front, and the remaining page budget is
@@ -3936,7 +5759,7 @@ async def run_discovery(
         return True
 
     async def fetch_page(url: str, allowed: list[str]) -> FetchedPage:
-        budget = remaining()
+        budget = collect_remaining() if gemini_deferred else remaining()
         if budget <= 0:
             raise DiscoveryError("Discovery deadline exceeded before fetch")
         timeout = min(settings.discovery_timeout_seconds, budget)
@@ -3953,10 +5776,345 @@ async def run_discovery(
                 f"{urlsplit(url).hostname}"
             ) from exc
 
+
+    async def alternate_items(
+        source: DiscoverySource,
+        allowed: list[str],
+        fetched: FetchedPage,
+    ) -> list[RawItem]:
+        """Feed/sitemap items for a JS-shell HTML source (SRC-2).
+
+        Bounded attempts inside the per-source page budget; every URL
+        goes through the fetcher (https + allowed domains + robots).
+        Failures are recorded in summary.alternate_listings, never
+        raised: the HTML listing already answered, so this fallback
+        must not turn a checked source into an error.
+        """
+        declared: list[str] = []
+        try:
+            declared = parse_html_page(
+                fetched.content, source.url
+            ).feed_urls
+        except DiscoveryError:
+            declared = []
+        robots_sitemaps: list[str] = []
+        robots_method = getattr(fetcher, "robots_sitemaps", None)
+        if robots_method is not None and collect_remaining() > 0:
+            try:
+                robots_sitemaps = await await_with_deadline(
+                    run_blocking(
+                        robots_method, source.url, allowed,
+                        timeout=min(5.0, collect_remaining()),
+                    ),
+                    min(collect_remaining(), 5.5),
+                )
+            except Exception:
+                robots_sitemaps = []
+        attempts = alternate_listing_urls(
+            source,
+            declared_feed_urls=declared,
+            robots_sitemap_urls=robots_sitemaps,
+        )[:MAX_ALTERNATE_LISTING_ATTEMPTS]
+        for url in attempts:
+            if collect_remaining() <= 0:
+                break
+            if not reserve_detail_page(source):
+                summary.alternate_listings.append({
+                    "source": source.slug, "url": url,
+                    "kind": None, "items": 0,
+                    "skipped": "page_budget_fair_share",
+                })
+                break
+            try:
+                alt = await fetch_page(url, allowed)
+                summary.pages_fetched += 1
+                items, kind, children = parse_alternate_listing(
+                    alt.content, url
+                )
+                if children:
+                    # Sitemap index: follow one bounded level.
+                    for child in children[:MAX_SITEMAP_INDEX_CHILDREN]:
+                        if collect_remaining() <= 0:
+                            break
+                        if not host_allowed(child, allowed):
+                            continue
+                        if not reserve_detail_page(source):
+                            break
+                        child_page = await fetch_page(child, allowed)
+                        summary.pages_fetched += 1
+                        child_items, _, _ = parse_alternate_listing(
+                            child_page.content, child
+                        )
+                        items.extend(child_items)
+                summary.alternate_listings.append({
+                    "source": source.slug, "url": url,
+                    "kind": kind, "items": len(items),
+                })
+                if items:
+                    return dedupe_raw_items(items)
+            except DiscoveryError as exc:
+                summary.alternate_listings.append({
+                    "source": source.slug, "url": url,
+                    "kind": None, "items": 0,
+                    "error": str(exc)[:200],
+                })
+                continue
+        return []
+
+    def account_gemini_skip(entry: PreparedCandidate, reason) -> None:
+        """Evidence + counters for a candidate Gemini did not enrich."""
+        draft = entry.draft
+        if enricher is None or draft.status != "needs_review":
+            return
+        draft.evidence["gemini_skipped_reason"] = reason
+        if reason in {"tombstone", "duplicate", "already_known_unchanged"}:
+            summary.gemini_skipped_duplicate += 1
+        elif reason == "cache":
+            summary.gemini_skipped_cache += 1
+        elif reason in {
+            "low_priority", "deterministic_only_gap", "not_needs_review",
+        }:
+            summary.gemini_skipped_low_priority += 1
+        elif reason == "daily_cap":
+            summary.gemini_skipped_daily_cap += 1
+        elif reason == "run_budget_exhausted":
+            summary.gemini_skipped_budget += 1
+
+    def apply_gemini_cache(
+        entry: PreparedCandidate, cached: dict[str, Any]
+    ) -> None:
+        draft = entry.draft
+        for field_name, value in cached.items():
+            if field_name == "deadline":
+                if draft.deadline is None and value:
+                    draft.deadline = date.fromisoformat(value)
+            elif not getattr(draft, field_name):
+                setattr(
+                    draft, field_name,
+                    list(value) if isinstance(value, list) else value,
+                )
+        draft, _ = validate_taxonomy(draft)
+        if draft.deadline is not None \
+                and draft.deadline < cairo_today(started) \
+                and draft.status in {"pending", "needs_review"}:
+            draft.status = "expired"
+            draft.warnings = sorted(
+                set(draft.warnings + ["deadline_passed"])
+            )
+        refresh_missing_fields(draft)
+        draft.evidence["gemini_cache_reused"] = True
+        # A cache-filled deadline changes the fingerprint basis.
+        draft.fingerprint = make_fingerprint(
+            source_url=draft.source_url,
+            application_url=draft.application_url,
+            title=draft.title,
+            provider=draft.provider,
+            deadline=draft.deadline,
+        )
+        entry.draft = draft
+
+    async def enrich_entry(
+        entry: PreparedCandidate, cache: dict[str, dict[str, Any]]
+    ) -> None:
+        """One Gemini call for an eligible entry (budget pre-reserved)."""
+        draft = entry.draft
+        budget = remaining()
+        if budget <= 0:
+            summary.timed_out = True
+            draft.evidence["gemini_unavailable_reason"] = (
+                "discovery_deadline"
+            )
+            draft.evidence["gemini_skipped_reason"] = "discovery_deadline"
+            return
+        # Reserve against the daily cap BEFORE the provider call (a
+        # failed call still costs). Dry runs never reach here.
+        try:
+            await call_store(store.record_gemini_usage, now=utcnow())
+        except DiscoveryError:
+            draft.evidence["gemini_unavailable_reason"] = (
+                "usage_record_failed"
+            )
+            return
+        summary.gemini_used += 1
+        try:
+            draft = await await_with_deadline(enricher(draft), budget)
+        except TimeoutError:
+            summary.timed_out = True
+            draft.evidence["gemini_unavailable_reason"] = (
+                "discovery_deadline"
+            )
+            entry.draft = draft
+            return
+        except Exception:
+            # Gemini must never break a discovery run or lose the
+            # collected candidates awaiting upsert.
+            draft.evidence["gemini_unavailable_reason"] = "provider_error"
+            entry.draft = draft
+            return
+        entry.draft = draft
+        if draft.evidence.get("gemini_accepted_fields"):
+            cache[draft.content_hash] = {
+                "category": draft.category,
+                "stage": draft.stage,
+                "grades": list(draft.grades),
+                "education_systems": list(draft.education_systems),
+                "tracks": list(draft.tracks),
+                "interests": list(draft.interests),
+                "governorates": list(draft.governorates),
+                "deadline": (
+                    draft.deadline.isoformat() if draft.deadline else None
+                ),
+            }
+
+    async def upsert_entry(
+        entry: PreparedCandidate,
+    ) -> tuple[str | None, str | None]:
+        try:
+            action = await call_store(
+                upsert_candidate,
+                store, entry.draft,
+                run_id=run_id, now=utcnow(),
+                duplicate_of=entry.duplicate_of, dry_run=dry_run,
+                tombstones=existing_tombstones,
+            )
+            return action, None
+        except DiscoveryError as exc:
+            return None, str(exc)[:500]
+
+    def apply_upsert_result(
+        entry: PreparedCandidate,
+        action: str | None,
+        error: str | None,
+    ) -> None:
+        draft = entry.draft
+        if error is not None:
+            summary.errors += 1
+            record_source_error(
+                entry.source_slug, f"Candidate save failed: {error}"
+            )
+            if len(summary.candidates) < 100:
+                preview = draft.preview()
+                preview["action"] = "save_failed"
+                summary.candidates.append(preview)
+            return
+        if action == "created":
+            summary.candidates_created += 1
+            existing_candidates.append(
+                draft.to_row(run_id=run_id, now=utcnow())
+            )
+        elif action == "updated":
+            summary.candidates_updated += 1
+        elif action == "duplicate":
+            summary.duplicates += 1
+        elif action == "preserved":
+            summary.preserved += 1
+        if len(summary.candidates) < 100:
+            preview = draft.preview()
+            preview["action"] = action
+            summary.candidates.append(preview)
+
+    async def finalize_immediate(entry: PreparedCandidate) -> None:
+        """No-Gemini-budget path: account the skip, upsert at once.
+
+        Covers dry runs (Gemini never called, usage never recorded),
+        no enricher, and an already-exhausted daily/per-run budget.
+        """
+        if dry_run:
+            reason = "dry_run"
+        elif entry.tombstoned:
+            reason = "tombstone"
+        elif entry.duplicate_of is not None:
+            reason = "duplicate"
+        elif entry.already_known_unchanged:
+            reason = "already_known_unchanged"
+        elif entry.priority_skip is not None:
+            reason = entry.priority_skip
+        elif (
+            gemini_used_today + summary.gemini_used >= gemini_daily_limit
+        ):
+            reason = "daily_cap"
+        else:
+            reason = "run_budget_exhausted"
+        account_gemini_skip(entry, reason)
+        action, error = await upsert_entry(entry)
+        async with state_lock:
+            apply_upsert_result(entry, action, error)
+
+    async def run_gemini_phase() -> None:
+        """Spend the run budget in one global priority order (AI-1)."""
+        eligible = order_gemini_candidates(prepared)
+        summary.limits["gemini_eligible"] = len(eligible)
+        summary.limits["gemini_order"] = [
+            {
+                "rank": rank,
+                "source": entry.source_slug,
+                "title": entry.draft.title[:120],
+                "priority": entry.priority_score,
+            }
+            for rank, entry in enumerate(eligible[:50], start=1)
+        ]
+        for rank, entry in enumerate(eligible, start=1):
+            entry.draft.evidence["gemini_rank"] = rank
+            entry.draft.evidence["gemini_eligible_count"] = len(eligible)
+        # Within-run cache by content hash: identical announcement
+        # text syndicated across sources is enriched once, then
+        # reused for free (does not consume budget).
+        cache: dict[str, dict[str, Any]] = {}
+        budget_left = gemini_budget
+        eligible_ids = {id(entry) for entry in eligible}
+        for entry in eligible:
+            cached = cache.get(entry.draft.content_hash)
+            if cached is not None:
+                apply_gemini_cache(entry, cached)
+                account_gemini_skip(entry, "cache")
+                continue
+            if budget_left <= 0:
+                reason = (
+                    "daily_cap"
+                    if gemini_used_today + summary.gemini_used
+                    >= gemini_daily_limit
+                    else "run_budget_exhausted"
+                )
+                account_gemini_skip(entry, reason)
+                continue
+            budget_left -= 1
+            await enrich_entry(entry, cache)
+        for entry in prepared:
+            if id(entry) in eligible_ids:
+                continue
+            if entry.tombstoned:
+                reason = "tombstone"
+            elif entry.duplicate_of is not None:
+                reason = "duplicate"
+            elif entry.already_known_unchanged:
+                reason = "already_known_unchanged"
+            else:
+                reason = entry.priority_skip
+            cached = cache.get(entry.draft.content_hash)
+            if cached is not None and not entry.tombstoned \
+                    and entry.duplicate_of is None:
+                apply_gemini_cache(entry, cached)
+            account_gemini_skip(entry, reason)
+        # Upsert everything collected, concurrently but with results
+        # applied in deterministic source/item order.
+        ordered = sorted(
+            prepared, key=lambda e: (e.source_index, e.item_index)
+        )
+        semaphore = asyncio.Semaphore(worker_cap)
+
+        async def bounded_upsert(entry):
+            async with semaphore:
+                return await upsert_entry(entry)
+
+        results = await asyncio.gather(
+            *(bounded_upsert(entry) for entry in ordered)
+        )
+        for entry, (action, error) in zip(ordered, results):
+            apply_upsert_result(entry, action, error)
+
     async def process_source(source: DiscoverySource) -> None:
-        nonlocal gemini_remaining
         async with source_semaphore:
-            if remaining() <= 0:
+            if collect_remaining() <= 0:
                 summary.timed_out = True
                 summary.sources_timed_out += 1
                 summary.sources_skipped += 1
@@ -3996,32 +6154,94 @@ async def run_discovery(
                 fetched = await fetch_page(source.url, allowed)
                 summary.pages_fetched += 1
                 items = dedupe_raw_items(_parse_listing(source, fetched))
-                summary.filtered_closed += sum(
-                    1 for item in items
-                    if host_allowed(item.url, allowed)
-                    and is_closed_event_announcement(
-                        item.title, item.description
-                    )
-                )
-                relevant = sorted(
-                    (
-                        item for item in items
+                run_today = cairo_today(started)
+
+                def select_relevant(batch: list[RawItem]) -> list[RawItem]:
+                    # Lifecycle pre-filter BEFORE any detail fetch: a
+                    # listing that already proves closed/expired/old
+                    # is counted and dropped, never fetched or
+                    # candidated.
+                    lifecycle_blocked = [
+                        item for item in batch
                         if host_allowed(item.url, allowed)
-                        and (
+                        and listing_lifecycle_block(item, today=run_today)
+                    ]
+                    summary.filtered_closed += len(lifecycle_blocked)
+                    blocked_ids = {id(item) for item in lifecycle_blocked}
+
+                    def seen_this_run(item: RawItem) -> bool:
+                        # Already candidated from another source in
+                        # this run: do not spend candidate-cap or
+                        # detail-page budget on it again.
+                        keys = {f"url:{normalize_url(item.url)}"}
+                        identity = item_identity(item.url)
+                        if identity:
+                            keys.add(f"course:{identity}")
+                        return bool(keys & seen_run_keys)
+
+                    def already_known(item: RawItem) -> bool:
+                        identity = item_identity(item.url)
+                        return (
+                            normalize_url(item.url) in known_item_urls
+                            or (
+                                identity is not None
+                                and identity in known_item_identities
+                            )
+                        )
+
+                    pool = []
+                    for item in batch:
+                        if id(item) in blocked_ids \
+                                or not host_allowed(item.url, allowed):
+                            continue
+                        if not (
                             is_relevant(item.title, item.description)
                             or course_identity(item.url)
-                        )
-                        and not is_closed_event_announcement(
-                            item.title, item.description
-                        )
-                    ),
-                    key=lambda item: candidate_rank(item),
-                    reverse=True,
-                )[:candidate_cap]
+                            # Sitemap slug titles carry no
+                            # relevance signal; detail decides.
+                            or source.parser_type == "sitemap"
+                            or item.discovery_via == "sitemap"
+                        ):
+                            continue
+                        if seen_this_run(item):
+                            summary.filtered_within_run += 1
+                            continue
+                        pool.append(item)
+                    # Unseen items first (rotation through the
+                    # listing), then rank; known items fill the
+                    # remaining cap for rediscovery updates.
+                    return sorted(
+                        pool,
+                        key=lambda item: (
+                            not already_known(item),
+                            candidate_rank(item, today=run_today),
+                        ),
+                        reverse=True,
+                    )[:candidate_cap]
+
+                relevant = select_relevant(items)
+                if (
+                    source.parser_type == "html"
+                    and not relevant
+                    # JS-shell signature from the audit (0-4 links).
+                    # A full listing with no relevant items is not a
+                    # shell; do not burn page budget on alternates.
+                    and len(items) <= 4
+                ):
+                    # JS-shell fallback (SRC-2): the HTML listing
+                    # yielded nothing relevant (client-rendered
+                    # shell); try declared/robots/well-known feed
+                    # and sitemap listings on the same allowed
+                    # domains, inside the same page budget.
+                    alternate = await alternate_items(
+                        source, allowed, fetched
+                    )
+                    if alternate:
+                        relevant = select_relevant(alternate)
 
                 detail_error_recorded = False
-                for item in relevant:
-                    if remaining() <= 0:
+                for item_index, item in enumerate(relevant):
+                    if collect_remaining() <= 0:
                         summary.timed_out = True
                         record_source_error(
                             source.slug,
@@ -4032,7 +6252,19 @@ async def run_discovery(
                         break
                     page: HTMLPage | None = None
                     detail_skipped_reason: str | None = None
-                    if source.parser_type == "html":
+                    # RSS/Atom/sitemap items with a full excerpt need
+                    # no detail fetch; thin ones (short summary,
+                    # sitemap slug title) fetch the detail page
+                    # within the same fair page allowance.
+                    needs_detail = (
+                        (
+                            source.parser_type == "html"
+                            and not item.discovery_via
+                        )
+                        or len(item.description or "") < 80
+                        or is_generic_title(item.title)
+                    )
+                    if needs_detail:
                         if reserve_detail_page(source):
                             try:
                                 detail = await fetch_page(item.url, allowed)
@@ -4077,14 +6309,18 @@ async def run_discovery(
                         f"url:{normalize_url(draft.source_url)}",
                         f"fingerprint:{draft.fingerprint}",
                     }
-                    identity = course_identity(draft.source_url)
+                    identity = item_identity(draft.source_url)
                     if identity:
                         run_keys.add(f"course:{identity}")
-                    if not is_generic_title(draft.title):
+                    elif not is_generic_title(draft.title):
+                        # Title+provider dedupe is scoped by deadline
+                        # (edition/cohort): same-title distinct
+                        # courses and annual editions stay distinct.
                         run_keys.add(
                             "title_provider:"
                             f"{normalize_text(draft.title)}|"
-                            f"{normalize_text(draft.provider)}"
+                            f"{normalize_text(draft.provider)}|"
+                            f"{draft.deadline.isoformat() if draft.deadline else ''}"
                         )
                     async with state_lock:
                         if "closed_event_announcement" in draft.warnings or "old_or_report_content" in draft.warnings:
@@ -4108,13 +6344,42 @@ async def run_discovery(
                             draft,
                             candidates=existing_candidates,
                             opportunities=existing_opportunities,
+                            today=run_today,
                         )
                         tombstone = find_tombstone(
-                            draft, existing_tombstones
+                            draft, existing_tombstones, today=run_today
                         )
-                        already_known = any(
-                            row.get("fingerprint") == draft.fingerprint
-                            for row in existing_candidates
+                        known_row = next(
+                            (
+                                row for row in existing_candidates
+                                if row.get("fingerprint")
+                                == draft.fingerprint
+                            ),
+                            None,
+                        )
+                        if "deadline_passed" in draft.warnings and (
+                            known_row is None
+                            and not (
+                                duplicate_of is not None
+                                and duplicate_of.get("kind") == "candidate"
+                                and duplicate_of.get("match") == "url"
+                                and duplicate_of.get("fingerprint")
+                            )
+                        ):
+                            # Detail page proves a NEW candidate is
+                            # already expired: filter it instead of
+                            # creating an expired queue row. A known
+                            # candidate still flows to upsert so its
+                            # stale pending/needs_review row is marked
+                            # expired rather than left ready.
+                            summary.filtered_closed += 1
+                            continue
+                        # Unchanged rediscovery never re-spends Gemini;
+                        # changed content may be re-enriched once.
+                        already_known_unchanged = known_row is not None and (
+                            not known_row.get("content_hash")
+                            or known_row.get("content_hash")
+                            == draft.content_hash
                         )
                         if tombstone is not None:
                             duplicate_of = {
@@ -4122,108 +6387,30 @@ async def run_discovery(
                                 "match": tombstone.get("match"),
                                 "status": "rejected",
                             }
-                        gemini_skip_reason = None
-                        if tombstone is not None:
-                            gemini_skip_reason = "tombstone"
-                        elif duplicate_of is not None:
-                            gemini_skip_reason = "duplicate"
-                        elif already_known:
-                            gemini_skip_reason = "already_known"
-                        use_gemini = (
-                            enricher is not None
-                            and gemini_skip_reason is None
-                            and gemini_remaining > 0
-                            and draft.status == "needs_review"
+                        priority_score, priority_skip = gemini_priority(
+                            draft, today=run_today
                         )
-                        if use_gemini:
-                            gemini_remaining -= 1
-                        elif enricher is not None and (
-                            draft.status == "needs_review"
-                        ):
-                            if gemini_skip_reason is not None:
-                                summary.gemini_skipped_duplicate += 1
-                                draft.evidence["gemini_skipped_reason"] = (
-                                    gemini_skip_reason
-                                )
-                            elif gemini_remaining <= 0 and (
-                                gemini_used_today + summary.gemini_used
-                                >= gemini_daily_limit
-                            ):
-                                summary.gemini_skipped_daily_cap += 1
-                                draft.evidence["gemini_skipped_reason"] = (
-                                    "daily_cap"
-                                )
+                        draft.evidence["gemini_priority"] = priority_score
+                        entry = PreparedCandidate(
+                            draft=draft,
+                            source_slug=source.slug,
+                            source_index=source_index.get(source.slug, 0),
+                            item_index=item_index,
+                            duplicate_of=duplicate_of,
+                            tombstoned=tombstone is not None,
+                            already_known_unchanged=(
+                                already_known_unchanged
+                            ),
+                            priority_score=priority_score,
+                            priority_skip=priority_skip,
+                        )
+                        prepared.append(entry)
                     summary.candidates_found += 1
-
-                    if use_gemini and enricher is not None:
-                        budget = remaining()
-                        if budget > 0:
-                            # Reserve against the daily cap BEFORE the
-                            # provider call (a failed call still costs).
-                            # Dry runs write nothing, so they are counted
-                            # in-run only — see summary.gemini_used.
-                            usage_recorded = dry_run
-                            if not dry_run:
-                                try:
-                                    await call_store(
-                                        store.record_gemini_usage,
-                                        now=utcnow(),
-                                    )
-                                    usage_recorded = True
-                                except DiscoveryError:
-                                    draft.evidence[
-                                        "gemini_unavailable_reason"
-                                    ] = "usage_record_failed"
-                            if usage_recorded:
-                                async with state_lock:
-                                    summary.gemini_used += 1
-                                try:
-                                    draft = await await_with_deadline(
-                                        enricher(draft), budget
-                                    )
-                                except TimeoutError:
-                                    summary.timed_out = True
-                                    draft.evidence[
-                                        "gemini_unavailable_reason"
-                                    ] = "discovery_deadline"
-                    # Store I/O deliberately outside state_lock: one slow
-                    # candidate save must not block every other source.
-                    try:
-                        action = await call_store(
-                            upsert_candidate,
-                            store, draft,
-                            run_id=run_id, now=utcnow(),
-                            duplicate_of=duplicate_of, dry_run=dry_run,
-                            tombstones=existing_tombstones,
-                        )
-                    except DiscoveryError as exc:
-                        async with state_lock:
-                            summary.errors += 1
-                            record_source_error(
-                                source.slug,
-                                f"Candidate save failed: {exc}"[:500],
-                            )
-                            if len(summary.candidates) < 100:
-                                preview = draft.preview()
-                                preview["action"] = "save_failed"
-                                summary.candidates.append(preview)
-                        continue
-                    async with state_lock:
-                        if action == "created":
-                            summary.candidates_created += 1
-                            existing_candidates.append(
-                                draft.to_row(run_id=run_id, now=utcnow())
-                            )
-                        elif action == "updated":
-                            summary.candidates_updated += 1
-                        elif action == "duplicate":
-                            summary.duplicates += 1
-                        elif action == "preserved":
-                            summary.preserved += 1
-                        if len(summary.candidates) < 100:
-                            preview = draft.preview()
-                            preview["action"] = action
-                            summary.candidates.append(preview)
+                    if not gemini_deferred:
+                        # Dry / no-budget runs finalize immediately;
+                        # deferred runs collect every source first so
+                        # Gemini budget follows global priority (AI-1).
+                        await finalize_immediate(entry)
             except asyncio.CancelledError:
                 summary.timed_out = True
                 summary.sources_timed_out += 1
@@ -4259,7 +6446,14 @@ async def run_discovery(
                     record_source_result(
                         source, "checked", consecutive_failures=0
                     )
-                if not dry_run and remaining(reserve=False) > 0:
+                if not dry_run:
+                    # Always attempt the stamp, with a small grace
+                    # past the deadline: a timed-out source that is
+                    # never stamped stays oldest forever (blocking
+                    # rotation) and its streak/alert never updates.
+                    # Sources never attempted (queued/page-skipped)
+                    # return before this block and stay unstamped,
+                    # so they are first in line next run.
                     try:
                         await call_store(
                             store.update_source_check,
@@ -4271,9 +6465,17 @@ async def run_discovery(
                                 if source_error else None
                             ),
                             now=utcnow(),
+                            grace_seconds=2.0,
                         )
                     except DiscoveryError:
                         summary.errors += 1
+                        amend_source_result_for_store_failure(
+                            source,
+                            streak=(
+                                streak if source_error
+                                else previous_streak
+                            ),
+                        )
 
     tasks = {
         asyncio.create_task(process_source(source)): source
@@ -4281,7 +6483,7 @@ async def run_discovery(
     }
     if tasks:
         done, pending = await asyncio.wait(
-            tasks, timeout=max(0.0, work_deadline - time.monotonic())
+            tasks, timeout=max(0.0, collect_deadline - time.monotonic())
         )
         if pending:
             summary.timed_out = True
@@ -4289,7 +6491,11 @@ async def run_discovery(
                 task.cancel()
             # Cancellation is cooperative for async waits; sync fetches run
             # in threads and are abandoned rather than blocking the response.
-            await asyncio.wait(pending, timeout=min(1.0, remaining(reserve=False)))
+            # The wait also lets a cancelled source's finally block
+            # stamp its check (rotation/streak) before we report it.
+            await asyncio.wait(
+                pending, timeout=min(3.0, remaining(reserve=False))
+            )
             for task in pending:
                 source = tasks[task]
                 if source.slug not in finished_sources:
@@ -4319,6 +6525,16 @@ async def run_discovery(
                     tasks[task], "error",
                     error=f"Unexpected {type(exc).__name__}",
                 )
+
+    if gemini_deferred:
+        # Global priority enrichment + upsert of everything collected
+        # (including candidates from sources cut at the collect
+        # deadline). Uses the reserved remainder of the work budget;
+        # upserts may use the hard-deadline reserve via call_store.
+        await run_gemini_phase()
+    summary.limits["candidates_preview_truncated"] = (
+        summary.candidates_found > len(summary.candidates)
+    )
 
     summary.finished_at = utcnow()
     summary.elapsed_seconds = round(time.monotonic() - monotonic_start, 3)

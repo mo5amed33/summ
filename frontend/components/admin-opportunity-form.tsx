@@ -236,6 +236,45 @@ export function AdminOpportunityForm({
     if (!form.description.trim()) return "اكتب وصف الفرصة.";
     if (!form.stage) return "اختار مرحلة الفرصة.";
     if (!form.category) return "اختار تصنيف الفرصة.";
+    // Stored values outside the stage taxonomy (legacy/hand-edited
+    // rows) are invisible in the pickers; name them instead of
+    // silently saving a cross-stage leak.
+    const invalid = (values: string[], options: Option[]) => {
+      const allowed = new Set(options.map((option) => option.value));
+      return values.filter((value) => !allowed.has(value));
+    };
+    if (
+      !opportunityCategoryOptions[form.stage].some(
+        (option) => option.value === form.category,
+      )
+    ) {
+      return "التصنيف المختار مش تابع للمرحلة دي؛ اختار تصنيفًا من المرحلة نفسها.";
+    }
+    const badGrades = invalid(form.grades, gradeOptions[form.stage]);
+    if (badGrades.length > 0) {
+      return `في صفوف مش تابعة للمرحلة دي: ${badGrades.join("، ")}. امسح اختيار الصفوف واختار من المرحلة دي بس.`;
+    }
+    const badSystems = invalid(
+      form.educationSystems,
+      educationSystemOptions[form.stage],
+    );
+    if (badSystems.length > 0) {
+      return `في أنظمة تعليم مش تابعة للمرحلة دي: ${badSystems.join("، ")}. امسح اختيار الأنظمة واختار من المرحلة دي بس.`;
+    }
+    if (form.stage === "youth" && form.tracks.length > 0) {
+      return "مرحلة النشء مالهاش مسار؛ امسح اختيار المسارات.";
+    }
+    const badTracks = invalid(
+      form.tracks,
+      opportunityTrackOptions(form.stage, form.educationSystems),
+    );
+    if (badTracks.length > 0) {
+      return `في مسارات مش تابعة للمرحلة أو الأنظمة المختارة: ${badTracks.join("، ")}. امسح اختيار المسارات واختار من المرحلة دي بس.`;
+    }
+    const badGovernorates = invalid(form.governorates, governorateOptions);
+    if (badGovernorates.length > 0) {
+      return `في محافظات غير معروفة: ${badGovernorates.join("، ")}. امسح اختيار المحافظات واختار من القائمة.`;
+    }
     if (form.grades.length === 0) {
       return "اختار صفًا واحدًا على الأقل؛ الفرصة لازم تستهدف صفوف محددة.";
     }
@@ -315,13 +354,20 @@ export function AdminOpportunityForm({
           .from("opportunities")
           .update(payload)
           .eq("id", opportunity.id)
+          // Optimistic concurrency: never overwrite a row changed
+          // since it was opened for editing.
+          .eq("updated_at", opportunity.updated_at)
       : supabase.from("opportunities").insert(payload);
-    const { data, error } = await query.select(opportunityColumns).single();
+    const { data, error } = await query
+      .select(opportunityColumns)
+      .maybeSingle();
     setSaving(false);
 
     if (error || !data) {
       setMessage(
-        "تعذر حفظ الفرصة. اتأكد إن حسابك أدمن وإن البيانات مطابقة لقواعد قاعدة البيانات، وحاول تاني.",
+        opportunity && !error
+          ? "الفرصة اتغيّرت من مكان تاني وانت بتعدّلها؛ ما حفظناش فوق التغيير. اقفل النموذج وافتحها تاني من القائمة بعد تحديث الصفحة."
+          : "تعذر حفظ الفرصة. اتأكد إن حسابك أدمن وإن البيانات مطابقة لقواعد قاعدة البيانات، وحاول تاني.",
       );
       return;
     }

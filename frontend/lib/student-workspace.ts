@@ -89,6 +89,8 @@ export type UniversityApp = {
   last_verified_at: string | null;
   status: "draft" | "published" | "archived";
   sort_order: number;
+  /** Present when the admin select includes it (concurrency guard). */
+  updated_at?: string;
 };
 
 export const courseColumns =

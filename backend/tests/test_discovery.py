@@ -895,7 +895,12 @@ def test_within_run_dedupe_by_url_course_id_and_title():
         RawItem("الذكاء الاصطناعي", "https://maharatech.gov.eg/course/view.php?id=1246"),
     ]
     unique = dedupe_raw_items(items)
-    assert [item.title for item in unique] == ["الحوسبة الكمية", "الذكاء الاصطناعي"]
+    # Same URL/course id dedupes; a distinct course id with the same
+    # title is a distinct course and must not be merged away.
+    assert [item.title for item in unique] == [
+        "الحوسبة الكمية", "الحوسبة الكمية", "الذكاء الاصطناعي",
+    ]
+    assert [item.url for item in unique][1].endswith("id=9999")
 
 
 def test_run_filters_closed_and_generic_without_counting_duplicates():
@@ -1257,3 +1262,66 @@ def test_old_report_content_filtered():
     assert "old_or_report_content" in draft.warnings
     assert draft.status == "expired"
     assert candidate_quality(draft, today=date(2026,12,19))[0] == "قديمة محتملة"
+
+
+def test_audit_20261219_age_paid_and_faculty_balance():
+    from app.services.discovery import classify, extract_constraints
+
+    age = extract_constraints("مسابقة للأطفال من 10 إلى 14 سنة")
+    assert (age["age_min"], age["age_max"]) == (10, 14)
+    paid = extract_constraints("دورة تدريبية مدفوعة 1000 جنيه، التسجيل مفتوح")
+    assert paid["is_free"] is False
+    assert paid["price_amount"] == 1000
+    eng = classify("تدريب", "لطلاب الفرقة الرابعة هندسة")
+    assert eng.tracks == ["engineering"]
+    for text, track in (
+        ("كلية الطب البيطري", "veterinary_medicine"),
+        ("كلية الاقتصاد والعلوم السياسية", "economics_political_science"),
+        ("كلية الآداب", "arts"),
+        ("كلية التربية", "education"),
+        ("كلية الألسن", "languages_translation"),
+        ("الفنون التطبيقية", "fine_applied_arts"),
+        ("السياحة والفنادق", "tourism_hotels"),
+        ("التربية الرياضية", "physical_education"),
+    ):
+        assert track in classify("منحة جامعية", text).tracks, text
+
+
+def test_audit_b_deadline_free_age_classify():
+    from app.services.discovery import classify, extract_constraints, extract_deadline
+    from datetime import date as _d
+    assert extract_deadline("تم تمديد آخر موعد للتقديم من 1 فبراير 2027 إلى 1 مارس 2027")[0] == _d(2027, 3, 1)
+    assert extract_deadline("التقديم من 1 يناير 2027 حتى 15 فبراير 2027")[0] == _d(2027, 2, 15)
+    assert extract_deadline("يستمر المعرض حتى يوم 15 فبراير 2027")[0] is None
+    assert extract_deadline("Deadline: 02/15/2027")[0] == _d(2027, 2, 15)
+    assert extract_deadline("آخر موعد للتقديم 15 شباط 2027")[0] == _d(2027, 2, 15)
+    assert extract_constraints("ليست الدورة مجانية")["is_free"] is False
+    assert extract_constraints("Application fee: $50")["price_amount"] == 50
+    assert extract_constraints("جائزة قدرها 10000 جنيه ورسوم التسجيل مجانية")["is_free"] is True
+    age = extract_constraints("ألا يقل السن عن 18 عاما وألا يزيد السن عن 35 عاما")
+    assert (age["age_min"], age["age_max"]) == (18, 35)
+    c = classify("منحة", "لطلاب أولى ثانوي وتانية ثانوي")
+    assert c.stage == "secondary" and c.grades == ["secondary_1", "secondary_2"]
+    assert classify("تحديث بيانات", "طلاب الجامعات").category is None
+    assert classify("منحة", "بمحافظة قناة السويس لطلاب الجامعات الفرقة الأولى").governorates == []
+
+
+def test_audit_b2_stage_appurl_atom_gemini_guards():
+    from app.services.discovery import (
+        HTMLPage, classify, find_application_url, is_generic_title,
+        merge_gemini_payload, parse_rss_atom,
+    )
+    c = classify("مسابقة", "تنظم الجامعة مسابقة لطلاب الصف الأول الثانوي")
+    assert c.stage == "secondary" and c.grades == ["secondary_1"]
+    assert is_generic_title("سجل الآن")
+    page = HTMLPage(title="", description="", text="", anchors=[
+        ("https://example.edu/intro", "مقدمة الدورة"),
+        ("https://example.edu/login", "تسجيل الدخول"),
+        ("https://forms.gle/abc", "استمارة التقديم"),
+    ])
+    assert find_application_url(page, ["example.edu"]) == "https://forms.gle/abc"
+    feed = """<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>منحة للطلاب</title><link rel="self" href="https://example.edu/feed.xml"/>
+    <link rel="alternate" href="https://example.edu/grant"/>
+    <summary>قصير</summary></entry></feed>"""
+    assert parse_rss_atom(feed, "https://example.edu/")[0].url == "https://example.edu/grant"

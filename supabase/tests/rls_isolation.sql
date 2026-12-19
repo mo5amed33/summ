@@ -2,9 +2,11 @@
 --
 -- How to run: paste the WHOLE file into the Supabase SQL editor and
 -- run it once, after all migrations up to and including
--- 202612190003_remaining_fixes.sql are applied. Everything runs in a
--- single transaction that ends with ROLLBACK, so no test user, row,
--- or counter change survives. Success prints one row:
+-- 202612190009_rls_visibility_write_checks.sql are applied (the
+-- directory-governorate and write-side cases fail without it, by
+-- design). Everything runs in a single transaction that ends with
+-- ROLLBACK, so no test user, row, or counter change survives.
+-- Success prints one row:
 --   SUMM RLS tests: PASS (...)
 -- Any failure raises an exception naming the broken case and the
 -- transaction rolls back.
@@ -12,11 +14,15 @@
 -- Covered: exact stage/grade/system/track/faculty/governorate
 -- isolation for opportunities, the tracks-only university-app leak
 -- (pharmacy row must not reach an engineering student), ministry vs
--- helpful-apps stage isolation, not-onboarded students see nothing,
--- profile read isolation, public_stats() free-app deduplication
--- across stage rows and both directories, and the 202612190003
--- constraints (older-graduate birth year, segment completeness,
--- valid governorate, published completeness/free/taxonomy, approved
+-- helpful-apps stage isolation, directory governorate isolation in
+-- both directories, not-onboarded students see nothing, profile read
+-- isolation, write-side visibility checks (saved_opportunities /
+-- applications / reminders / saved directory apps: insert and
+-- opportunity_id-swap update require a visible target, read/delete
+-- stay owner-only), public_stats() free-app deduplication across
+-- stage rows and both directories, and the 202612190003 constraints
+-- (older-graduate birth year, segment completeness, valid
+-- governorate, published completeness/free/taxonomy, approved
 -- candidate completeness).
 --
 -- Note: assertions run as the `authenticated` role with forged
@@ -47,6 +53,10 @@ delete from public.university_apps where slug like 'summ-test-%';
 delete from public.ministry_apps where slug like 'summ-test-%';
 delete from public.opportunity_candidates
   where fingerprint like 'summ-test-%';
+-- Write-side fixtures cascade from the test users/opportunities
+-- above; delete explicitly too in case an interrupted run left a
+-- reminder whose user row was already removed by hand.
+delete from public.reminders where idempotency_key like 'summ-test-%';
 
 -- Baseline for the public_stats dedupe delta.
 create temp table summ_test_baseline as
@@ -189,55 +199,70 @@ insert into public.opportunities (
 -- Fixture directory apps (all published + free, for the stats delta)
 -- helpful apps: tracks-only pharmacy (the EPSF leak shape),
 -- faculties pharmacy, one app seeded for youth+secondary under one
--- slug base, and a dedupe app also present in ministry_apps.
--- ministry apps: secondary row, youth row, dedupe rows x2 stages.
--- Expected free_apps delta: pharm-tracks, pharm-faculties,
--- summ-test-help (youth+secondary = 1), summ-test-dedupe (helpful
--- university + ministry secondary + ministry youth = 1),
--- summ-test-ministry-secondary base, summ-test-ministry-youth base
--- = 6, not 9 rows.
+-- slug base (secondary row Cairo-only), and a dedupe app also
+-- present in ministry_apps (university row Dakahlia-only, otherwise
+-- unrestricted, so governorate is its only discriminator).
+-- ministry apps: secondary row (Cairo-only), youth row, dedupe rows
+-- x2 stages. Governorate restrictions do not affect public_stats.
+-- Expected free_apps delta = 5 distinct slug bases, not 9 rows:
+-- summ-test-pharm-tracks, summ-test-pharm-faculties, summ-test-help
+-- (youth+secondary rows), summ-test-dedupe (helpful university +
+-- ministry secondary + ministry youth rows), summ-test-ministry
+-- (ministry secondary+youth rows share this one base).
+-- Fixed ids on the rows the write-side tests save (201/202 helpful,
+-- 301 ministry), since an invisible row's id cannot be looked up
+-- under RLS.
 -- ---------------------------------------------------------------------------
 insert into public.university_apps (
-  slug, name, summary, website_url, pricing_model, stage, grades,
-  tracks, university_years, faculties, education_systems, status
+  id, slug, name, summary, website_url, pricing_model, stage, grades,
+  tracks, university_years, faculties, education_systems,
+  governorates, status
 ) values
-  ('summ-test-pharm-tracks-university', 'SUMM test pharm tracks',
+  (gen_random_uuid(), 'summ-test-pharm-tracks-university',
+   'SUMM test pharm tracks',
    'Test', 'https://example.invalid/', 'free', 'university', '{}',
-   array['pharmacy'], array['year_1'], '{}', '{}', 'published'),
-  ('summ-test-pharm-faculties-university', 'SUMM test pharm faculties',
+   array['pharmacy'], array['year_1'], '{}', '{}', '{}', 'published'),
+  (gen_random_uuid(), 'summ-test-pharm-faculties-university',
+   'SUMM test pharm faculties',
    'Test', 'https://example.invalid/', 'free', 'university', '{}',
-   '{}', array['year_1'], array['pharmacy'], '{}', 'published'),
-  ('summ-test-help-youth', 'SUMM test help', 'Test',
+   '{}', array['year_1'], array['pharmacy'], '{}', '{}', 'published'),
+  (gen_random_uuid(), 'summ-test-help-youth', 'SUMM test help', 'Test',
    'https://example.invalid/', 'free', 'youth',
-   array['preparatory_1'], '{}', '{}', '{}', '{}', 'published'),
-  ('summ-test-help-secondary', 'SUMM test help', 'Test',
+   array['preparatory_1'], '{}', '{}', '{}', '{}', '{}', 'published'),
+  ('00000000-0000-4000-8000-000000000202', 'summ-test-help-secondary',
+   'SUMM test help', 'Test',
    'https://example.invalid/', 'free', 'secondary',
    array['secondary_1'], array['general_science'], '{}', '{}', '{}',
-   'published'),
-  ('summ-test-dedupe-university', 'SUMM test dedupe', 'Test',
+   array['القاهرة'], 'published'),
+  ('00000000-0000-4000-8000-000000000201', 'summ-test-dedupe-university',
+   'SUMM test dedupe', 'Test',
    'https://example.invalid/', 'free', 'university', '{}', '{}',
-   '{}', '{}', '{}', 'published');
+   '{}', '{}', '{}', array['الدقهلية'], 'published');
 
 insert into public.ministry_apps (
-  slug, ministry_code, name_ar, summary_ar, category, website_url,
-  pricing_model, stage, grades, education_systems, tracks,
-  source_url, verified, last_verified_at, status
+  id, slug, ministry_code, name_ar, summary_ar, category,
+  website_url, pricing_model, stage, grades, education_systems,
+  tracks, governorates, source_url, verified, last_verified_at, status
 ) values
-  ('summ-test-ministry-secondary', 'education', 'اختبار ثانوي',
+  ('00000000-0000-4000-8000-000000000301',
+   'summ-test-ministry-secondary', 'education', 'اختبار ثانوي',
    'اختبار', 'student_service', 'https://example.invalid/', 'free',
-   'secondary', array['secondary_1'], '{}', '{}',
+   'secondary', array['secondary_1'], '{}', '{}', array['القاهرة'],
    'https://example.invalid/source', true, now(), 'published'),
-  ('summ-test-ministry-youth', 'education', 'اختبار نشء',
+  (gen_random_uuid(), 'summ-test-ministry-youth', 'education',
+   'اختبار نشء',
    'اختبار', 'student_service', 'https://example.invalid/', 'free',
-   'youth', array['preparatory_1'], '{}', '{}',
+   'youth', array['preparatory_1'], '{}', '{}', '{}',
    'https://example.invalid/source', true, now(), 'published'),
-  ('summ-test-dedupe-secondary', 'education', 'اختبار تكرار',
+  (gen_random_uuid(), 'summ-test-dedupe-secondary', 'education',
+   'اختبار تكرار',
    'اختبار', 'student_service', 'https://example.invalid/', 'free',
-   'secondary', '{}', '{}', '{}',
+   'secondary', '{}', '{}', '{}', '{}',
    'https://example.invalid/source', true, now(), 'published'),
-  ('summ-test-dedupe-youth', 'education', 'اختبار تكرار',
+  (gen_random_uuid(), 'summ-test-dedupe-youth', 'education',
+   'اختبار تكرار',
    'اختبار', 'student_service', 'https://example.invalid/', 'free',
-   'youth', '{}', '{}', '{}',
+   'youth', '{}', '{}', '{}', '{}',
    'https://example.invalid/source', true, now(), 'published');
 
 -- ---------------------------------------------------------------------------
@@ -291,6 +316,62 @@ begin
   if seen is distinct from expected then
     raise exception 'FAIL %: user % ministry-app % visible=% expected=%',
       label, test_user, app_slug, seen, expected;
+  end if;
+end $$;
+
+-- Write-side helpers. An RLS WITH CHECK denial raises
+-- insufficient_privilege (42501); any other error (unique/FK/check)
+-- propagates and fails the run, so a denial can never pass for the
+-- wrong reason. Statements are literals with fixed test UUIDs.
+create or replace function pg_temp.summ_assert_write_ok(
+  test_user uuid, stmt text, label text
+) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', test_user, 'role', 'authenticated')::text,
+    true);
+  perform set_config('request.jwt.claim.sub', test_user::text, true);
+  begin
+    execute stmt;
+  exception when insufficient_privilege then
+    raise exception 'FAIL %: write denied by RLS but expected allowed: %',
+      label, stmt;
+  end;
+end $$;
+
+create or replace function pg_temp.summ_assert_write_denied(
+  test_user uuid, stmt text, label text
+) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', test_user, 'role', 'authenticated')::text,
+    true);
+  perform set_config('request.jwt.claim.sub', test_user::text, true);
+  begin
+    execute stmt;
+  exception when insufficient_privilege then
+    return;
+  end;
+  raise exception 'FAIL %: write allowed but expected RLS denial: %',
+    label, stmt;
+end $$;
+
+-- For UPDATE/DELETE against another student's row: RLS USING filters
+-- it out (0 rows, no error) instead of denying.
+create or replace function pg_temp.summ_assert_write_rows(
+  test_user uuid, stmt text, expected_rows integer, label text
+) returns void language plpgsql as $$
+declare affected integer;
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', test_user, 'role', 'authenticated')::text,
+    true);
+  perform set_config('request.jwt.claim.sub', test_user::text, true);
+  execute stmt;
+  get diagnostics affected = row_count;
+  if affected <> expected_rows then
+    raise exception 'FAIL %: affected rows=% expected=%: %',
+      label, affected, expected_rows, stmt;
   end if;
 end $$;
 
@@ -357,10 +438,26 @@ select pg_temp.summ_assert_uapp('00000000-0000-4000-8000-000000000004',
   'summ-test-help-secondary', false, 'literary blocked from science helpful app');
 select pg_temp.summ_assert_uapp('00000000-0000-4000-8000-000000000009',
   'summ-test-help-secondary', false, 'not-onboarded sees no helpful app');
+-- Directory governorates (202612190009): help-secondary is
+-- Cairo-only, dedupe-university is Dakahlia-only and otherwise
+-- unrestricted, so governorate alone decides these.
+select pg_temp.summ_assert_uapp('00000000-0000-4000-8000-000000000003',
+  'summ-test-help-secondary', false,
+  'Dakahlia student blocked from Cairo-only helpful app (governorate)');
+select pg_temp.summ_assert_uapp('00000000-0000-4000-8000-000000000006',
+  'summ-test-dedupe-university', true,
+  'Dakahlia student sees Dakahlia-only helpful app (governorate match)');
+select pg_temp.summ_assert_uapp('00000000-0000-4000-8000-000000000007',
+  'summ-test-dedupe-university', false,
+  'Cairo student blocked from Dakahlia-only helpful app (governorate)');
 
--- Ministry-apps stage isolation.
+-- Ministry-apps stage + governorate isolation (ministry-secondary
+-- is Cairo-only).
 select pg_temp.summ_assert_mapp('00000000-0000-4000-8000-000000000002',
-  'summ-test-ministry-secondary', true, 'secondary sees secondary ministry app');
+  'summ-test-ministry-secondary', true, 'Cairo secondary sees Cairo ministry app');
+select pg_temp.summ_assert_mapp('00000000-0000-4000-8000-000000000003',
+  'summ-test-ministry-secondary', false,
+  'Dakahlia student blocked from Cairo-only ministry app (governorate)');
 select pg_temp.summ_assert_mapp('00000000-0000-4000-8000-000000000002',
   'summ-test-ministry-youth', false, 'secondary blocked from youth ministry app');
 select pg_temp.summ_assert_mapp('00000000-0000-4000-8000-000000000001',
@@ -387,6 +484,164 @@ begin
   end if;
 end $$;
 
+-- ---------------------------------------------------------------------------
+-- Write-side visibility checks (202612190009). Users: 002 secondary
+-- science Cairo, 003 same Dakahlia, 006 university engineering
+-- Dakahlia, 007 university pharmacy Cairo, 009 not onboarded.
+-- Opportunities: 102 Cairo-only, 103 Dakahlia-only, 104 nationwide,
+-- 106 university engineering, 109 draft. Directory rows: 201
+-- dedupe-university (Dakahlia-only), 202 help-secondary (Cairo-only),
+-- 301 ministry-secondary (Cairo-only).
+-- ---------------------------------------------------------------------------
+-- saved_opportunities: insert requires a visible opportunity.
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000102')$$,
+  'save visible Cairo opportunity');
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000104')$$,
+  'save visible nationwide opportunity');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000103')$$,
+  'save Dakahlia-only opportunity as Cairo student (governorate)');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000109')$$,
+  'save draft opportunity');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000106')$$,
+  'save university opportunity as secondary student (stage)');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000009',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000009',
+            '00000000-0000-4000-8000-000000000104')$$,
+  'not-onboarded student saves nothing');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_opportunities (user_id, opportunity_id)
+    values ('00000000-0000-4000-8000-000000000003',
+            '00000000-0000-4000-8000-000000000104')$$,
+  'save a row owned by another student');
+-- Update cannot swap in an invisible opportunity; delete stays
+-- owner-only (another student affects 0 rows, the owner 1).
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$update public.saved_opportunities
+    set opportunity_id = '00000000-0000-4000-8000-000000000103'
+    where user_id = '00000000-0000-4000-8000-000000000002'
+      and opportunity_id = '00000000-0000-4000-8000-000000000102'$$,
+  'swap saved opportunity to invisible one (update check)');
+select pg_temp.summ_assert_write_rows('00000000-0000-4000-8000-000000000003',
+  $$delete from public.saved_opportunities
+    where user_id = '00000000-0000-4000-8000-000000000002'
+      and opportunity_id = '00000000-0000-4000-8000-000000000104'$$,
+  0, 'delete another student''s saved row affects nothing');
+select pg_temp.summ_assert_write_rows('00000000-0000-4000-8000-000000000002',
+  $$delete from public.saved_opportunities
+    where user_id = '00000000-0000-4000-8000-000000000002'
+      and opportunity_id = '00000000-0000-4000-8000-000000000104'$$,
+  1, 'owner deletes own saved row');
+
+-- applications: same insert/update visibility rule; a status update
+-- on a still-visible opportunity stays allowed.
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.applications (user_id, opportunity_id, status)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000102', 'applied')$$,
+  'track application to visible opportunity');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000003',
+  $$insert into public.applications (user_id, opportunity_id, status)
+    values ('00000000-0000-4000-8000-000000000003',
+            '00000000-0000-4000-8000-000000000102', 'applied')$$,
+  'track application to Cairo-only opportunity as Dakahlia student');
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000003',
+  $$insert into public.applications (user_id, opportunity_id, status)
+    values ('00000000-0000-4000-8000-000000000003',
+            '00000000-0000-4000-8000-000000000103', 'applied')$$,
+  'track application to own-governorate opportunity');
+select pg_temp.summ_assert_write_rows('00000000-0000-4000-8000-000000000003',
+  $$update public.applications set status = 'accepted'
+    where user_id = '00000000-0000-4000-8000-000000000003'
+      and opportunity_id = '00000000-0000-4000-8000-000000000103'$$,
+  1, 'status update on visible application');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000003',
+  $$update public.applications
+    set opportunity_id = '00000000-0000-4000-8000-000000000102'
+    where user_id = '00000000-0000-4000-8000-000000000003'
+      and opportunity_id = '00000000-0000-4000-8000-000000000103'$$,
+  'swap application to invisible opportunity (update check)');
+
+-- reminders: same rule; cancelling a visible reminder stays allowed.
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.reminders
+      (user_id, opportunity_id, remind_at, idempotency_key)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000104',
+            now() + interval '1 day', 'summ-test-reminder-1')$$,
+  'reminder for visible opportunity');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$insert into public.reminders
+      (user_id, opportunity_id, remind_at, idempotency_key)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000103',
+            now() + interval '1 day', 'summ-test-reminder-2')$$,
+  'reminder for Dakahlia-only opportunity as Cairo student');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000009',
+  $$insert into public.reminders
+      (user_id, opportunity_id, remind_at, idempotency_key)
+    values ('00000000-0000-4000-8000-000000000009',
+            '00000000-0000-4000-8000-000000000104',
+            now() + interval '1 day', 'summ-test-reminder-3')$$,
+  'not-onboarded student creates no reminder');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000002',
+  $$update public.reminders
+    set opportunity_id = '00000000-0000-4000-8000-000000000103'
+    where idempotency_key = 'summ-test-reminder-1'$$,
+  'swap reminder to invisible opportunity (update check)');
+select pg_temp.summ_assert_write_rows('00000000-0000-4000-8000-000000000002',
+  $$update public.reminders set status = 'cancelled'
+    where idempotency_key = 'summ-test-reminder-1'$$,
+  1, 'cancel own reminder for visible opportunity');
+
+-- Saved directory apps: insert already delegated to the visibility
+-- functions; these prove the governorate clause reaches them.
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000006',
+  $$insert into public.saved_university_apps (user_id, university_app_id)
+    values ('00000000-0000-4000-8000-000000000006',
+            '00000000-0000-4000-8000-000000000201')$$,
+  'save Dakahlia-only helpful app as Dakahlia student');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000007',
+  $$insert into public.saved_university_apps (user_id, university_app_id)
+    values ('00000000-0000-4000-8000-000000000007',
+            '00000000-0000-4000-8000-000000000201')$$,
+  'save Dakahlia-only helpful app as Cairo student (governorate)');
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_university_apps (user_id, university_app_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000202')$$,
+  'save Cairo-only helpful app as Cairo student');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000003',
+  $$insert into public.saved_university_apps (user_id, university_app_id)
+    values ('00000000-0000-4000-8000-000000000003',
+            '00000000-0000-4000-8000-000000000202')$$,
+  'save Cairo-only helpful app as Dakahlia student (governorate)');
+select pg_temp.summ_assert_write_ok('00000000-0000-4000-8000-000000000002',
+  $$insert into public.saved_ministry_apps (user_id, ministry_app_id)
+    values ('00000000-0000-4000-8000-000000000002',
+            '00000000-0000-4000-8000-000000000301')$$,
+  'save Cairo-only ministry app as Cairo student');
+select pg_temp.summ_assert_write_denied('00000000-0000-4000-8000-000000000003',
+  $$insert into public.saved_ministry_apps (user_id, ministry_app_id)
+    values ('00000000-0000-4000-8000-000000000003',
+            '00000000-0000-4000-8000-000000000301')$$,
+  'save Cairo-only ministry app as Dakahlia student (governorate)');
+
 reset role;
 
 -- Clear the forged student claims so the locked-profile trigger
@@ -396,15 +651,15 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select set_config('request.jwt.claim.sub', '', true);
 
 -- public_stats free-app dedupe delta (see fixture comment: 9 rows,
--- 6 unique slug bases across stage rows and both directories).
+-- 5 unique slug bases across stage rows and both directories).
 do $$
 declare before_count bigint; after_count bigint;
 begin
   select free_apps into before_count from summ_test_baseline;
   select free_apps into after_count from public.public_stats();
-  if after_count - before_count <> 6 then
+  if after_count - before_count <> 5 then
     raise exception
-      'FAIL public_stats dedupe: free_apps delta=% expected=6',
+      'FAIL public_stats dedupe: free_apps delta=% expected=5',
       after_count - before_count;
   end if;
 end $$;
@@ -532,6 +787,6 @@ insert into public.opportunity_candidates (
   null, null, 12, 17, 'egyptian'
 );
 
-select 'SUMM RLS tests: PASS (isolation + public_stats dedupe + constraints; rolling back)' as result;
+select 'SUMM RLS tests: PASS (isolation + directory governorates + write-side visibility + public_stats dedupe + constraints; rolling back)' as result;
 
 rollback;

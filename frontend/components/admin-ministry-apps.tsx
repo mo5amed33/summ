@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { DirectoryLogo } from "@/components/app-directory-card";
+import { officialFaviconUrl } from "@/lib/logos";
 import {
   inputClass,
   labelClass,
@@ -496,8 +498,9 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
           .from("ministry_apps")
           .update(payload)
           .eq("id", editing.id)
+          .eq("updated_at", editing.updated_at ?? "")
           .select(ministryAppColumns)
-          .single()
+          .maybeSingle()
       : await supabase
           .from("ministry_apps")
           .insert({ ...payload, created_by: adminId })
@@ -509,9 +512,12 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
       setMessage(
         duplicate
           ? "الـSlug ده مستخدم لعنصر تاني. غيّره وحاول تاني."
-          : friendlyWorkspaceError(result.error, "تعذر حفظ العنصر."),
+          : editing && !result.error
+            ? "العنصر اتغيّر من مكان تاني وانت بتعدّله؛ ما حفظناش فوق التغيير. القائمة اتحدّثت، راجعه وعدّل تاني."
+            : friendlyWorkspaceError(result.error, "تعذر حفظ العنصر."),
       );
       setMessageTone("error");
+      if (editing && !result.error) void load();
       return;
     }
     const saved = result.data as MinistryApp;
@@ -553,12 +559,18 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
       .from("ministry_apps")
       .update({ status })
       .eq("id", app.id)
+      .eq("updated_at", app.updated_at ?? "")
       .select(ministryAppColumns)
-      .single();
+      .maybeSingle();
     setBusyId(null);
     if (error || !data) {
-      setMessage(friendlyWorkspaceError(error, "تعذر تغيير الحالة."));
+      setMessage(
+        !error
+          ? "العنصر اتغيّر من مكان تاني؛ ما غيّرناش حالته. القائمة اتحدّثت."
+          : friendlyWorkspaceError(error, "تعذر تغيير الحالة."),
+      );
       setMessageTone("error");
+      if (!error) void load();
       return;
     }
     const saved = data as MinistryApp;
@@ -571,11 +583,22 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
     if (!supabase || busyId) return;
     setBusyId(app.id);
     setMessage("");
-    const { error } = await supabase.from("ministry_apps").delete().eq("id", app.id);
+    const { data: deleted, error } = await supabase
+      .from("ministry_apps")
+      .delete()
+      .eq("id", app.id)
+      .eq("updated_at", app.updated_at ?? "")
+      .select("id")
+      .maybeSingle();
     setBusyId(null);
-    if (error) {
-      setMessage(friendlyWorkspaceError(error, "تعذر حذف العنصر."));
+    if (error || !deleted) {
+      setMessage(
+        !error
+          ? "العنصر اتغيّر من مكان تاني؛ ما حذفناهوش. القائمة اتحدّثت."
+          : friendlyWorkspaceError(error, "تعذر حذف العنصر."),
+      );
       setMessageTone("error");
+      if (!error) void load();
       return;
     }
     setApps((current) => current.filter((item) => item.id !== app.id));
@@ -1051,22 +1074,7 @@ export function AdminMinistryApps({ adminId }: { adminId: string }) {
                     {expanded && (
                       <div className="border-t border-slate-100 pb-1 pt-2">
                         <div className="flex min-w-0 items-start gap-2">
-                          {app.logo_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={app.logo_url}
-                              alt=""
-                              loading="lazy"
-                              className="h-9 w-9 shrink-0 rounded-xl border border-slate-100 object-contain"
-                            />
-                          ) : (
-                            <span
-                              aria-hidden="true"
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-sm font-extrabold text-violet-800"
-                            >
-                              {app.name_ar.slice(0, 1)}
-                            </span>
-                          )}
+                          <DirectoryLogo name={app.name_ar} logoUrl={app.logo_url} fallbackLogoUrl={officialFaviconUrl(app.website_url, app.registration_url, app.source_url)} className="h-9 w-9 rounded-xl text-sm" />
                           <div className="min-w-0 flex-1">
                             <p className="break-words text-xs font-bold text-violet-700">
                               {ministryLabel(app.ministry_code, "ar")} •{" "}

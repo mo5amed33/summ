@@ -728,20 +728,27 @@ export function AdminDiscovery({
     }
     setBusyId(candidate.id);
     setMessage("");
+    // Optimistic concurrency: only save over the exact row version the
+    // admin opened. A discovery run or another tab touching the row
+    // first must surface as a conflict, not a silent overwrite.
     const { data, error } = await supabase
       .from("opportunity_candidates")
       .update(candidateDraftPayload(draft, candidate))
       .eq("id", candidate.id)
+      .eq("updated_at", candidate.updated_at)
       .select(opportunityCandidateColumns)
-      .single();
+      .maybeSingle();
     setBusyId(null);
     if (error || !data) {
       showMessage(
         isMissingDiscoveryTable(error)
           ? tr("جداول الاكتشاف لسه مش موجودة في قاعدة البيانات.", "Discovery tables are not in the database yet.")
-          : tr("تعذر حفظ التعديلات. حاول تاني.", "Could not save edits. Try again."),
+          : !error
+            ? tr("المرشحة اتغيّرت من مكان تاني (تشغيل اكتشاف أو تبويب تاني) وانت بتعدّل؛ ما حفظناش فوق التغيير. حدّث القائمة وراجعها قبل الحفظ.", "This candidate changed elsewhere (a discovery run or another tab) while you edited; your save did not overwrite it. Refresh and review before saving.")
+            : tr("تعذر حفظ التعديلات. حاول تاني.", "Could not save edits. Try again."),
         "error",
       );
+      if (!error) void load(false);
       return;
     }
     const saved = replaceCandidate(data as OpportunityCandidate);
@@ -784,13 +791,20 @@ export function AdminDiscovery({
       .from("opportunity_candidates")
       .update(payload)
       .eq("id", candidate.id)
+      .eq("updated_at", candidate.updated_at)
       .is("approved_opportunity_id", null)
       .select(opportunityCandidateColumns)
       .maybeSingle();
     setBusyId(null);
     setConfirmAction(null);
     if (error || !data) {
-      showMessage(tr("تعذر تحديث حالة المرشحة. حدّث الصفحة وحاول تاني.", "Could not update the candidate status. Refresh and try again."), "error");
+      showMessage(
+        !error
+          ? tr("المرشحة اتغيّرت من مكان تاني وانت بتراجعها؛ ما غيّرناش حالتها. حدّث القائمة وراجعها تاني.", "This candidate changed elsewhere while you reviewed it; its status was not changed. Refresh and review again.")
+          : tr("تعذر تحديث حالة المرشحة. حدّث الصفحة وحاول تاني.", "Could not update the candidate status. Refresh and try again."),
+        "error",
+      );
+      if (!error) void load(false);
       return;
     }
     replaceCandidate(data as OpportunityCandidate);
@@ -809,9 +823,13 @@ export function AdminDiscovery({
   async function deleteCandidate(candidate: OpportunityCandidate) {
     if (!supabase || busyId) return;
     setBusyId(candidate.id); setMessage("");
-    const { error } = await supabase.from("opportunity_candidates").delete().eq("id", candidate.id).is("approved_opportunity_id", null);
+    const { data: deleted, error } = await supabase.from("opportunity_candidates").delete().eq("id", candidate.id).eq("updated_at", candidate.updated_at).is("approved_opportunity_id", null).select("id").maybeSingle();
     setBusyId(null); setConfirmAction(null);
-    if (error) { showMessage(tr("تعذر حذف الفرصة. حاول تاني.", "Could not delete. Try again."), "error"); return; }
+    if (error || !deleted) {
+      showMessage(!error ? tr("المرشحة اتغيّرت من مكان تاني؛ ما حذفناهاش. حدّث القائمة وراجعها تاني.", "This candidate changed elsewhere; it was not deleted. Refresh and review again.") : tr("تعذر حذف الفرصة. حاول تاني.", "Could not delete. Try again."), "error");
+      if (!error) void load(false);
+      return;
+    }
     setCandidates((c) => c.filter((i) => i.id !== candidate.id));
     setOpenId(null); setDraft(null);
     showMessage(tr("اترفضت واتحذفت نهائيًا.", "Rejected and permanently deleted."), "success");
@@ -850,10 +868,20 @@ export function AdminDiscovery({
       // Re-check the row so a second admin/tab cannot double-approve.
       const { data: fresh, error: freshError } = await supabase
         .from("opportunity_candidates")
-        .select("id,status,approved_opportunity_id")
+        .select("id,status,approved_opportunity_id,updated_at")
         .eq("id", candidate.id)
         .maybeSingle();
       if (freshError || !fresh) throw freshError ?? new Error("candidate missing");
+      if (fresh.updated_at !== candidate.updated_at) {
+        // Row changed under the open form: approving the stale draft
+        // could publish superseded targeting/deadline values.
+        showMessage(
+          tr("المرشحة اتغيّرت من مكان تاني وانت بتراجعها؛ ما اعتمدناش النسخة القديمة. حدّث القائمة وراجعها تاني قبل الاعتماد.", "This candidate changed elsewhere while you reviewed it; the stale draft was not approved. Refresh and review again before approving."),
+          "error",
+        );
+        await load(false);
+        return;
+      }
       if (fresh.approved_opportunity_id || fresh.status === "approved") {
         showMessage(
           tr("المرشحة دي اتقبلت قبل كده؛ حدّث الصفحة عشان تشوف حالتها الحالية.", "This candidate was already approved; refresh to see its current state."),
@@ -880,6 +908,7 @@ export function AdminDiscovery({
           reviewed_at: new Date().toISOString(),
         })
         .eq("id", candidate.id)
+        .eq("updated_at", candidate.updated_at)
         .is("approved_opportunity_id", null)
         .select(opportunityCandidateColumns)
         .maybeSingle();

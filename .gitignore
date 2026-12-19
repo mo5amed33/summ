@@ -13,3 +13,9 @@ dist/
 build/
 .DS_Store
 *.log
+
+# Database backups contain password hashes -- never commit
+backups/
+*.dump
+*.dump.sha256
+*.dump.manifest.txt

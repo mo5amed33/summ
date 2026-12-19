@@ -10,6 +10,8 @@ import {
 import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
 import { AVATAR_BG, AVATAR_COLORS, PersonalDetails } from "@/components/personal-details";
 import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
+import { ProfileAvatar } from "@/components/profile-avatar";
+import { ProfileCompletenessBar } from "@/components/profile-completeness";
 import {
   StateCard,
   inputClass,
@@ -407,17 +409,7 @@ function ProfileForm({
       </p>
 
       <div className="mt-3 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-        {photoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- user photo / data URL
-          <img src={photoUrl} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span
-            aria-hidden="true"
-            className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-xl font-black text-white ${AVATAR_BG[avatarColor] ?? AVATAR_BG.violet}`}
-          >
-            {initials}
-          </span>
-        )}
+        <ProfileAvatar photoUrl={photoUrl} initials={initials} colorClass={AVATAR_BG[avatarColor] ?? AVATAR_BG.violet} className="h-16 w-16 text-xl" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-extrabold leading-6">
             {profile.first_name} {profile.last_name}
@@ -426,12 +418,7 @@ function ProfileForm({
             {[profile.institution_name, stageLabel, gradeLabel].filter(Boolean).join(" • ") ||
               profile.email}
           </p>
-          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100" aria-label={`${completeness}%`}>
-            <div className="h-full bg-teal-500 transition-all" style={{ width: `${completeness}%` }} />
-          </div>
-          <p className="mt-0.5 text-[12px] font-bold text-slate-500">
-            {tr(`اكتمال الملف ${completeness}%`, `Profile ${completeness}% complete`)}
-          </p>
+          <ProfileCompletenessBar value={completeness} className="mt-1.5" />
         </div>
       </div>
 
@@ -444,17 +431,7 @@ function ProfileForm({
           "violet",
           <>
             <div className="flex items-center gap-3">
-              {photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- user photo / data URL
-                <img src={photoUrl} alt="" className="h-14 w-14 shrink-0 rounded-full object-cover" />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-black text-white ${AVATAR_BG[avatarColor] ?? AVATAR_BG.violet}`}
-                >
-                  {initials}
-                </span>
-              )}
+              <ProfileAvatar photoUrl={photoUrl} initials={initials} colorClass={AVATAR_BG[avatarColor] ?? AVATAR_BG.violet} className="h-14 w-14 text-lg" />
               <div className="grid min-w-0 flex-1 gap-1.5">
                 <button
                   type="button"
