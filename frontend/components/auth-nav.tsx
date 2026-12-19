@@ -366,13 +366,13 @@ export function AuthNav() {
             ) : (
               <>
                 <nav aria-label={tr("الدخول إلى SUMM", "Access SUMM")} className="mt-4 grid gap-2">
-                  {drawerItems.map(drawerLink)}
                   <Link href="/login" className="flex min-h-11 items-center rounded-full text-[15px] border border-violet-700 px-4 py-3 font-bold text-violet-800">
                     {tr("تسجيل الدخول", "Log in")}
                   </Link>
                   <Link href="/signup" className="flex min-h-11 items-center rounded-full text-[15px] bg-violet-700 px-4 py-3 font-bold text-white">
                     {tr("إنشاء حساب", "Create account")}
                   </Link>
+                  {drawerItems.map(drawerLink)}
                 </nav>
                 <div className="mt-2">
                   <ShareSummButton />

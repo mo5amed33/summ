@@ -129,7 +129,7 @@ export default function LoginPage() {
             }
             className="inline-flex min-h-11 items-center font-bold text-violet-800"
           >
-            لسه ما أكدتش بريدك؟ إعادة إرسال كود التأكيد
+            إعادة إرسال كود التأكيد
           </Link>
         </p>
         {needsConfirmation && (

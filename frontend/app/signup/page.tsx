@@ -132,7 +132,7 @@ export default function SignupPage() {
     setNeedsConfirmation(true);
     setResendCooldown(60);
     setMessage(
-      "تم إنشاء الحساب وبعتنا كود التأكيد. راجع البريد الوارد وSpam والعروض الترويجية، واكتب الكود المكون من 8 أرقام هنا. تقدر كمان تضغط رابط التأكيد في نفس الرسالة.",
+      "بعتنا كود التأكيد على بريدك. اكتبه هنا عشان تكمل.",
     );
   }
 
@@ -154,7 +154,7 @@ export default function SignupPage() {
     setMessage(
       error
         ? friendlyAuthError(error.message, error.code)
-        : "بعتنا كود تأكيد جديد. راجع البريد الوارد وSpam والعروض الترويجية، واستنى دقيقة قبل أي إعادة إرسال تانية.",
+        : "بعتنا كود تأكيد جديد.",
     );
   }
 
@@ -238,7 +238,7 @@ export default function SignupPage() {
             />
           </label>
           {emailSuggestion && (
-            <p className="mt-2 text-sm font-bold text-amber-800">
+            <p className="mt-2 text-sm font-bold text-violet-800">
               تقصد {emailSuggestion}؟ راجع البريد عشان كود التأكيد يوصلك.
             </p>
           )}
@@ -295,7 +295,7 @@ export default function SignupPage() {
         </form>
 
         {message && (
-          <p className="mt-4 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>
+          <p className="mt-4 rounded-xl bg-violet-50 p-3 leading-7 text-violet-900">{message}</p>
         )}
         {needsConfirmation && (
           <form onSubmit={verifyConfirmationCode} className="mt-5 rounded-2xl border border-violet-200 bg-violet-50 p-4">
@@ -319,9 +319,6 @@ export default function SignupPage() {
             <Button className="mt-4 w-full" type="submit" disabled={verifyingCode || (confirmationCode.length !== 6 && confirmationCode.length !== 8)}>
               {verifyingCode ? "جاري التأكيد..." : "تأكيد الكود"}
             </Button>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
-              لو الكود موصلش، راجع Spam والعروض الترويجية. وتقدر تضغط رابط التأكيد في نفس الرسالة بدل الكود.
-            </p>
             <button
               type="button"
               onClick={resendConfirmation}
