@@ -20,10 +20,11 @@ import { cairoYear } from "@/lib/dates";
 import {
   emptySegment,
   goalOptions,
-  governorateOptions,
   interestOptions,
   isSegmentComplete,
+  normalizeGovernorate,
   segmentLabels,
+  validBirthYearForSegment,
   type Option,
   type Segment,
 } from "@/lib/taxonomy";
@@ -83,12 +84,13 @@ export default function OnboardingPage() {
   const [governorate, setGovernorate] = useState("");
   const [city, setCity] = useState("");
   const [institution, setInstitution] = useState("");
-  const [birthYear, setBirthYear] = useState("");
+  const [faculty, setFaculty] = useState("");
+  const [birthDate, setBirthDate] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
+  const [otherInterest, setOtherInterest] = useState("");
   // In-site notifications are always on; this is the one extra channel.
   const notificationChannel = "email" as const;
-  const [reminderDaysBefore, setReminderDaysBefore] = useState(1);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -114,11 +116,18 @@ export default function OnboardingPage() {
         setLastName(loaded.last_name);
         setGovernorate(loaded.governorate ?? "");
         setCity(loaded.city ?? "");
-        setInstitution(loaded.institution_name ?? "");
-        setBirthYear(loaded.birth_year ? String(loaded.birth_year) : "");
+        const [savedInstitution, savedFaculty] = (loaded.institution_name ?? "").split(" — ");
+        setInstitution(savedInstitution ?? "");
+        setFaculty(savedFaculty ?? "");
+        setBirthDate(loaded.birth_year ? `${loaded.birth_year}-01-01` : "");
         setGoals(parseProfileGoals(loaded.goal));
-        setInterests(loaded.interests ?? []);
-        setReminderDaysBefore(loaded.reminder_days_before);
+        const savedInterests = loaded.interests ?? [];
+        setInterests(savedInterests.filter((item) => !item.startsWith("other:")));
+        const savedOther = savedInterests.find((item) => item.startsWith("other:"));
+        if (savedOther) {
+          setInterests((current) => [...current, "other"]);
+          setOtherInterest(savedOther.slice("other:".length));
+        }
       } catch {
         if (active) setMessage(tr("تعذر تحميل ملفك. حدّث الصفحة وحاول تاني.", "Couldn't load your profile. Refresh and try again."));
       } finally {
@@ -138,14 +147,14 @@ export default function OnboardingPage() {
       Boolean(segment.educationSystem),
       isSegmentComplete(segment),
       Boolean(firstName.trim() && lastName.trim()),
-      Boolean(governorate && city.trim()),
+      Boolean(normalizeGovernorate(governorate) && city.trim()),
       institution.trim().length >= 3,
-      Boolean(birthYear),
+      Boolean(birthDate),
       goals.length > 0,
       interests.length > 0,
     ];
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  }, [birthYear, city, firstName, goals.length, governorate, institution, interests.length, lastName, segment]);
+  }, [birthDate, city, firstName, goals.length, governorate, institution, interests.length, lastName, segment]);
 
   function toggleGoal(value: string) {
     setGoals((current) =>
@@ -195,18 +204,22 @@ export default function OnboardingPage() {
       ));
       return;
     }
-    if (!governorate) {
-      setMessage(tr("اختار محافظتك.", "Choose your governorate."));
+    const canonicalGovernorate = normalizeGovernorate(governorate);
+    if (!canonicalGovernorate) {
+      setMessage(tr("اكتب اسم محافظة صحيح.", "Enter a valid governorate name."));
       return;
     }
-    const parsedBirthYear = Number(birthYear);
-    const currentYear = cairoYear();
-    if (
-      !Number.isInteger(parsedBirthYear) ||
-      parsedBirthYear < 1950 ||
-      parsedBirthYear > currentYear
-    ) {
-      setMessage(tr("اكتب سنة ميلاد صحيحة.", "Enter a valid birth year."));
+    if (segment.stage === "university" && faculty.trim().length < 3) {
+      setMessage(tr("اسم الكلية إلزامي، اكتبه كامل.", "Faculty name is required."));
+      return;
+    }
+    const parsedBirthYear = validBirthYearForSegment(birthDate, segment, cairoYear());
+    if (!parsedBirthYear) {
+      setMessage(tr("تاريخ الميلاد غير صحيح بالنسبة لمرحلتك وصفك. اكتب تاريخ ميلادك كامل.", "Birth date does not match your stage and grade. Enter your full birth date."));
+      return;
+    }
+    if (interests.includes("other") && otherInterest.trim().length < 2) {
+      setMessage(tr("ياريت توضح اهتماماتك الأخرى.", "Please clarify your other interests."));
       return;
     }
     if (goals.length === 0) {
@@ -231,23 +244,33 @@ export default function OnboardingPage() {
           grade: segment.grade,
           education_system: segment.educationSystem,
           track: segment.track || null,
-          governorate,
+          governorate: canonicalGovernorate,
           city: city.trim(),
           birth_year: parsedBirthYear,
           goal: serializeProfileGoals(goals),
-          interests,
+          interests: interests.includes("other")
+            ? [...interests.filter((item) => item !== "other"), `other:${otherInterest.trim()}`]
+            : interests,
           whatsapp_number: profile.whatsapp_number,
           whatsapp_opt_in: false,
           notification_channel: notificationChannel,
-          reminder_days_before: reminderDaysBefore,
+          reminder_days_before: profile.reminder_days_before,
           onboarding_completed: true,
     };
+    const institutionName =
+      segment.stage === "university"
+        ? `${institution.trim()} — ${faculty.trim()}`
+        : institution.trim();
     let error: { message?: string } | null = null;
     try {
+      // UPDATE, not upsert: the row already exists (ensureProfile), and
+      // the insert RLS policy (role = 'student') rejects upserts for
+      // admins, which surfaced as "تعذر حفظ بياناتك".
       ({ error } = await withTimeout(
         supabase
           .from("profiles")
-          .upsert({ ...payload, institution_name: institution.trim() }, { onConflict: "id" })
+          .update({ ...payload, institution_name: institutionName })
+          .eq("id", profile.id)
           .select("id")
           .single(),
       ));
@@ -255,13 +278,12 @@ export default function OnboardingPage() {
       error = { message: "timeout" };
     }
     if (error && /institution_name/.test(error.message ?? "")) {
-      // Column arrives via SUMM-profile-personal.sql; until it runs, do
-      // not block signup — Settings prompts for the name afterwards.
       try {
         ({ error } = await withTimeout(
           supabase
             .from("profiles")
-            .upsert(payload, { onConflict: "id" })
+            .update(payload)
+            .eq("id", profile.id)
             .select("id")
             .single(),
         ));
@@ -312,7 +334,7 @@ export default function OnboardingPage() {
         <p className="mt-2 text-sm font-bold text-slate-500">اكتمل {progress}%</p>
 
         <form onSubmit={submit}>
-          <SegmentPicker value={segment} onChange={setSegment} />
+          <SegmentPicker compact value={segment} onChange={setSegment} />
 
           {isSegmentComplete(segment) && (
             <div className="mt-8 rounded-2xl bg-violet-50 p-5">
@@ -346,7 +368,21 @@ export default function OnboardingPage() {
               />
             </label>
             <label className="block font-bold">
-              المدينة أو المركز <span aria-hidden="true" className="text-violet-700">*</span>
+              المحافظة <span aria-hidden="true" className="text-violet-700">*</span>
+              <input
+                className="mt-2 w-full rounded-xl border border-slate-300 p-3"
+                value={governorate}
+                onChange={(event) => setGovernorate(event.target.value)}
+                onBlur={() => {
+                  const canonical = normalizeGovernorate(governorate);
+                  if (canonical) setGovernorate(canonical);
+                }}
+                placeholder="مثال: الدقهلية"
+                required
+              />
+            </label>
+            <label className="block font-bold">
+              المركز أو المدينة <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={city}
@@ -355,7 +391,7 @@ export default function OnboardingPage() {
                 required
               />
             </label>
-            <label className="block font-bold sm:col-span-2">
+            <label className="block font-bold">
               {segment.stage === "university" ? "اسم الجامعة" : "اسم المدرسة"} <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 p-3 text-base"
@@ -366,27 +402,30 @@ export default function OnboardingPage() {
                 required
               />
             </label>
+            {segment.stage === "university" && (
+              <label className="block font-bold">
+                اسم الكلية <span aria-hidden="true" className="text-violet-700">*</span>
+                <input
+                  className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 p-3 text-base"
+                  value={faculty}
+                  onChange={(event) => setFaculty(event.target.value)}
+                  placeholder="مثال: كلية الهندسة"
+                  required
+                />
+              </label>
+            )}
             <label className="block font-bold">
-              سنة الميلاد <span aria-hidden="true" className="text-violet-700">*</span>
+              تاريخ الميلاد <span aria-hidden="true" className="text-violet-700">*</span>
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
-                type="number"
-                inputMode="numeric"
-                min="1950"
-                max={cairoYear()}
-                value={birthYear}
-                onChange={(event) => setBirthYear(event.target.value)}
+                type="date"
+                value={birthDate}
+                onChange={(event) => setBirthDate(event.target.value)}
                 required
               />
             </label>
           </div>
 
-          <ChoiceChips
-            title="محافظتك إيه؟"
-            options={governorateOptions}
-            value={governorate}
-            onChange={setGovernorate}
-          />
           <ChoiceChips
             title="هدفك الحالي إيه؟"
             hint={tr(`اختار لحد 3 أهداف (${goals.length}/3)`, `Choose up to 3 goals (${goals.length}/3)`)}
@@ -402,28 +441,17 @@ export default function OnboardingPage() {
             onChange={toggleInterest}
             multiple
           />
-
-          <h2 className="mt-10 text-2xl font-black">التنبيهات</h2>
-          <div className="mt-4 rounded-2xl border border-violet-200 bg-violet-50 p-4">
-            <p className="font-black text-violet-950">
-              {tr("داخل الموقع: مفعّل دائمًا", "In-site: always on")}
-            </p>
-            <p className="mt-1 text-sm leading-6 text-violet-900">
-              {tr("اختار وسيلة إضافية واحدة توصلك عليها التنبيهات كمان.", "Choose one extra channel for alerts as well.")}
-            </p>
-          </div>
-          <ChoiceChips
-            title="ننبهك قبل الموعد النهائي بكام يوم؟"
-            options={[
-              { value: "0", label: "نفس اليوم" },
-              { value: "1", label: "قبلها بيوم" },
-              { value: "3", label: "قبلها بـ3 أيام" },
-              { value: "7", label: "قبلها بأسبوع" },
-            ]}
-            value={String(reminderDaysBefore)}
-            onChange={(value) => setReminderDaysBefore(Number(value))}
-          />
-
+          {interests.includes("other") && (
+            <label className="mt-4 block font-bold">
+              ياريت توضح اهتماماتك الأخرى
+              <input
+                className="mt-2 w-full rounded-xl border border-slate-300 p-3"
+                value={otherInterest}
+                onChange={(event) => setOtherInterest(event.target.value)}
+                placeholder="اكتب اهتماماتك"
+              />
+            </label>
+          )}
 
           {message && (
             <p className="mt-6 rounded-xl bg-amber-50 p-3 leading-7 text-amber-900">{message}</p>

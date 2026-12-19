@@ -8,6 +8,8 @@ import {
   governorateOptions,
   gradeOptions,
   isSegmentComplete,
+  normalizeGovernorate,
+  validBirthYearForSegment,
   opportunityTrackOptions,
   trackOptions,
   trackRequired,
@@ -163,4 +165,26 @@ describe("taxonomy option lists", () => {
       ),
     );
   });
+});
+
+
+test("governorate free text is spelling-corrected to canonical name", () => {
+  assert.equal(normalizeGovernorate("الدقهليه"), "الدقهلية");
+  assert.equal(normalizeGovernorate("اسكندرية"), "الإسكندرية");
+  assert.equal(normalizeGovernorate("  القاهرة "), "القاهرة");
+  assert.equal(normalizeGovernorate("كفرالشيخ"), "كفر الشيخ");
+  assert.equal(normalizeGovernorate("لندن"), null);
+  assert.equal(normalizeGovernorate(""), null);
+});
+
+test("birth date must fit stage/grade with one year slack", () => {
+  const sec1 = { stage: "secondary" as const, grade: "secondary_1", educationSystem: "general", track: "general_science" };
+  assert.equal(validBirthYearForSegment("2010-05-01", sec1, 2026), 2010); // age 16
+  assert.equal(validBirthYearForSegment("2009-05-01", sec1, 2026), 2009); // +1 slack
+  assert.equal(validBirthYearForSegment("2008-05-01", sec1, 2026), null); // too old
+  assert.equal(validBirthYearForSegment("2013-05-01", sec1, 2026), null); // too young
+  assert.equal(validBirthYearForSegment("2010-02-30", sec1, 2026), null); // invalid day
+  const uni1 = { stage: "university" as const, grade: "year_1", educationSystem: "public_university", track: "engineering" };
+  assert.equal(validBirthYearForSegment("2008-01-01", uni1, 2026), 2008);
+  assert.equal(validBirthYearForSegment("2012-01-01", uni1, 2026), null);
 });

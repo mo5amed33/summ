@@ -366,3 +366,123 @@ export function categoryLabel(stage: Stage | "", value: string | null | undefine
     : Object.values(opportunityCategoryOptions).flat();
   return optionLabel(options, value);
 }
+
+/** Thin age hint shown under each stage card in onboarding. */
+export const stageAgeHints: Record<Stage, string> = {
+  youth: "تقريبًا 3–15 سنة",
+  secondary: "تقريبًا 15–18 سنة",
+  university: "18 سنة فأكثر",
+};
+
+function normalizeArabicPlace(value: string) {
+  return value
+    .trim()
+    .replace(/[ً-ٰٟ]/g, "")
+    .replace(/[إأآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/^ال/, "")
+    .replace(/\s+/g, " ");
+}
+
+const governorateAliases: Record<string, string> = {
+  اسكندريه: "الإسكندرية",
+  قاهره: "القاهرة",
+  جيزه: "الجيزة",
+  دقهليه: "الدقهلية",
+  شرقيه: "الشرقية",
+  غربيه: "الغربية",
+  منوفيه: "المنوفية",
+  بحيره: "البحيرة",
+  كفرالشيخ: "كفر الشيخ",
+  اسماعيليه: "الإسماعيلية",
+  سويس: "السويس",
+  فيوم: "الفيوم",
+  "بني سويف": "بني سويف",
+  منيا: "المنيا",
+  اسيوط: "أسيوط",
+  اقصر: "الأقصر",
+  اسوان: "أسوان",
+  "بحر الاحمر": "البحر الأحمر",
+  "وادي الجديد": "الوادي الجديد",
+  قليوبيه: "القليوبية",
+};
+
+/**
+ * Free-typed governorate -> canonical governorate name, fixing common
+ * spelling variants so opportunity filtering by governorate still works.
+ * Returns null when the text is not a known governorate.
+ */
+export function normalizeGovernorate(input: string): string | null {
+  const key = normalizeArabicPlace(input);
+  if (!key) return null;
+  if (governorateAliases[key]) return governorateAliases[key];
+  const match = governorateOptions.find(
+    (option) => normalizeArabicPlace(option.value) === key,
+  );
+  return match?.value ?? null;
+}
+
+/** Typical age range [min, max] for each grade/year. */
+const gradeAgeRanges: Record<string, [number, number]> = {
+  nursery: [2, 4],
+  pre_kg: [3, 5],
+  kg1: [4, 5],
+  kg2: [5, 6],
+  primary_1: [6, 7],
+  primary_2: [7, 8],
+  primary_3: [8, 9],
+  primary_4: [9, 10],
+  primary_5: [10, 11],
+  primary_6: [11, 12],
+  preparatory_1: [12, 13],
+  preparatory_2: [13, 14],
+  preparatory_3: [14, 15],
+  secondary_1: [15, 16],
+  secondary_2: [16, 17],
+  secondary_3: [17, 18],
+  year_1: [18, 19],
+  year_2: [19, 20],
+  year_3: [20, 21],
+  year_4: [21, 22],
+  year_5: [22, 23],
+  year_6: [23, 24],
+  graduate: [21, 70],
+};
+
+const stageAgeRanges: Record<Stage, [number, number]> = {
+  youth: [2, 15],
+  secondary: [15, 18],
+  university: [18, 70],
+};
+
+/**
+ * Full birth date (YYYY-MM-DD) must fit the chosen stage/grade age,
+ * allowing one year of slack on either side. Returns the birth year
+ * when valid, otherwise null.
+ */
+export function validBirthYearForSegment(
+  birthDate: string,
+  segment: Segment,
+  currentYear: number,
+): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
+  if (!match || !segment.stage) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    year > currentYear
+  ) {
+    return null;
+  }
+  const [minAge, maxAge] =
+    gradeAgeRanges[segment.grade] ?? stageAgeRanges[segment.stage];
+  const age = currentYear - year;
+  if (age < minAge - 1 || age > maxAge + 1) return null;
+  return year;
+}
