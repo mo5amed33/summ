@@ -46,7 +46,7 @@ describe("recomputeCandidateComputed (admin-edit staleness)", () => {
       input({ deadline: "", warnings: ["deadline_not_explicit"] }),
       TODAY,
     );
-    assert.equal(before.qualityLabelAr, "ناقصها موعد");
+    assert.equal(before.qualityLabelAr, "موعد لم يحدد");
     assert.ok(before.warnings.includes("missing_deadline"));
 
     const after = recomputeCandidateComputed(

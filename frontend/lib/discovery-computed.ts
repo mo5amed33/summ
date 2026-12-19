@@ -152,7 +152,7 @@ export function candidateQuality(
     return { labelAr: "جاهزة", priorityScore: score + 50 };
   }
   const labels: Array<[string, string]> = [
-    ["deadline", "ناقصها موعد"],
+    ["deadline", "موعد لم يحدد"],
     ["stage", "ناقصها مرحلة"],
     ["application_url", "ناقصها رابط تقديم"],
     ["description", "ناقصها وصف"],
