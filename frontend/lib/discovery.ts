@@ -8,13 +8,20 @@ import {
 import { cairoDateKey } from "@/lib/dates";
 import {
   candidateIsFree,
+  classifyCandidateReviewPile,
+  groupCandidateReviewPiles,
   recomputeCandidateComputed,
   type CandidateComputedInput,
+  type CandidatePileResult,
+  type CandidateReviewPile,
 } from "@/lib/discovery-computed";
 
 export {
+  candidateReviewPileLabelsAr,
   computeMissingFields,
   recomputeCandidateComputed,
+  type CandidatePileResult,
+  type CandidateReviewPile,
 } from "@/lib/discovery-computed";
 
 /**
@@ -1237,4 +1244,53 @@ export function candidateQualityLabel(candidate: OpportunityCandidate) {
 
 export function candidatePriority(candidate: OpportunityCandidate) {
   return liveComputed(candidate).priorityScore;
+}
+
+
+function evidenceRecord(evidence: unknown): Record<string, unknown> {
+  return evidence && typeof evidence === "object"
+    ? (evidence as Record<string, unknown>)
+    : {};
+}
+
+function evidenceNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Pile for batch review; display/grouping only, never an action by itself. */
+export function candidateReviewPile(
+  candidate: OpportunityCandidate,
+): CandidatePileResult | null {
+  const draft = draftFromCandidate(candidate);
+  const evidence = evidenceRecord(candidate.evidence);
+  const inferred = evidenceRecord(evidence.inferred_targeting);
+  const verifiedUrl =
+    typeof evidence.verified_application_url === "string"
+      ? evidence.verified_application_url
+      : "";
+  return classifyCandidateReviewPile(
+    {
+      ...computedInputFromDraft(draft, candidate),
+      status: candidate.status,
+      educationSystems: draft.educationSystems,
+      tracks: draft.tracks,
+      governorates: draft.governorates,
+      targetingScore: evidenceNumber(evidence.targeting_score),
+      inferredTargetingScore: evidenceNumber(inferred.targeting_score),
+      hasInferredTargeting: Object.keys(inferred).length > 0,
+      applicationLinkVerified:
+        evidence.application_link_verified === true &&
+        Boolean(draft.applicationUrl.trim()) &&
+        (!verifiedUrl || verifiedUrl === draft.applicationUrl.trim()),
+    },
+    cairoDateKey(new Date()),
+  );
+}
+
+export function groupCandidatesByReviewPile(
+  candidates: OpportunityCandidate[],
+): Record<CandidateReviewPile, OpportunityCandidate[]> & {
+  outside: OpportunityCandidate[];
+} {
+  return groupCandidateReviewPiles(candidates, candidateReviewPile);
 }

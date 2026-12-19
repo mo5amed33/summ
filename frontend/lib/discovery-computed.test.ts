@@ -114,3 +114,100 @@ describe("recomputeCandidateComputed (admin-edit staleness)", () => {
     assert.ok(!result.warnings.includes("generic_title_unresolved"));
   });
 });
+
+import {
+  classifyCandidateReviewPile,
+  groupCandidateReviewPiles,
+  type CandidatePileInput,
+  // @ts-expect-error -- Node ESM needs the explicit .ts extension.
+} from "./discovery-computed.ts";
+
+function pileInput(overrides: Partial<CandidatePileInput> = {}): CandidatePileInput {
+  return {
+    ...input(),
+    status: "needs_review",
+    educationSystems: ["general"],
+    tracks: ["engineering"],
+    governorates: [],
+    targetingScore: 90,
+    applicationLinkVerified: true,
+    ...overrides,
+  };
+}
+
+describe("candidate batch-review piles", () => {
+  test("complete precise candidate is ready", () => {
+    const result = classifyCandidateReviewPile(pileInput(), TODAY);
+    assert.equal(result?.pile, "ready");
+    assert.deepEqual(result?.gaps, []);
+  });
+
+  test("undated otherwise-complete candidate is one-missing", () => {
+    const result = classifyCandidateReviewPile(pileInput({ deadline: "" }), TODAY);
+    assert.equal(result?.pile, "one_missing");
+    assert.deepEqual(result?.gaps, ["deadline"]);
+    assert.deepEqual(result?.reasonsAr, ["موعد لم يحدد"]);
+  });
+
+  test("inferred teacher targeting is one-missing, never ready", () => {
+    const result = classifyCandidateReviewPile(
+      pileInput({
+        stage: "",
+        grades: [],
+        targetingScore: 0,
+        hasInferredTargeting: true,
+        inferredTargetingScore: 85,
+        warnings: ["targeting_inferred_unverified"],
+      }),
+      TODAY,
+    );
+    assert.equal(result?.pile, "one_missing");
+    assert.deepEqual(result?.gaps, ["inferred_targeting"]);
+  });
+
+  test("general news with several gaps is weak", () => {
+    const result = classifyCandidateReviewPile(
+      pileInput({
+        stage: "",
+        grades: [],
+        deadline: "",
+        applicationUrl: "",
+        applicationLinkVerified: false,
+        isFree: null,
+        confidence: 35,
+        targetingScore: 0,
+        warnings: ["low_relevance"],
+      }),
+      TODAY,
+    );
+    assert.equal(result?.pile, "weak");
+    assert.ok((result?.gaps.length ?? 0) > 1);
+  });
+
+  test("paid and expired candidates never enter ready/one-missing", () => {
+    assert.equal(
+      classifyCandidateReviewPile(pileInput({ isFree: false }), TODAY)?.pile,
+      "weak",
+    );
+    assert.equal(
+      classifyCandidateReviewPile(pileInput({ deadline: "2026-12-01" }), TODAY)?.pile,
+      "weak",
+    );
+  });
+
+  test("approved candidates stay outside piles and grouping preserves order", () => {
+    const items = [
+      { id: "weak", value: pileInput({ confidence: 20, deadline: "" }) },
+      { id: "ready", value: pileInput() },
+      { id: "approved", value: pileInput({ status: "approved" }) },
+      { id: "missing", value: pileInput({ deadline: "" }) },
+    ];
+    const grouped = groupCandidateReviewPiles(items, (item) =>
+      classifyCandidateReviewPile(item.value, TODAY),
+    );
+    assert.deepEqual(grouped.ready.map((item) => item.id), ["ready"]);
+    assert.deepEqual(grouped.one_missing.map((item) => item.id), ["missing"]);
+    assert.deepEqual(grouped.weak.map((item) => item.id), ["weak"]);
+    assert.deepEqual(grouped.outside.map((item) => item.id), ["approved"]);
+  });
+});

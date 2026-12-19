@@ -200,3 +200,160 @@ export function candidateIsFree(evidence: unknown): boolean | null {
   const value = (constraints as Record<string, unknown>).is_free;
   return typeof value === "boolean" ? value : null;
 }
+
+/** Batch-review piles shown to the admin; grouping never publishes/deletes. */
+export type CandidateReviewPile = "ready" | "one_missing" | "weak";
+
+export type CandidatePileInput = CandidateComputedInput & {
+  status: string;
+  educationSystems?: string[];
+  tracks?: string[];
+  governorates?: string[];
+  /** Backend evidence.targeting_score; recomputed from explicit fields if absent. */
+  targetingScore?: number | null;
+  inferredTargetingScore?: number | null;
+  hasInferredTargeting?: boolean;
+  applicationLinkVerified?: boolean;
+};
+
+export type CandidatePileResult = {
+  pile: CandidateReviewPile;
+  targetingScore: number;
+  gaps: string[];
+  reasonsAr: string[];
+};
+
+export const candidateReviewPileLabelsAr: Record<CandidateReviewPile, string> = {
+  ready: "جاهزة تقريبًا",
+  one_missing: "ناقصها حاجة واحدة",
+  weak: "أخبار/ضعيفة",
+};
+
+const pileGapLabelsAr: Record<string, string> = {
+  deadline: "موعد لم يحدد",
+  targeting: "الاستهداف محتاج تأكيد",
+  inferred_targeting: "الاستهداف مستنتج من العنوان",
+  application_link: "رابط التقديم مش متحقق منه",
+  free_confirmation: "المجانية مش مؤكدة",
+  confidence: "الثقة محتاجة مراجعة",
+  completeness: "بيانات أساسية ناقصة",
+};
+
+export function explicitTargetingScore(input: CandidatePileInput): number {
+  if (typeof input.targetingScore === "number" && Number.isFinite(input.targetingScore)) {
+    return Math.min(100, Math.max(0, input.targetingScore));
+  }
+  const grades = new Set(input.grades).size;
+  return (
+    (input.stage ? 30 : 0) +
+    (grades === 0 ? 0 : grades <= 2 ? 25 : grades <= 4 ? 20 : 12) +
+    ((input.educationSystems?.length ?? 0) > 0 ? 15 : 0) +
+    ((input.tracks?.length ?? 0) > 0 ? 20 : 0) +
+    ((input.governorates?.length ?? 0) > 0 ? 10 : 0)
+  );
+}
+
+export function classifyCandidateReviewPile(
+  input: CandidatePileInput,
+  todayKey: string,
+): CandidatePileResult | null {
+  if (input.status !== "pending" && input.status !== "needs_review") return null;
+  const targetingScore = explicitTargetingScore(input);
+  const missing = computeMissingFields(input);
+  const confidence = input.confidence ?? 0;
+  const expired = Boolean(input.deadline && input.deadline.slice(0, 10) < todayKey);
+  const weakWarnings = [
+    "low_relevance",
+    "old_or_report_content",
+    "closed_event_announcement",
+    "not_student_opportunity",
+    "paid_opportunity",
+  ].filter((warning) => input.warnings.includes(warning));
+
+  const gaps: string[] = [];
+  if (!input.deadline) gaps.push("deadline");
+  if (!input.stage || input.grades.length === 0 || targetingScore < 55) {
+    gaps.push(input.hasInferredTargeting && !input.stage ? "inferred_targeting" : "targeting");
+  }
+  if (!input.applicationUrl.trim() || !input.applicationLinkVerified) {
+    gaps.push("application_link");
+  }
+  if (input.isFree !== true) gaps.push("free_confirmation");
+  if (confidence < 60) gaps.push("confidence");
+  const otherCoreMissing = missing.filter(
+    (field) => !["deadline", "stage", "grades", "application_url", "free_confirmation"].includes(field),
+  );
+  if (otherCoreMissing.length > 0) gaps.push("completeness");
+
+  const ready =
+    gaps.length === 0 &&
+    !expired &&
+    weakWarnings.length === 0 &&
+    !input.warnings.includes("targeting_inferred_unverified");
+  if (ready) {
+    return {
+      pile: "ready",
+      targetingScore,
+      gaps,
+      reasonsAr: ["استهداف دقيق", "موعد ورابط تقديم ومجانية مؤكدة"],
+    };
+  }
+
+  const inferredScore = input.inferredTargetingScore ?? 0;
+  const targetingPlausible =
+    targetingScore >= 30 || (input.hasInferredTargeting && inferredScore >= 30);
+  const oneMissing =
+    gaps.length === 1 &&
+    !expired &&
+    input.isFree !== false &&
+    weakWarnings.length === 0 &&
+    confidence >= 40 &&
+    targetingPlausible &&
+    Boolean(input.applicationUrl.trim() || input.sourceUrl.trim());
+  if (oneMissing) {
+    return {
+      pile: "one_missing",
+      targetingScore,
+      gaps,
+      reasonsAr: [pileGapLabelsAr[gaps[0]] ?? gaps[0]],
+    };
+  }
+
+  const reasonsAr = [
+    ...weakWarnings.map((warning) =>
+      warning === "paid_opportunity"
+        ? "مدفوعة أو فيها رسوم"
+        : warning === "old_or_report_content"
+          ? "قديمة أو تقرير"
+          : warning === "closed_event_announcement"
+            ? "إعلان مغلق"
+            : "صلة ضعيفة بالطلاب",
+    ),
+    ...(expired ? ["الموعد فات"] : []),
+    ...gaps.map((gap) => pileGapLabelsAr[gap] ?? gap),
+  ];
+  return {
+    pile: "weak",
+    targetingScore,
+    gaps,
+    reasonsAr: [...new Set(reasonsAr)].slice(0, 4),
+  };
+}
+
+export function groupCandidateReviewPiles<T>(
+  items: T[],
+  classify: (item: T) => CandidatePileResult | null,
+): Record<CandidateReviewPile, T[]> & { outside: T[] } {
+  const grouped: Record<CandidateReviewPile, T[]> & { outside: T[] } = {
+    ready: [],
+    one_missing: [],
+    weak: [],
+    outside: [],
+  };
+  for (const item of items) {
+    const result = classify(item);
+    if (result) grouped[result.pile].push(item);
+    else grouped.outside.push(item);
+  }
+  return grouped;
+}

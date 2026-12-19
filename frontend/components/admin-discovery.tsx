@@ -31,6 +31,9 @@ import {
   confidenceBand,
   candidatePriority,
   candidateQualityLabel,
+  candidateReviewPile,
+  candidateReviewPileLabelsAr,
+  groupCandidatesByReviewPile,
   confidenceBandOptions,
   discoveryJsonSummary,
   discoveryRunColumns,
@@ -58,6 +61,7 @@ import {
   type DiscoveryRun,
   type DiscoverySource,
   type DiscoverySourceDraft,
+  type CandidateReviewPile,
   type OpportunityCandidate,
 } from "@/lib/discovery";
 import { useLanguage } from "@/lib/i18n";
@@ -89,6 +93,7 @@ type RunCandidatePreview = {
   deadline?: string;
 };
 type ConfirmAction = "publish" | "rejected" | "duplicate" | null;
+type BatchConfirm = "ready-drafts" | "weak-delete" | null;
 
 const chipClass = (selected: boolean) =>
   `min-h-11 shrink-0 rounded-full border px-2.5 py-1 text-xs font-bold leading-4 transition ${
@@ -364,6 +369,8 @@ export function AdminDiscovery({
   const [freeConfirmed, setFreeConfirmed] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [batchConfirm, setBatchConfirm] = useState<BatchConfirm>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const [runBusy, setRunBusy] = useState<string | null>(null);
   const [runResult, setRunResult] = useState("");
@@ -515,6 +522,11 @@ export function AdminDiscovery({
     stageFilter,
     statusFilter,
   ]);
+
+  const candidatePiles = useMemo(
+    () => groupCandidatesByReviewPile(visibleCandidates),
+    [visibleCandidates],
+  );
 
   function replaceCandidate(saved: OpportunityCandidate) {
     const normalized = normalizeCandidate(saved);
@@ -833,6 +845,113 @@ export function AdminDiscovery({
     setCandidates((c) => c.filter((i) => i.id !== candidate.id));
     setOpenId(null); setDraft(null);
     showMessage(tr("اترفضت واتحذفت نهائيًا.", "Rejected and permanently deleted."), "success");
+  }
+
+
+  async function approveReadyPileAsDrafts() {
+    if (!supabase || batchBusy || busyId) return;
+    const pile = candidatePiles.ready;
+    if (pile.length === 0) return;
+    setBatchBusy(true);
+    setMessage("");
+    let approved = 0;
+    let skipped = 0;
+    for (const candidate of pile) {
+      const candidateDraft = draftFromCandidate(candidate);
+      if (
+        candidate.approved_opportunity_id ||
+        validateCandidateDraft(candidateDraft, { forApproval: true }).length > 0
+      ) {
+        skipped += 1;
+        continue;
+      }
+      const { data: fresh, error: freshError } = await supabase
+        .from("opportunity_candidates")
+        .select("id,status,approved_opportunity_id,updated_at")
+        .eq("id", candidate.id)
+        .maybeSingle();
+      if (
+        freshError || !fresh || fresh.updated_at !== candidate.updated_at ||
+        fresh.approved_opportunity_id || fresh.status === "approved"
+      ) {
+        skipped += 1;
+        continue;
+      }
+      const { data: opportunity, error: insertError } = await supabase
+        .from("opportunities")
+        .insert(candidateOpportunityPayload(candidateDraft, candidate, adminId, "draft"))
+        .select(opportunityColumns)
+        .single();
+      if (insertError || !opportunity) {
+        skipped += 1;
+        continue;
+      }
+      const { data: updated, error: updateError } = await supabase
+        .from("opportunity_candidates")
+        .update({
+          ...candidateDraftPayload(candidateDraft, candidate),
+          status: "approved",
+          approved_opportunity_id: opportunity.id,
+          reviewed_by: adminId,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq("id", candidate.id)
+        .eq("updated_at", candidate.updated_at)
+        .is("approved_opportunity_id", null)
+        .select(opportunityCandidateColumns)
+        .maybeSingle();
+      if (updateError || !updated) {
+        await supabase.from("opportunities").delete().eq("id", opportunity.id);
+        skipped += 1;
+        continue;
+      }
+      onOpportunityCreated?.(opportunity as Opportunity);
+      approved += 1;
+    }
+    setBatchBusy(false);
+    setBatchConfirm(null);
+    await load(false);
+    showMessage(
+      tr(
+        `اتعتمدت ${approved} كمسودات (مش منشورة)${skipped ? `، واتخطينا ${skipped} اتغيّرت أو ناقصة` : ""}.`,
+        `${approved} approved as drafts (not published)${skipped ? `; ${skipped} skipped as changed/incomplete` : ""}.`,
+      ),
+      skipped ? "info" : "success",
+    );
+  }
+
+  async function deleteWeakPile() {
+    if (!supabase || batchBusy || busyId) return;
+    const pile = candidatePiles.weak;
+    if (pile.length === 0) return;
+    setBatchBusy(true);
+    setMessage("");
+    let deleted = 0;
+    let skipped = 0;
+    for (const candidate of pile) {
+      const { data, error } = await supabase
+        .from("opportunity_candidates")
+        .delete()
+        .eq("id", candidate.id)
+        .eq("updated_at", candidate.updated_at)
+        .is("approved_opportunity_id", null)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) skipped += 1;
+      else deleted += 1;
+    }
+    setBatchBusy(false);
+    setBatchConfirm(null);
+    setOpenId(null);
+    setDraft(null);
+    await load(false);
+    showMessage(
+      tr(
+        `اترفضت واتحذفت ${deleted} نهائيًا${skipped ? `، واتخطينا ${skipped} اتغيّرت` : ""}.`,
+        `${deleted} rejected and permanently deleted${skipped ? `; ${skipped} skipped as changed` : ""}.`,
+      ),
+      skipped ? "info" : "success",
+    );
   }
 
   async function approveCandidate(
@@ -1437,6 +1556,7 @@ export function AdminDiscovery({
       candidate.status === "approved" || candidate.approved_opportunity_id
         ? 0
         : candidateMissingEssentials(candidate);
+    const pile = candidateReviewPile(candidate);
     return (
       <article
         key={candidate.id}
@@ -1464,6 +1584,12 @@ export function AdminDiscovery({
           <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold leading-4 text-violet-900">
             {candidateQualityLabel(candidate)} • {candidateStatusLabels[candidate.status]?.[language] ?? candidate.status}
           </span>
+          {pile && (
+            <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-700 sm:inline">
+              {tr("استهداف", "Targeting")} {pile.targetingScore}/100
+              {pile.reasonsAr.length > 0 ? ` • ${pile.reasonsAr[0]}` : ""}
+            </span>
+          )}
           <RowChevron open={open} />
         </button>
         {open && (
@@ -2489,7 +2615,78 @@ export function AdminDiscovery({
                 : tr("مفيش مرشحات مطابقة للبحث أو الفلاتر دي.", "No candidates match this search or these filters.")}
             </p>
           ) : (
-            visibleCandidates.map((candidate) => renderCandidate(candidate))
+            <>
+              {(
+                [
+                  ["ready", tr("استهداف دقيق + موعد + رابط تقديم متحقق منه + مجانية مؤكدة. الاعتماد الجماعي كمسودات بس، مش نشر.", "Precise targeting + deadline + verified application link + confirmed free. Batch approval creates drafts only, never publishes.")],
+                  ["one_missing", tr("غالبًا موعد لم يحدد أو استهداف مستنتج. افتح الرابط وكمل الناقص واحدة واحدة.", "Usually an unset deadline or inferred targeting. Open the link and complete the one gap.")],
+                  ["weak", tr("خبر عام أو استهداف ضعيف أو بيانات ناقصة كتير. راجع العناوين قبل أي حذف جماعي.", "General news, weak targeting, or several gaps. Review titles before any batch deletion.")],
+                ] as Array<[CandidateReviewPile, string]>
+              ).map(([pileKey, description]) => {
+                const pileCandidates = candidatePiles[pileKey];
+                const confirming =
+                  (pileKey === "ready" && batchConfirm === "ready-drafts") ||
+                  (pileKey === "weak" && batchConfirm === "weak-delete");
+                return (
+                  <section key={pileKey} className="grid min-w-0 gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <h3 className="min-w-0 flex-1 text-sm font-extrabold text-slate-900">
+                        {candidateReviewPileLabelsAr[pileKey]} ({pileCandidates.length})
+                      </h3>
+                      {pileKey === "ready" && pileCandidates.length > 0 && (
+                        <button type="button" disabled={batchBusy || Boolean(busyId)} onClick={() => setBatchConfirm("ready-drafts")} className={secondaryButtonClass}>
+                          {tr("اعتماد الكل كمسودات", "Approve all as drafts")}
+                        </button>
+                      )}
+                      {pileKey === "one_missing" && pileCandidates.length > 0 && (
+                        <button type="button" disabled={batchBusy || Boolean(busyId)} onClick={() => { if (openId !== pileCandidates[0].id) openCandidate(pileCandidates[0]); }} className={secondaryButtonClass}>
+                          {tr("افتح أول واحدة", "Open first")}
+                        </button>
+                      )}
+                      {pileKey === "weak" && pileCandidates.length > 0 && (
+                        <button type="button" disabled={batchBusy || Boolean(busyId)} onClick={() => setBatchConfirm("weak-delete")} className={dangerButtonClass}>
+                          {tr("رفض وحذف الكل", "Reject & delete all")}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[13px] leading-6 text-slate-600">{description}</p>
+                    {confirming && (
+                      <div className="rounded-xl bg-red-50 p-2.5">
+                        <p className="font-bold leading-6 text-red-900">
+                          {pileKey === "ready"
+                            ? tr(`متأكد؟ هيتعتمدوا ${pileCandidates.length} كمسودات فرص، ومفيش أي نشر للطلاب.`, `Sure? ${pileCandidates.length} will become draft opportunities; nothing will be published.`)
+                            : tr(`متأكد؟ هيترفضوا ويتحذفوا نهائيًا ${pileCandidates.length} مرشحة.`, `Sure? ${pileCandidates.length} candidates will be rejected and permanently deleted.`)}
+                        </p>
+                        <ul className="mt-1.5 grid max-h-44 gap-1 overflow-y-auto text-[13px] leading-6 text-slate-700">
+                          {pileCandidates.map((candidate) => (
+                            <li key={candidate.id} className="break-words">• {candidate.title || tr("مرشحة بدون عنوان", "Untitled candidate")}</li>
+                          ))}
+                        </ul>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <button type="button" disabled={batchBusy} onClick={() => void (pileKey === "ready" ? approveReadyPileAsDrafts() : deleteWeakPile())} className="inline-flex min-h-11 items-center justify-center rounded-full bg-red-700 px-4 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700">
+                            {batchBusy ? tr("جاري التنفيذ...", "Working...") : tr("أيوه، نفّذ", "Yes, do it")}
+                          </button>
+                          <button type="button" disabled={batchBusy} onClick={() => setBatchConfirm(null)} className={secondaryButtonClass}>
+                            {tr("إلغاء", "Cancel")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {pileCandidates.length === 0 ? (
+                      <p className="rounded-xl bg-white p-2.5 text-[13px] leading-6 text-slate-500">{tr("مفيش مرشحات في الكومة دي.", "No candidates in this pile.")}</p>
+                    ) : (
+                      pileCandidates.map((candidate) => renderCandidate(candidate))
+                    )}
+                  </section>
+                );
+              })}
+              {candidatePiles.outside.length > 0 && (
+                <section className="grid min-w-0 gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">{tr("خارج أكوام المراجعة", "Outside review piles")} ({candidatePiles.outside.length})</h3>
+                  {candidatePiles.outside.map((candidate) => renderCandidate(candidate))}
+                </section>
+              )}
+            </>
           )}
           {candidates.length >= 200 && (
             <p className="text-[13px] font-bold text-slate-500">
