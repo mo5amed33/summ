@@ -106,7 +106,7 @@ export default function OnboardingPage() {
         }
         const loaded = await ensureProfile(user);
         if (!active) return;
-        if (loaded.onboarding_completed) {
+        if (loaded.onboarding_completed && isSegmentComplete(profileSegment(loaded))) {
           router.replace("/dashboard");
           return;
         }
@@ -262,10 +262,26 @@ export default function OnboardingPage() {
     const saveOnce = async (withInstitution: boolean) => {
       const user = await getCurrentUser();
       if (!user) return { message: "no-session", code: "no-session" };
-      await ensureProfile(user);
-      const body = withInstitution
-        ? { ...payload, institution_name: institutionName }
+      const existing = await ensureProfile(user);
+      // P0001 root cause: prevent_locked_profile_change() raises when a
+      // profile already marked onboarding_completed is updated with any
+      // locked segment field (even re-saving from a bounced onboarding
+      // visit). For such rows only non-locked fields may be written;
+      // segment changes go through the stage-change request flow.
+      const {
+        stage: _stage,
+        grade: _grade,
+        education_system: _system,
+        track: _track,
+        onboarding_completed: _done,
+        ...unlockedPayload
+      } = payload;
+      const effectivePayload = existing.onboarding_completed
+        ? unlockedPayload
         : payload;
+      const body = withInstitution
+        ? { ...effectivePayload, institution_name: institutionName }
+        : effectivePayload;
       const updated = await withTimeout(
         client
           .from("profiles")
@@ -299,7 +315,7 @@ export default function OnboardingPage() {
     setSaving(false);
 
     if (error) {
-      const detail = error.code ?? error.message ?? "";
+      const detail = [error.code, error.message].filter(Boolean).join(": ");
       setMessage(
         tr(
           `تعذر حفظ بياناتك (${detail}). راجع الاختيارات وحاول تاني.`,
