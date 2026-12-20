@@ -34,27 +34,38 @@ type Slide = {
   nameEn: string;
   briefAr: string;
   briefEn: string;
-  featureAr: string;
-  featureEn: string;
   logos?: AppLogo[];
 };
 
-/** Real logo from the app's official domain. Google's favicon CDN is
- *  first (fast + cached); domains it 404s on fall back to icon.horse,
- *  then to a letter tile — so no tile ever shows a broken image. */
-const GOOGLE_MISSING = new Set([
-  "culture.gov.eg", "easypay.com.eg", "eeaa.gov.eg", "egyptpost.org",
-  "emys.gov.eg", "epsf.org.eg", "experienceegypt.eg", "gov.eg",
-  "hcww.com.eg", "health.gov.eg", "instapay.eg", "manpower.gov.eg",
-  "mcit.gov.eg", "moe.gov.eg", "moee.gov.eg", "rera.gov.eg",
-  "tansik.digital.gov.eg", "tourism.gov.eg",
+/** Real logo from the app's official domain, using only sources
+ *  verified to return that app's actual icon (checked 2026-12-20).
+ *  Generic placeholder icons are never shown: a domain with no
+ *  verified source falls back to a letter tile instead. */
+const YANDEX_LOGOS = new Set([
+  "eeaa.gov.eg", "emys.gov.eg", "mcit.gov.eg", "tourism.gov.eg",
+  "www.mohp.gov.eg",
 ]);
+const UNAVATAR_LOGOS = new Set([
+  "experienceegypt.eg", "hcww.com.eg", "instapay.eg", "moe.gov.eg",
+]);
+const HORSE_LOGOS = new Set(["culture.gov.eg", "epsf.org.eg", "rera.gov.eg"]);
 
 function logoSources(app: AppLogo): string[] {
   if (!app.domain) return [];
-  const google = `https://www.google.com/s2/favicons?domain=${app.domain}&sz=64`;
-  const horse = `https://icon.horse/icon/${app.domain}`;
-  return GOOGLE_MISSING.has(app.domain) ? [horse, google] : [google, horse];
+  const domain = app.domain;
+  if (YANDEX_LOGOS.has(domain)) {
+    return [`https://favicon.yandex.net/favicon/${domain}`];
+  }
+  if (UNAVATAR_LOGOS.has(domain)) {
+    return [`https://unavatar.io/${domain}?fallback=false`];
+  }
+  if (HORSE_LOGOS.has(domain)) {
+    return [`https://icon.horse/icon/${domain}`];
+  }
+  return [
+    `https://www.google.com/s2/favicons?domain=${domain}&sz=64`,
+    `https://unavatar.io/${domain}?fallback=false`,
+  ];
 }
 
 function logoUrl(app: AppLogo): string | null {
@@ -111,22 +122,22 @@ const MINISTRY_LOGOS: AppLogo[] = [
   { nameAr: "قصر الثقافة", nameEn: "eSAKAFA", domain: "culture.gov.eg" },
   { nameAr: "كرنك تشات", nameEn: "Karnak Chat", domain: "tourism.gov.eg" },
   { nameAr: "واصل", nameEn: "WASEL", domain: "mcit.gov.eg" },
-  { nameAr: "في خدمتك", nameEn: "Fi Khedmetak", domain: "gov.eg" },
+  { nameAr: "في خدمتك", nameEn: "Fi Khedmetak", domain: "egypt.gov.eg" },
   { nameAr: "MOIEG-PASS", nameEn: "MOIEG-PASS", domain: "moi.gov.eg" },
-  { nameAr: "البريد المصري", nameEn: "Egypt Post", domain: "egyptpost.org" },
-  { nameAr: "بريدي", nameEn: "Bareedi", domain: "egyptpost.org" },
-  { nameAr: "Easy Pay", nameEn: "Easy Pay", domain: "easypay.com.eg" },
+  { nameAr: "البريد المصري", nameEn: "Egypt Post", domain: "egyptpost.com" },
+  { nameAr: "بريدي", nameEn: "Bareedi", domain: "egyptpost.com" },
+  { nameAr: "Easy Pay", nameEn: "Easy Pay", domain: "egyptpost.com" },
   { nameAr: "إنستاباي", nameEn: "InstaPay", domain: "instapay.eg" },
-  { nameAr: "100 مليون صحة", nameEn: "100 Million Seha", domain: "health.gov.eg" },
+  { nameAr: "100 مليون صحة", nameEn: "100 Million Seha", domain: "www.mohp.gov.eg" },
   { nameAr: "مدرستنا بلس", nameEn: "Madrasetna Plus", domain: "moe.gov.eg" },
   { nameAr: "فهيم", nameEn: "Faheem AI", domain: "moe.gov.eg" },
-  { nameAr: "5 ثواني", nameEn: "5 Seconds", domain: "gov.eg" },
+  { nameAr: "5 ثواني", nameEn: "5 Seconds", domain: "egypt.gov.eg" },
   { nameAr: "ادرس في مصر", nameEn: "Study in Egypt", domain: "study-in-egypt.gov.eg" },
   { nameAr: "IDSC", nameEn: "IDSC", domain: "idsc.gov.eg" },
   { nameAr: "حقائق", nameEn: "Haqaiq", domain: "idsc.gov.eg" },
   { nameAr: "Experience Egypt", nameEn: "Experience Egypt", domain: "experienceegypt.eg" },
   { nameAr: "سكك حديد مصر", nameEn: "Egyptian Railways", domain: "enr.gov.eg" },
-  { nameAr: "كهرباء مصر", nameEn: "Egypt Electricity", domain: "moee.gov.eg" },
+  { nameAr: "كهرباء مصر", nameEn: "Egypt Electricity", domain: "eservices.eehc.gov.eg" },
   { nameAr: "125 مياه الشرب", nameEn: "HCWW 125", domain: "hcww.com.eg" },
   { nameAr: "عمل توكيل", nameEn: "Power of Attorney", domain: "rera.gov.eg" },
   { nameAr: "وزارة الداخلية", nameEn: "Ministry of Interior", domain: "moi.gov.eg" },
@@ -134,16 +145,16 @@ const MINISTRY_LOGOS: AppLogo[] = [
   { nameAr: "نافذة", nameEn: "Nafeza", domain: "nafeza.gov.eg" },
   { nameAr: "دوانة", nameEn: "EDA Dawana", domain: "edaegypt.gov.eg" },
   { nameAr: "دستور الدواء", nameEn: "Pharmacopoeia", domain: "edaegypt.gov.eg" },
-  { nameAr: "بالمصري", nameEn: "Bel Masry", domain: "gov.eg" },
+  { nameAr: "بالمصري", nameEn: "Bel Masry", domain: "egypt.gov.eg" },
   { nameAr: "IDEIA", nameEn: "IDEIA", domain: "eeaa.gov.eg" },
-  { nameAr: "منصة العمل", nameEn: "Work Platform", domain: "manpower.gov.eg" },
+  { nameAr: "منصة العمل", nameEn: "Work Platform", domain: "www.labour.gov.eg" },
   { nameAr: "إي تدوير", nameEn: "E-Tadweer", domain: "eeaa.gov.eg" },
   { nameAr: "المواد التعليمية", nameEn: "Learning Materials", domain: "moe.gov.eg" },
   { nameAr: "براعم مصر الرقمية", nameEn: "Digital Egypt Marvels", domain: "mcit.gov.eg" },
   { nameAr: "أشبال مصر الرقمية", nameEn: "Digital Egypt Cubs", domain: "mcit.gov.eg" },
   { nameAr: "مواد الثانوي", nameEn: "Secondary Materials", domain: "moe.gov.eg" },
   { nameAr: "مناهج الثانوية", nameEn: "Secondary Curricula", domain: "moe.gov.eg" },
-  { nameAr: "التنسيق الإلكتروني", nameEn: "Admission", domain: "tansik.digital.gov.eg" },
+  { nameAr: "التنسيق الإلكتروني", nameEn: "Admission", domain: "egypt.gov.eg" },
   { nameAr: "بوابة اشترك", nameEn: "Youth Subscribe", domain: "emys.gov.eg" },
   { nameAr: "Microsoft 365", nameEn: "Microsoft 365", domain: "microsoft.com" },
   { nameAr: "مهارة-تك", nameEn: "Mahara-Tech", domain: "maharatech.gov.eg" },
@@ -159,8 +170,6 @@ const SLIDES: Slide[] = [
       "SUMM بيدور كل يوم على المنح والتدريبات والمسابقات المجانية من مصادر رسمية. بيجمعها ويفلترها ويراجعها قبل ما توصلك، عشان متضيعش فرصة مناسبة ليك.",
     briefEn:
       "SUMM searches daily for free scholarships, trainings, and competitions from official sources, filters and reviews them before they reach you, so you never miss one that fits.",
-    featureAr: "بحث وفلترة ومراجعة قبل ما توصلك",
-    featureEn: "Searched, filtered, and reviewed for you",
   },
   {
     kind: "summ",
@@ -171,8 +180,6 @@ const SLIDES: Slide[] = [
       "كل فرصة بتتصنف حسب مرحلتك وسنتك ومسارك أو كليتك. اللي يظهرلك هو المناسب ليك بس، من غير زحمة فرص مش بتاعتك ولا لخبطة.",
     briefEn:
       "Every opportunity is sorted by your stage, year, and track or faculty. You only see what fits you, with no clutter from other segments.",
-    featureAr: "مرحلة وسنة ومسار بالضبط",
-    featureEn: "Exact stage, year, and track",
   },
   {
     kind: "summ",
@@ -183,8 +190,6 @@ const SLIDES: Slide[] = [
       "احفظ الفرص اللي عجبتك وتابع مواعيدها النهائية في مكان واحد. SUMM بينظم تاسكاتك ويفكرك قبل ما أي معاد يقفل، عشان تقدم في الوقت الصح.",
     briefEn:
       "Save the opportunities you like and track their deadlines in one place. SUMM organizes your tasks and reminds you before anything closes, so you apply on time.",
-    featureAr: "تاسكات ومواعيد وتذكير قبل القفل",
-    featureEn: "Tasks, deadlines, and closing reminders",
   },
   {
     kind: "helpful",
@@ -192,8 +197,6 @@ const SLIDES: Slide[] = [
     nameEn: "And gathers free apps that help you",
     briefAr: "",
     briefEn: "",
-    featureAr: "تسجيل واستخدام مجاني",
-    featureEn: "Free to join and use",
     logos: HELPFUL_LOGOS,
   },
   {
@@ -202,8 +205,6 @@ const SLIDES: Slide[] = [
     nameEn: "And gathers ministry apps for you",
     briefAr: "",
     briefEn: "",
-    featureAr: "تطبيقات رسمية في مكان واحد",
-    featureEn: "Official apps in one place",
     logos: MINISTRY_LOGOS,
   },
 ];
@@ -443,6 +444,29 @@ export function HeroCarousel() {
           key={index}
           className="summ-enter relative flex h-[392px] flex-col px-3.5 py-3.5"
         >
+          {/* Tiny dots to jump between slides. */}
+          <div className="mb-1 flex items-center justify-center gap-1">
+            {SLIDES.map((item, dot) => (
+              <button
+                key={item.nameEn}
+                type="button"
+                aria-label={tr(item.nameAr, item.nameEn)}
+                aria-current={dot === index ? "true" : undefined}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setIndex(dot)}
+                className="flex items-center justify-center p-1"
+              >
+                <span
+                  className={
+                    dot === index
+                      ? "h-1.5 w-4 rounded-full bg-teal-300 transition-all"
+                      : "h-1.5 w-1.5 rounded-full bg-white/35 transition-all"
+                  }
+                />
+              </button>
+            ))}
+          </div>
+
           {/* Centered pill badge, as in the reference designs. */}
           <p className="self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
             {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
@@ -480,47 +504,10 @@ export function HeroCarousel() {
               <p className="mt-4 break-words text-[15px] font-medium leading-8 text-violet-100/90">
                 {tr(slide.briefAr, slide.briefEn)}
               </p>
-              {slide.visual ? <SlideVisual visual={slide.visual} /> : null}
-              <p className="mt-auto inline-flex max-w-full flex-wrap items-center gap-1.5 self-start break-words rounded-full bg-teal-400/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-100 ring-1 ring-teal-300/20">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  className="h-3.5 w-3.5 shrink-0"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M4 10.5 8 14.5 16 5.5" />
-                </svg>
-                {tr(slide.featureAr, slide.featureEn)}
-              </p>
+              <div className="mt-auto">{slide.visual ? <SlideVisual visual={slide.visual} /> : null}</div>
             </>
           )}
 
-          {/* Tiny dots to jump between slides. */}
-          <div className="mt-2 flex items-center justify-center gap-1">
-            {SLIDES.map((item, dot) => (
-              <button
-                key={item.nameEn}
-                type="button"
-                aria-label={tr(item.nameAr, item.nameEn)}
-                aria-current={dot === index ? "true" : undefined}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => setIndex(dot)}
-                className="flex items-center justify-center p-1"
-              >
-                <span
-                  className={
-                    dot === index
-                      ? "h-1.5 w-4 rounded-full bg-teal-300 transition-all"
-                      : "h-1.5 w-1.5 rounded-full bg-white/35 transition-all"
-                  }
-                />
-              </button>
-            ))}
-          </div>
         </div>
       </div>
     </figure>
