@@ -174,8 +174,42 @@ export default function HomePage() {
           )}
         </svg>
 
-        <div className="relative grid items-center gap-7 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10">
-          <div className="min-w-0">
+        {/* Interactive screen first and large, register CTA directly
+            under it, then the headline copy. */}
+        <div className="relative">
+          <HeroCarousel />
+
+          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+            {authState === "loading" ? (
+              // Neutral placeholder so a signed-in student never sees a
+              // flash of guest CTAs (and vice versa) while the session
+              // is still being checked.
+              <span
+                aria-hidden="true"
+                className="inline-flex min-h-11 min-w-36 items-center justify-center rounded-full bg-slate-100 px-6 py-2.5 font-bold text-slate-500"
+              >
+                …
+              </span>
+            ) : signedIn ? (
+              <Link
+                href={authState === "incomplete" ? "/onboarding" : "/dashboard"}
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
+              >
+                {authState === "incomplete"
+                  ? tr("كمّل بياناتك", "Complete your details")
+                  : tr("فرصي", "My opportunities")}
+              </Link>
+            ) : (
+              <Link
+                href="/signup"
+                className="summ-register-cta inline-flex min-h-12 items-center justify-center rounded-full px-7 py-2.5 text-base"
+              >
+                {tr("سجّل الآن", "Register now")}
+              </Link>
+            )}
+          </div>
+
+          <div className="mx-auto mt-8 max-w-2xl text-center">
             <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-extrabold text-violet-700">
               <SummMark className="h-5 w-5" />
               {tr("منصة فرص الطلاب المصريين", "For Egyptian students")}
@@ -186,46 +220,13 @@ export default function HomePage() {
                 "Your next opportunity won't pass you by",
               )}
             </h1>
-            <p className="mt-3 max-w-xl text-[15px] leading-7 text-slate-600 sm:text-base sm:leading-8">
+            <p className="mt-3 text-[15px] leading-7 text-slate-600 sm:text-base sm:leading-8">
               {tr(
                 "منح وتدريبات ومسابقات مجانية مناسبة لبياناتك بالضبط، مع مصدر واضح وموعد نهائي معروف — وكورساتك وملاحظاتك ومواعيدك ومساعد SUMM في مكان واحد.",
                 "Free scholarships, trainings, and competitions matched to your exact profile, with a clear source and deadline — plus your courses, notes, deadlines, and SUMM Assistant in one place.",
               )}
             </p>
-            <div className="mt-5 flex flex-wrap gap-2.5">
-              {authState === "loading" ? (
-                // Neutral placeholder so a signed-in student never sees a
-                // flash of guest CTAs (and vice versa) while the session
-                // is still being checked.
-                <span
-                  aria-hidden="true"
-                  className="inline-flex min-h-11 min-w-36 items-center justify-center rounded-full bg-slate-100 px-6 py-2.5 font-bold text-slate-500"
-                >
-                  …
-                </span>
-              ) : signedIn ? (
-                <>
-                  <Link
-                    href={authState === "incomplete" ? "/onboarding" : "/dashboard"}
-                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
-                  >
-                    {authState === "incomplete"
-                      ? tr("كمّل بياناتك", "Complete your details")
-                      : tr("فرصي", "My opportunities")}
-                  </Link>
-                </>
-              ) : (
-                <Link
-                  href="/signup"
-                  className="summ-register-cta inline-flex min-h-12 items-center justify-center rounded-full px-7 py-2.5 text-base"
-                >
-                  {tr("سجّل الآن", "Register now")}
-                </Link>
-              )}
-            </div>
           </div>
-
-          <HeroCarousel />
         </div>
         <SummPathStrip className="relative mt-6 h-8 w-full" />
       </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -51,6 +52,7 @@ export default function AssistantPage() {
   const [answerKind, setAnswerKind] = useState<AnswerKind>(null);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const [aiState, setAiState] = useState<AiState>("unknown");
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -104,6 +106,8 @@ export default function AssistantPage() {
         return tr("رجع رد غير صالح من خدمة الذكاء الاصطناعي", "The AI service returned an invalid response");
       case "provider_error":
         return tr("حدث خطأ في خدمة الذكاء الاصطناعي", "An AI service error occurred");
+      case "answer_validation_failed":
+        return tr("تعذر التحقق من الرد الذكي", "The AI reply could not be verified");
       default:
         return tr("الذكاء الاصطناعي غير متاح مؤقتًا", "AI is temporarily unavailable");
     }
@@ -112,7 +116,7 @@ export default function AssistantPage() {
   async function ask(override?: string) {
     const question = (override ?? message).trim();
     if (!question || loading) return;
-    setMessage("");
+    setNeedsLogin(false);
     setLoading(true);
     setAnswer("");
     setAnswerKind(null);
@@ -146,7 +150,9 @@ export default function AssistantPage() {
         /^[a-z][a-z0-9_]{0,63}$/.test(data.unavailable_reason)
           ? data.unavailable_reason
           : null;
+      if (response.ok) setMessage("");
       if (response.status === 401) {
+        setNeedsLogin(true);
         setAnswerKind("notice");
         setAnswer(tr("لازم تسجل دخولك الأول عشان مساعد SUMM يقدر يشوف الفرص المناسبة لبياناتك.", "Log in first so SUMM Assistant can see opportunities matching your profile."));
       } else if (response.status === 409) {
@@ -220,8 +226,9 @@ export default function AssistantPage() {
           className="min-h-24 w-full rounded-2xl border border-slate-300 p-3.5 text-base leading-6 outline-none focus:border-violet-600 focus:ring-4 focus:ring-violet-100"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
+          maxLength={3900}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void ask();
             }
@@ -281,10 +288,7 @@ export default function AssistantPage() {
             {answerKind === "fallback" && unavailableReason && (
               <p className="mb-2 break-words text-[13px] font-bold leading-5 text-amber-900">
                 {tr("سبب عدم توفر الرد الذكي:", "Why the AI reply was unavailable:")}{" "}
-                {unavailableReasonLabel(unavailableReason)}{" "}
-                <code dir="ltr" className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[12px] font-bold">
-                  {unavailableReason}
-                </code>
+                {unavailableReasonLabel(unavailableReason)}
               </p>
             )}
             {answerKind === "knowledge" && (
@@ -298,6 +302,11 @@ export default function AssistantPage() {
               </p>
             )}
             <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{renderRichText(answer)}</p>
+            {needsLogin && (
+              <Link href="/login" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-violet-700 px-5 py-2 font-bold text-white">
+                {tr("تسجيل الدخول", "Log in")}
+              </Link>
+            )}
           </div>
         )}
       </Card>

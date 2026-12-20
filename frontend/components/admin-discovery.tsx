@@ -1313,12 +1313,14 @@ export function AdminDiscovery({
           <div
             id={`approval-checklist-${candidate.id}`}
             className={`rounded-xl p-2.5 ${
-              missingCount > 0 ? "bg-slate-50" : "bg-emerald-50"
+              missingCount > 0
+                ? "border border-amber-400 bg-amber-50"
+                : "bg-emerald-50"
             }`}
           >
             <p
               className={`text-[13px] font-extrabold leading-6 ${
-                missingCount > 0 ? "text-slate-800" : "text-emerald-900"
+                missingCount > 0 ? "text-amber-950" : "text-emerald-900"
               }`}
             >
               {missingCount > 0
@@ -1337,17 +1339,20 @@ export function AdminDiscovery({
                   key={entry.key}
                   className={`flex min-w-0 items-start gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] leading-6 ${
                     entry.ok
-                      ? "bg-white text-slate-700"
-                      : "bg-white font-bold text-slate-800"
+                      ? "bg-white text-slate-800"
+                      : "border border-amber-500 bg-amber-100 font-extrabold text-amber-950"
                   }`}
                 >
-                  <span aria-hidden="true" className="shrink-0 font-extrabold">
+                  <span
+                    aria-hidden="true"
+                    className={`shrink-0 font-extrabold ${entry.ok ? "text-emerald-700" : "text-red-700"}`}
+                  >
                     {entry.ok ? "✓" : "✗"}
                   </span>
                   <span className="min-w-0 break-words">
                     {language === "ar" ? entry.labelAr : entry.labelEn}
                     {!entry.ok && (
-                      <span className="block font-normal">
+                      <span className="block font-bold text-amber-900">
                         {language === "ar" ? entry.fixAr : entry.fixEn}
                       </span>
                     )}
@@ -1543,7 +1548,7 @@ export function AdminDiscovery({
                 : ""}
             </p>
             {missingEssentials > 0 && (
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold leading-4 text-slate-800 ring-1 ring-slate-300">
+              <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-extrabold leading-4 text-amber-950 ring-1 ring-amber-500">
                 {tr(
                   `ناقص ${missingEssentials} حقل أساسي قبل الاعتماد`,
                   `${missingEssentials} essential field(s) missing before approval`,
@@ -2236,8 +2241,9 @@ export function AdminDiscovery({
               ).map(([pileKey, pileHint]) => {
                 const pileCandidates = candidatePiles[pileKey];
                 const confirming =
-                  (pileKey === "ready" && batchConfirm === "ready-drafts") ||
-                  (pileKey === "weak" && batchConfirm === "weak-delete");
+                  pileCandidates.length > 0 &&
+                  ((pileKey === "ready" && batchConfirm === "ready-drafts") ||
+                    (pileKey === "weak" && batchConfirm === "weak-delete"));
                 return (
                   <section key={pileKey} className="grid min-w-0 gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2.5">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">

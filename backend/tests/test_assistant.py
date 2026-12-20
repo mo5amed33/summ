@@ -158,6 +158,33 @@ def test_validate_gemini_answer_rejects_fully_invented_reply():
     assert validate_gemini_answer(answer, visible, today=TODAY) is None
 
 
+def test_validate_gemini_answer_allows_general_reply():
+    visible = _visible_pair()
+    answer = (
+        "جرب تقرأ «العادات الذرية» وابدأ بعادة صغيرة كل يوم.\n"
+        "حط لنفسك مراجعة أسبوعية يوم 2027-01-05 وراجع تقدمك بهدوء."
+    )
+    result = validate_gemini_answer(answer, visible, today=TODAY)
+    assert result is not None
+    assert result["answer"] == answer
+    assert result["referenced"] == []
+    assert result["stripped"] == []
+
+
+def test_validate_gemini_answer_keeps_general_part_of_mixed_reply():
+    visible = _visible_pair()
+    answer = (
+        "نظم وقتك على جلسات قصيرة وراجع أخطاءك أول بأول عشان تثبت المعلومة.\n"
+        "- «منحة وهمية كبيرة للطلاب» — آخر موعد 2027-03-01"
+        " — https://evil.test/apply"
+    )
+    result = validate_gemini_answer(answer, visible, today=TODAY)
+    assert result is not None
+    assert "نظم وقتك" in result["answer"]
+    assert "وهمية" not in result["answer"]
+    assert "evil.test" not in result["answer"]
+
+
 def test_validate_gemini_answer_drops_mismatched_deadline():
     visible = _visible_pair()
     answer = (

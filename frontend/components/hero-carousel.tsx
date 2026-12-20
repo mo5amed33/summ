@@ -1,174 +1,118 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { logoInitial, officialFaviconUrl } from "@/lib/logos";
-import type { Stage } from "@/lib/taxonomy";
 
 /**
- * Live interactive hero screen (replaces the static intro video):
- * auto-rotating cards for ministry apps, helpful apps, and SUMM
- * opportunities, filterable by stage (youth / secondary / university).
- * Rotation pauses on touch, hover, focus, and reduced-motion.
+ * Live interactive hero screen: a large, realistic phone mockup that
+ * auto-rotates simple explanations of the apps available on SUMM
+ * (ministry apps and helpful apps only). No stage tabs and no open
+ * button — it is a showcase, not navigation. Rotation pauses on
+ * touch, hover, focus, and reduced-motion; swipe and dots still work.
  */
 
-type SlideKind = "ministry" | "helpful" | "opportunity";
+type SlideKind = "ministry" | "helpful";
 
 type Slide = {
   kind: SlideKind;
-  stages: Stage[];
   nameAr: string;
   nameEn: string;
   briefAr: string;
   briefEn: string;
-  href: string;
-  external?: boolean;
+  /** Official site, used only to fetch the real logo (favicon). */
+  site?: string;
 };
 
 const SLIDES: Slide[] = [
   {
     kind: "ministry",
-    stages: ["youth", "secondary", "university"],
     nameAr: "بوابة مصر الرقمية",
     nameEn: "Digital Egypt",
-    briefAr: "خدمات حكومية رسمية أونلاين من مكان واحد.",
+    briefAr: "خدمات حكومية رسمية أونلاين من مكان واحد، من غير ما تلف على مكاتب.",
     briefEn: "Official government services online, in one place.",
-    href: "https://digital.gov.eg",
-    external: true,
+    site: "https://digital.gov.eg",
   },
   {
     kind: "ministry",
-    stages: ["youth", "secondary"],
     nameAr: "وزارة التربية والتعليم",
     nameEn: "Ministry of Education",
-    briefAr: "أخبار ومنصات التعليم قبل الجامعي الرسمية.",
+    briefAr: "أخبار ومنصات التعليم قبل الجامعي الرسمية للطلاب وأولياء الأمور.",
     briefEn: "Official pre-university education news and platforms.",
-    href: "https://moe.gov.eg",
-    external: true,
+    site: "https://moe.gov.eg",
   },
   {
     kind: "ministry",
-    stages: ["university"],
     nameAr: "وزارة التعليم العالي",
     nameEn: "Ministry of Higher Education",
-    briefAr: "خدمات الجامعات والبحث العلمي الرسمية.",
+    briefAr: "خدمات الجامعات والبحث العلمي الرسمية لطلاب الجامعة.",
     briefEn: "Official university and research services.",
-    href: "https://mohesr.gov.eg",
-    external: true,
+    site: "https://mohesr.gov.eg",
   },
   {
     kind: "ministry",
-    stages: ["youth", "secondary", "university"],
     nameAr: "تطبيقات الوزارات على SUMM",
     nameEn: "Ministry apps on SUMM",
-    briefAr: "دليل التطبيقات الرسمية المناسبة لمرحلتك بالضبط.",
-    briefEn: "Official apps matched to your exact stage.",
-    href: "/ministry-apps",
+    briefAr: "دليل التطبيقات الرسمية المناسبة لمرحلتك بالضبط، مرتبة في مكان واحد.",
+    briefEn: "Official apps matched to your exact stage, in one directory.",
   },
   {
     kind: "helpful",
-    stages: ["youth", "secondary", "university"],
     nameAr: "تطبيقات هتساعدك",
     nameEn: "Apps that help you",
-    briefAr: "أدوات مجانية للتعلم والتنظيم مناسبة لقسمك.",
+    briefAr: "أدوات مجانية للتعلم والتنظيم مناسبة لقسمك وكليتك.",
     briefEn: "Free learning and productivity tools for your track.",
-    href: "/university-apps",
   },
   {
     kind: "helpful",
-    stages: ["secondary", "university"],
     nameAr: "مهارة-تك",
     nameEn: "Mahara-Tech",
-    briefAr: "كورسات مجانية من معهد تكنولوجيا المعلومات.",
+    briefAr: "كورسات مجانية من معهد تكنولوجيا المعلومات في مجالات تقنية كتير.",
     briefEn: "Free courses from the Information Technology Institute.",
-    href: "https://maharatech.gov.eg",
-    external: true,
+    site: "https://maharatech.gov.eg",
   },
-  {
-    kind: "opportunity",
-    stages: ["youth"],
-    nameAr: "فرص النشء",
-    nameEn: "Youth opportunities",
-    briefAr: "مسابقات وأنشطة مجانية مناسبة لسنك وصفك.",
-    briefEn: "Free competitions and activities for your age and grade.",
-    href: "/dashboard",
-  },
-  {
-    kind: "opportunity",
-    stages: ["secondary"],
-    nameAr: "فرص الثانوي",
-    nameEn: "Secondary opportunities",
-    briefAr: "منح ومسابقات وتدريبات لصفك ونظامك بالضبط.",
-    briefEn: "Scholarships, competitions, and trainings for your grade.",
-    href: "/dashboard",
-  },
-  {
-    kind: "opportunity",
-    stages: ["university"],
-    nameAr: "فرص الجامعة",
-    nameEn: "University opportunities",
-    briefAr: "منح وتدريبات ومسابقات لكليتك وسنتك الدراسية.",
-    briefEn: "Scholarships, trainings, and competitions for your faculty.",
-    href: "/dashboard",
-  },
-];
-
-const STAGE_TABS: Array<{ value: Stage | "all"; ar: string; en: string }> = [
-  { value: "all", ar: "الكل", en: "All" },
-  { value: "youth", ar: "ناشئ", en: "Youth" },
-  { value: "secondary", ar: "ثانوي", en: "Secondary" },
-  { value: "university", ar: "جامعة", en: "University" },
 ];
 
 const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
   ministry: { ar: "تطبيق وزاري", en: "Ministry app" },
   helpful: { ar: "هيساعدك", en: "Helpful app" },
-  opportunity: { ar: "فرص SUMM", en: "SUMM opportunities" },
 };
 
 export function HeroCarousel() {
   const { tr } = useLanguage();
-  const [stage, setStage] = useState<Stage | "all">("all");
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [logoOk, setLogoOk] = useState(true);
   const touchX = useRef<number | null>(null);
 
-  const slides = useMemo(
-    () =>
-      stage === "all"
-        ? SLIDES
-        : SLIDES.filter((slide) => slide.stages.includes(stage)),
-    [stage],
-  );
-  const slide = slides[index % slides.length];
-
-  useEffect(() => {
-    setIndex(0);
-  }, [stage]);
+  const slide = SLIDES[index % SLIDES.length];
 
   useEffect(() => {
     setLogoOk(true);
   }, [slide]);
 
   useEffect(() => {
-    if (paused || slides.length < 2) return;
+    if (paused || SLIDES.length < 2) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(
-      () => setIndex((current) => (current + 1) % slides.length),
+      () => setIndex((current) => (current + 1) % SLIDES.length),
       4000,
     );
     return () => window.clearInterval(timer);
-  }, [paused, slides.length]);
+  }, [paused]);
 
   const name = tr(slide.nameAr, slide.nameEn);
-  const logo = slide.external ? officialFaviconUrl(slide.href) : null;
+  const logo = slide.site ? officialFaviconUrl(slide.site) : null;
+  const upcoming = [1, 2].map(
+    (offset) => SLIDES[(index + offset) % SLIDES.length],
+  );
 
   return (
     <figure data-summ-hero-video className="min-w-0">
+      {/* Realistic phone mockup, deliberately large: it is the first
+          thing on the homepage. */}
       <div
-        className="overflow-hidden rounded-[20px] border border-slate-200 bg-slate-950 shadow-sm"
+        className="relative mx-auto w-[min(94vw,430px)] rounded-[3rem] border border-slate-700 bg-slate-950 p-2.5 shadow-2xl"
         onPointerDown={(event) => {
           setPaused(true);
           touchX.current = event.clientX;
@@ -179,8 +123,8 @@ export function HeroCarousel() {
             if (Math.abs(delta) > 40) {
               setIndex(
                 (current) =>
-                  (current + (delta > 0 ? -1 : 1) + slides.length) %
-                  slides.length,
+                  (current + (delta > 0 ? -1 : 1) + SLIDES.length) %
+                  SLIDES.length,
               );
             }
           }
@@ -192,95 +136,144 @@ export function HeroCarousel() {
         onFocus={() => setPaused(true)}
         onBlur={() => setPaused(false)}
       >
-        <div className="flex aspect-[4/3] w-full flex-col justify-between p-4 text-white sm:p-5">
+        {/* Side buttons */}
+        <span
+          aria-hidden="true"
+          className="absolute -end-[3px] top-28 h-16 w-[3px] rounded bg-slate-700"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -start-[3px] top-24 h-10 w-[3px] rounded bg-slate-700"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -start-[3px] top-36 h-10 w-[3px] rounded bg-slate-700"
+        />
+
+        <div className="relative flex h-[min(80vh,720px)] min-h-[560px] w-full flex-col overflow-hidden rounded-[2.6rem] bg-gradient-to-b from-violet-800 via-slate-950 to-slate-950 text-white">
+          {/* Notch + status bar */}
           <div
-            className="flex flex-wrap gap-1.5"
-            role="tablist"
-            aria-label={tr("المرحلة", "Stage")}
+            aria-hidden="true"
+            className="absolute left-1/2 top-2 z-10 h-6 w-28 -translate-x-1/2 rounded-full bg-black"
+          />
+          <div
+            aria-hidden="true"
+            className="flex items-center justify-between px-6 pt-3 text-[12px] font-bold text-white/90"
+            dir="ltr"
           >
-            {STAGE_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                role="tab"
-                aria-selected={stage === tab.value}
-                onClick={() => setStage(tab.value)}
-                className={`min-h-9 rounded-full px-3 py-1 text-[13px] font-bold transition ${
-                  stage === tab.value
-                    ? "bg-white text-slate-950"
-                    : "bg-white/15 text-white hover:bg-white/25"
-                }`}
-              >
-                {tr(tab.ar, tab.en)}
-              </button>
-            ))}
+            <span>9:41</span>
+            <span className="flex items-center gap-1.5">
+              <span className="flex items-end gap-[2px]">
+                {[4, 6, 8, 10].map((height) => (
+                  <span
+                    key={height}
+                    className="w-[3px] rounded bg-white/90"
+                    style={{ height }}
+                  />
+                ))}
+              </span>
+              <span className="ms-1 inline-block h-3 w-6 rounded-[4px] border border-white/70 p-[2px]">
+                <span className="block h-full w-3/4 rounded-[2px] bg-white/90" />
+              </span>
+            </span>
           </div>
 
-          <div key={`${stage}-${index}`} className="summ-enter min-w-0">
-            <span className="inline-block rounded-full bg-violet-600 px-2.5 py-0.5 text-[12px] font-bold">
+          {/* App header inside the phone */}
+          <div className="px-5 pt-5">
+            <p className="text-[13px] font-bold text-violet-200">
+              {tr("تطبيقات موجودة على SUMM", "Apps available on SUMM")}
+            </p>
+            <p className="mt-1 text-xl font-extrabold leading-7">
+              {tr("كل تطبيق، وشرحه ببساطة", "Every app, explained simply")}
+            </p>
+            <div
+              aria-hidden="true"
+              className="mt-3 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2.5 text-[13px] text-white/60"
+            >
+              <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-white/50" />
+              {tr("دوّر على تطبيق…", "Search for an app…")}
+            </div>
+          </div>
+
+          {/* Current app, explained simply */}
+          <div
+            key={index}
+            className="summ-enter mx-4 mt-5 rounded-[1.6rem] bg-white p-5 text-slate-900 shadow-lg"
+          >
+            <span className="inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-[12px] font-bold text-violet-800">
               {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
             </span>
-            <div className="mt-3 flex items-center gap-3">
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white text-xl font-extrabold text-violet-800">
+            <div className="mt-4 flex items-center gap-3.5">
+              <span className="flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center overflow-hidden rounded-[1.3rem] bg-violet-50 text-2xl font-extrabold text-violet-800 ring-1 ring-slate-200">
                 {logo && logoOk ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={logo}
                     alt=""
-                    className="h-9 w-9 object-contain"
+                    className="h-11 w-11 object-contain"
                     onError={() => setLogoOk(false)}
                   />
                 ) : (
                   logoInitial(name)
                 )}
               </span>
-              <div className="min-w-0">
-                <p className="break-words text-lg font-extrabold leading-6">
-                  {name}
-                </p>
-                <p className="mt-0.5 break-words text-[13.5px] leading-5 text-slate-200">
-                  {tr(slide.briefAr, slide.briefEn)}
-                </p>
-              </div>
+              <p className="min-w-0 break-words text-[22px] font-extrabold leading-8">
+                {name}
+              </p>
             </div>
-            {slide.external ? (
-              <a
-                href={slide.href}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-4 inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2 font-bold text-slate-950"
-              >
-                {tr("افتح", "Open")}
-              </a>
-            ) : (
-              <Link
-                href={slide.href}
-                className="mt-4 inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2 font-bold text-slate-950"
-              >
-                {tr("افتح", "Open")}
-              </Link>
-            )}
+            <p className="mt-3 break-words text-[15px] leading-7 text-slate-600">
+              {tr(slide.briefAr, slide.briefEn)}
+            </p>
           </div>
 
-          <div className="flex items-center justify-center gap-1.5">
-            {slides.map((item, dotIndex) => (
-              <button
-                key={`${item.nameEn}-${dotIndex}`}
-                type="button"
-                aria-label={tr(item.nameAr, item.nameEn)}
-                aria-current={dotIndex === index % slides.length || undefined}
-                onClick={() => setIndex(dotIndex)}
-                className={`h-2.5 rounded-full transition-all ${
-                  dotIndex === index % slides.length
-                    ? "w-6 bg-white"
-                    : "w-2.5 bg-white/40 hover:bg-white/70"
-                }`}
-              />
+          {/* Next apps peek, like a real app list */}
+          <div aria-hidden="true" className="mx-4 mt-3 space-y-2">
+            {upcoming.map((item) => (
+              <div
+                key={item.nameEn}
+                className="flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-sm font-extrabold">
+                  {logoInitial(tr(item.nameAr, item.nameEn))}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[14px] font-bold">
+                    {tr(item.nameAr, item.nameEn)}
+                  </span>
+                  <span className="block truncate text-[12px] text-white/60">
+                    {tr(KIND_LABELS[item.kind].ar, KIND_LABELS[item.kind].en)}
+                  </span>
+                </span>
+              </div>
             ))}
+          </div>
+
+          <div className="mt-auto px-5 pb-5 pt-4">
+            <div className="flex items-center justify-center gap-1.5">
+              {SLIDES.map((item, dotIndex) => (
+                <button
+                  key={item.nameEn}
+                  type="button"
+                  aria-label={tr(item.nameAr, item.nameEn)}
+                  aria-current={dotIndex === index % SLIDES.length || undefined}
+                  onClick={() => setIndex(dotIndex)}
+                  className={`h-2.5 rounded-full transition-all ${
+                    dotIndex === index % SLIDES.length
+                      ? "w-6 bg-white"
+                      : "w-2.5 bg-white/40 hover:bg-white/70"
+                  }`}
+                />
+              ))}
+            </div>
+            {/* Home indicator */}
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-4 h-1.5 w-32 rounded-full bg-white/70"
+            />
           </div>
         </div>
       </div>
-      <figcaption className="mt-2 text-center text-[13px] font-bold text-slate-600">
+      <figcaption className="mt-3 text-center text-[13px] font-bold text-slate-600">
         {tr(
           "SUMM — فرصتك الجاية مش هتضيع منك",
           "SUMM — your next opportunity won't pass you by",

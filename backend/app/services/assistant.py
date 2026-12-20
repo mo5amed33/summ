@@ -341,7 +341,8 @@ def clean_answer(text: str) -> str:
     """Strip model markdown/old identity so the UI renders plain clean text."""
     cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", text or "")
     cleaned = re.sub(r"(?m)^#{1,6}\s*", "", cleaned)
-    cleaned = cleaned.replace("Bousala", "SUMM Assistant").replace("بوصلة", "مساعد SUMM")
+    cleaned = re.sub(r"(?i)\bbousala\b", "SUMM Assistant", cleaned)
+    cleaned = cleaned.replace("بوصلة", "مساعد SUMM")
     return cleaned.strip()
 
 
@@ -378,9 +379,38 @@ _KNOWN_QUOTES = {
 }
 _DEADLINE_CUES = (
     "اخر موعد", "آخر موعد", "الموعد النهائي", "موعد نهائي", "ينتهي التقديم",
-    "deadline", "apply by", "closing",
+    "موعد التقديم", "يقفل التقديم", "يغلق التقديم",
+    "deadline", "apply by", "closing", "submission deadline",
 )
-_ALLOWED_LINK_PREFIXES = ("https://summ-rose.vercel.app",)
+# A quoted phrase or a date is only treated as an invented opportunity
+# claim when the line actually talks about an opportunity/application.
+# General replies (study advice, quoted book titles, ordinary dates)
+# must pass through untouched.
+_OPPORTUNITY_CUES = (
+    "فرصه", "فرص", "منحه", "منح", "تدريب", "مسابق", "زماله",
+    "برنامج تدريبي", "التقديم", "تقديم",
+    "scholarship", "fellowship", "internship", "training",
+    "competition", "opportunity", "opportunities", "grant",
+)
+_APPLICATION_CUES = (
+    "رابط التقديم", "قدم من", "سجل من", "للتقديم",
+    "apply", "application link", "register at",
+)
+_ALLOWED_LINK_HOSTS = {"summ-rose.vercel.app"}
+
+
+def _is_allowed_platform_link(url: str) -> bool:
+    """Exact-host check: a prefix match would also accept
+    ``summ-rose.vercel.app.evil.example`` as a SUMM link."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    return (
+        parts.scheme.casefold() == "https"
+        and (parts.hostname or "").casefold() in _ALLOWED_LINK_HOSTS
+        and parts.username is None
+        and parts.password is None
+    )
 
 
 def _norm_loose(value: str | None) -> str:
@@ -482,6 +512,7 @@ def validate_gemini_answer(
 
     kept: list[str] = []
     dropped = 0
+    dropped_invented_opportunity = False
     stripped: set[str] = set()
     last_item: Opportunity | None = None
     for raw_line in (answer or "").splitlines():
@@ -493,18 +524,26 @@ def validate_gemini_answer(
         invented_urls = [
             url for url in urls
             if url.rstrip("/").casefold() not in allowed_links
-            and not url.casefold().startswith(_ALLOWED_LINK_PREFIXES)
+            and not _is_allowed_platform_link(url)
         ]
         here = titles_in(line)
         # A deadline/link line may belong to the title on the line above.
         context_items = here or ([last_item] if last_item else [])
-        listing_like = bool(
-            urls or dates
-            or any(cue in _normalize(line) for cue in _DEADLINE_CUES)
+        normalized = _normalize(line)
+        deadline_claim = any(cue in normalized for cue in _DEADLINE_CUES)
+        opportunity_claim = deadline_claim or any(
+            cue in normalized
+            for cue in (*_OPPORTUNITY_CUES, *_APPLICATION_CUES)
         )
 
-        if any(d not in allowed_dates for d in dates):
+        if any(d not in allowed_dates for d in dates) and (
+            context_items or opportunity_claim
+        ):
+            # An unknown date is only an invented deadline when the line
+            # presents it as an opportunity/application date. Ordinary
+            # dates in a general reply are not the validator's business.
             dropped += 1
+            dropped_invented_opportunity = True
             stripped.add("invented_date")
             continue
         if len(context_items) == 1 and dates and any(
@@ -513,15 +552,21 @@ def validate_gemini_answer(
         ):
             # Real deadline, but attached to the wrong opportunity.
             dropped += 1
+            dropped_invented_opportunity = True
             stripped.add("mismatched_date")
             continue
-        if invented_quote(line):
+        if invented_quote(line) and (context_items or opportunity_claim):
+            # Quoted phrases in general replies (a book, a saying) are
+            # fine; a quoted title presented as an opportunity that is
+            # not in the visible list is an invented opportunity.
             dropped += 1
+            dropped_invented_opportunity = True
             stripped.add("invented_title")
             continue
-        if listing_like and (dates or urls) and not context_items:
+        if (dates or urls) and opportunity_claim and not context_items:
             # Listing claim (date/link) naming no visible opportunity.
             dropped += 1
+            dropped_invented_opportunity = True
             stripped.add("unattributed_listing")
             continue
         if invented_urls:
@@ -561,12 +606,22 @@ def validate_gemini_answer(
             ):
                 referenced.append(item)
         referenced.sort(key=lambda item: (item.deadline, item.title))
-    if len(cleaned) < 15:
+    if not cleaned:
         return None
-    if dropped and not referenced:
-        # What survived does not name any real opportunity while part of
-        # the reply was invented: do not present the remainder as fact.
-        return None
+    if dropped_invented_opportunity and not referenced:
+        # Invented opportunity lines were removed. Keep the reply only
+        # when substantive general content survives; a bare intro such
+        # as "دي الفرص المناسبة ليك:" must not be presented on its own
+        # after its (invented) listing was stripped.
+        def _intro_only(line: str) -> bool:
+            normalized = _normalize(line).strip(" -–—:：")
+            return len(normalized) < 40 and any(
+                cue in normalized
+                for cue in (*_OPPORTUNITY_CUES, *_DEADLINE_CUES)
+            )
+
+        if not any(not _intro_only(line) for line in kept):
+            return None
     return {
         "answer": cleaned,
         "referenced": referenced,
