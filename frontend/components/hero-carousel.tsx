@@ -2,15 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
-import { logoInitial, officialFaviconUrl } from "@/lib/logos";
+import { logoInitial } from "@/lib/logos";
 
 /**
- * Live interactive hero screen on one harmonious deep-violet surface.
- * It first explains what SUMM itself does, then shows the ministry and
- * free helpful apps SUMM gathers as small named logo grids. It explains
- * only: no stage tabs and no open buttons. Auto-rotation pauses on
- * touch/hover/focus and respects reduced-motion; swipe still works.
- * The register CTA lives directly under it in app/page.tsx.
+ * Live interactive hero screen, laid out in code after Mohamed's two
+ * reference designs (the screenshots themselves are NOT used):
+ * one deep-violet (#26136e) rounded panel, a centered pill badge on
+ * top, a big rounded icon tile beside a two-line bold white title,
+ * then — for the collection slides — a dense grid of small logo
+ * tiles (7×5 dark tiles for free helpful apps, 9×5 white tiles with
+ * tiny labels for ministry apps). Every slide shares the exact same
+ * fixed height so the screen never jumps in size between slides.
+ * It explains only: no stage tabs and no open buttons. Auto-rotation
+ * pauses on touch/hover/focus and respects reduced-motion; swipe
+ * still works. The register CTA lives directly under it in page.tsx.
  */
 
 type SlideKind = "summ" | "ministry" | "helpful";
@@ -18,10 +23,8 @@ type SlideKind = "summ" | "ministry" | "helpful";
 type AppLogo = {
   nameAr: string;
   nameEn: string;
-  /** Official site, used only to fetch the real logo (favicon). */
-  site: string;
-  /** Direct official logo when the standard favicon path is missing/slow. */
-  logo?: string;
+  /** Official domain, used only to fetch the real logo (favicon). */
+  domain?: string;
 };
 
 type Slide = {
@@ -35,26 +38,100 @@ type Slide = {
   logos?: AppLogo[];
 };
 
-const MINISTRY_LOGOS: AppLogo[] = [
-  { nameAr: "مصر الرقمية", nameEn: "Digital Egypt", site: "https://digital.gov.eg" },
-  { nameAr: "التربية والتعليم", nameEn: "Education", site: "https://moe.gov.eg" },
-  { nameAr: "التعليم العالي", nameEn: "Higher Education", site: "https://mohesr.gov.eg", logo: "https://mohesr.gov.eg/images/favicon_mohe.ico" },
-  { nameAr: "التنسيق", nameEn: "Admission", site: "https://tansik.digital.gov.eg", logo: "https://digital.gov.eg/favicon.ico" },
-  { nameAr: "الشباب والرياضة", nameEn: "Youth & Sports", site: "https://www.emys.gov.eg", logo: "https://www.emys.gov.eg/theme/images/logo-header88.png" },
-  { nameAr: "الاتصالات", nameEn: "MCIT", site: "https://mcit.gov.eg" },
-  { nameAr: "My NTRA", nameEn: "My NTRA", site: "https://www.tra.gov.eg", logo: "https://www.google.com/s2/favicons?domain=tra.gov.eg&sz=64" },
-  { nameAr: "إذاعة القرآن", nameEn: "Quran Radio", site: "https://misrquran.gov.eg" },
+/** Real logo from the app's official domain, via Google's favicon CDN
+ *  (fast + cached, so the whole grid appears at once). */
+function logoUrl(app: AppLogo): string | null {
+  return app.domain
+    ? `https://www.google.com/s2/favicons?domain=${app.domain}&sz=64`
+    : null;
+}
+
+/** 35 free apps that help secondary + university students (7×5). */
+const HELPFUL_LOGOS: AppLogo[] = [
+  { nameAr: "إدراك", nameEn: "Edraak", domain: "edraak.org" },
+  { nameAr: "GitHub", nameEn: "GitHub", domain: "github.com" },
+  { nameAr: "Microsoft Azure", nameEn: "Microsoft Azure", domain: "azure.microsoft.com" },
+  { nameAr: "Figma", nameEn: "Figma", domain: "figma.com" },
+  { nameAr: "Notion", nameEn: "Notion", domain: "notion.so" },
+  { nameAr: "Zotero", nameEn: "Zotero", domain: "zotero.org" },
+  { nameAr: "Overleaf", nameEn: "Overleaf", domain: "overleaf.com" },
+  { nameAr: "Canva", nameEn: "Canva", domain: "canva.com" },
+  { nameAr: "Trello", nameEn: "Trello", domain: "trello.com" },
+  { nameAr: "Obsidian", nameEn: "Obsidian", domain: "obsidian.md" },
+  { nameAr: "MIT OpenCourseWare", nameEn: "MIT OpenCourseWare", domain: "ocw.mit.edu" },
+  { nameAr: "edX", nameEn: "edX", domain: "edx.org" },
+  { nameAr: "Coursera", nameEn: "Coursera", domain: "coursera.org" },
+  { nameAr: "Microsoft Learn", nameEn: "Microsoft Learn", domain: "learn.microsoft.com" },
+  { nameAr: "AWS Educate", nameEn: "AWS Educate", domain: "aws.amazon.com" },
+  { nameAr: "Kaggle", nameEn: "Kaggle", domain: "kaggle.com" },
+  { nameAr: "EgyptInnovate", nameEn: "EgyptInnovate", domain: "egyptinnovate.com" },
+  { nameAr: "Creativa", nameEn: "Creativa", domain: "creativa.gov.eg" },
+  { nameAr: "DAAD", nameEn: "DAAD", domain: "daad.de" },
+  { nameAr: "Fulbright", nameEn: "Fulbright", domain: "fulbright-egypt.org" },
+  { nameAr: "AMIDEAST", nameEn: "AMIDEAST", domain: "amideast.org" },
+  { nameAr: "EducationUSA", nameEn: "EducationUSA", domain: "educationusa.state.gov" },
+  { nameAr: "Erasmus+", nameEn: "Erasmus+", domain: "erasmus-plus.ec.europa.eu" },
+  { nameAr: "INJAZ", nameEn: "INJAZ", domain: "injaz-egypt.org" },
+  { nameAr: "Enactus", nameEn: "Enactus", domain: "enactus.org" },
+  { nameAr: "Wuzzuf", nameEn: "Wuzzuf", domain: "wuzzuf.net" },
+  { nameAr: "Unity", nameEn: "Unity", domain: "unity.com" },
+  { nameAr: "OpenStax", nameEn: "OpenStax", domain: "openstax.org" },
+  { nameAr: "WHO Academy", nameEn: "WHO Academy", domain: "who.int" },
+  { nameAr: "EPSF", nameEn: "EPSF", domain: "epsf.org.eg" },
+  { nameAr: "IPSF", nameEn: "IPSF", domain: "ipsf.org" },
+  { nameAr: "Siemens SCE", nameEn: "Siemens SCE", domain: "siemens.com" },
+  { nameAr: "MATLAB Onramp", nameEn: "MATLAB Onramp", domain: "mathworks.com" },
+  { nameAr: "Schneider Electric", nameEn: "Schneider Electric", domain: "se.com" },
+  { nameAr: "IEEE", nameEn: "IEEE", domain: "ieee.org" },
 ];
 
-const HELPFUL_LOGOS: AppLogo[] = [
-  { nameAr: "بنك المعرفة", nameEn: "EKB", site: "https://www.ekb.eg", logo: "https://mohesr.gov.eg/images/pic_main/ekb-2.png" },
-  { nameAr: "ذاكر", nameEn: "Zaker", site: "https://study.ekb.eg", logo: "https://mohesr.gov.eg/images/pic_main/ekb-2.png" },
-  { nameAr: "مدرستنا بلس", nameEn: "Madrasetna Plus", site: "https://moe.gov.eg" },
-  { nameAr: "البث المباشر", nameEn: "Live Classes", site: "https://stream.moe.gov.eg" },
-  { nameAr: "إدراك", nameEn: "Edraak", site: "https://edraak.org", logo: "https://www.google.com/s2/favicons?domain=edraak.org&sz=64" },
-  { nameAr: "خان أكاديمي", nameEn: "Khan Academy", site: "https://www.khanacademy.org" },
-  { nameAr: "رواق", nameEn: "Rwaq", site: "https://rwaq.org" },
-  { nameAr: "مهارة-تك", nameEn: "Mahara-Tech", site: "https://maharatech.gov.eg", logo: "https://www.google.com/s2/favicons?domain=maharatech.gov.eg&sz=64" },
+/** 45 official ministry / government apps (9×5). */
+const MINISTRY_LOGOS: AppLogo[] = [
+  { nameAr: "مصر الرقمية", nameEn: "Digital Egypt", domain: "digital.gov.eg" },
+  { nameAr: "الهوية الرقمية", nameEn: "Egypt Pass", domain: "digital.gov.eg" },
+  { nameAr: "My NTRA", nameEn: "My NTRA", domain: "tra.gov.eg" },
+  { nameAr: "إذاعة القرآن", nameEn: "Quran Radio", domain: "misrquran.gov.eg" },
+  { nameAr: "لغات", nameEn: "Loghat", domain: "mcit.gov.eg" },
+  { nameAr: "كتاب", nameEn: "Kitab", domain: "digital.gov.eg" },
+  { nameAr: "قصر الثقافة", nameEn: "eSAKAFA", domain: "culture.gov.eg" },
+  { nameAr: "كرنك تشات", nameEn: "Karnak Chat", domain: "tourism.gov.eg" },
+  { nameAr: "واصل", nameEn: "WASEL", domain: "mcit.gov.eg" },
+  { nameAr: "في خدمتك", nameEn: "Fi Khedmetak", domain: "gov.eg" },
+  { nameAr: "MOIEG-PASS", nameEn: "MOIEG-PASS", domain: "moi.gov.eg" },
+  { nameAr: "البريد المصري", nameEn: "Egypt Post", domain: "egyptpost.org" },
+  { nameAr: "بريدي", nameEn: "Bareedi", domain: "egyptpost.org" },
+  { nameAr: "Easy Pay", nameEn: "Easy Pay", domain: "easypay.com.eg" },
+  { nameAr: "إنستاباي", nameEn: "InstaPay", domain: "instapay.eg" },
+  { nameAr: "100 مليون صحة", nameEn: "100 Million Seha", domain: "health.gov.eg" },
+  { nameAr: "مدرستنا بلس", nameEn: "Madrasetna Plus", domain: "moe.gov.eg" },
+  { nameAr: "فهيم", nameEn: "Faheem AI", domain: "moe.gov.eg" },
+  { nameAr: "5 ثواني", nameEn: "5 Seconds", domain: "gov.eg" },
+  { nameAr: "ادرس في مصر", nameEn: "Study in Egypt", domain: "study-in-egypt.gov.eg" },
+  { nameAr: "IDSC", nameEn: "IDSC", domain: "idsc.gov.eg" },
+  { nameAr: "حقائق", nameEn: "Haqaiq", domain: "idsc.gov.eg" },
+  { nameAr: "Experience Egypt", nameEn: "Experience Egypt", domain: "experienceegypt.eg" },
+  { nameAr: "سكك حديد مصر", nameEn: "Egyptian Railways", domain: "enr.gov.eg" },
+  { nameAr: "كهرباء مصر", nameEn: "Egypt Electricity", domain: "moee.gov.eg" },
+  { nameAr: "125 مياه الشرب", nameEn: "HCWW 125", domain: "hcww.com.eg" },
+  { nameAr: "عمل توكيل", nameEn: "Power of Attorney", domain: "rera.gov.eg" },
+  { nameAr: "وزارة الداخلية", nameEn: "Ministry of Interior", domain: "moi.gov.eg" },
+  { nameAr: "الفاتورة الإلكترونية", nameEn: "eInvoicing", domain: "eta.gov.eg" },
+  { nameAr: "نافذة", nameEn: "Nafeza", domain: "nafeza.gov.eg" },
+  { nameAr: "دوانة", nameEn: "EDA Dawana", domain: "edaegypt.gov.eg" },
+  { nameAr: "دستور الدواء", nameEn: "Pharmacopoeia", domain: "edaegypt.gov.eg" },
+  { nameAr: "بالمصري", nameEn: "Bel Masry", domain: "gov.eg" },
+  { nameAr: "IDEIA", nameEn: "IDEIA", domain: "eeaa.gov.eg" },
+  { nameAr: "منصة العمل", nameEn: "Work Platform", domain: "manpower.gov.eg" },
+  { nameAr: "إي تدوير", nameEn: "E-Tadweer", domain: "eeaa.gov.eg" },
+  { nameAr: "المواد التعليمية", nameEn: "Learning Materials", domain: "moe.gov.eg" },
+  { nameAr: "براعم مصر الرقمية", nameEn: "Digital Egypt Marvels", domain: "mcit.gov.eg" },
+  { nameAr: "أشبال مصر الرقمية", nameEn: "Digital Egypt Cubs", domain: "mcit.gov.eg" },
+  { nameAr: "مواد الثانوي", nameEn: "Secondary Materials", domain: "moe.gov.eg" },
+  { nameAr: "مناهج الثانوية", nameEn: "Secondary Curricula", domain: "moe.gov.eg" },
+  { nameAr: "التنسيق الإلكتروني", nameEn: "Admission", domain: "tansik.digital.gov.eg" },
+  { nameAr: "بوابة اشترك", nameEn: "Youth Subscribe", domain: "emys.gov.eg" },
+  { nameAr: "Microsoft 365", nameEn: "Microsoft 365", domain: "microsoft.com" },
+  { nameAr: "مهارة-تك", nameEn: "Mahara-Tech", domain: "maharatech.gov.eg" },
 ];
 
 const SLIDES: Slide[] = [
@@ -95,10 +172,8 @@ const SLIDES: Slide[] = [
     kind: "helpful",
     nameAr: "وبيجمعلك تطبيقات هتساعدك مجانًا",
     nameEn: "And gathers free apps that help you",
-    briefAr:
-      "بنك المعرفة وذاكر ومدرستنا بلس وإدراك وخان أكاديمي ورواق ومهارة-تك وغيرها. تطبيقات ومنصات مجانية تذاكر وتطور مهاراتك منها، وكلها متجمعة ومرتبة ليك.",
-    briefEn:
-      "EKB, Zaker, Madrasetna Plus, Edraak, Khan Academy, Rwaq, Mahara-Tech, and more. Free apps and platforms to study and build skills, gathered and sorted for you.",
+    briefAr: "",
+    briefEn: "",
     featureAr: "تسجيل واستخدام مجاني",
     featureEn: "Free to join and use",
     logos: HELPFUL_LOGOS,
@@ -107,10 +182,8 @@ const SLIDES: Slide[] = [
     kind: "ministry",
     nameAr: "وبيجمعلك التطبيقات الوزارية",
     nameEn: "And gathers ministry apps for you",
-    briefAr:
-      "مصر الرقمية والتربية والتعليم والتعليم العالي والتنسيق والشباب والرياضة وغيرها، كلها رسمية ومرتبة حسب مرحلتك عشان توصل للتطبيق الصح بسرعة.",
-    briefEn:
-      "Digital Egypt, Education, Higher Education, Admission, Youth & Sports, and more — all official and sorted for your stage so you reach the right app fast.",
+    briefAr: "",
+    briefEn: "",
     featureAr: "تطبيقات رسمية في مكان واحد",
     featureEn: "Official apps in one place",
     logos: MINISTRY_LOGOS,
@@ -124,9 +197,10 @@ const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
 };
 
 function KindIcon({ kind }: { kind: SlideKind }) {
+  const className = "h-9 w-9 text-white";
   if (kind === "summ") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="11" cy="11" r="7" />
         <path d="m21 21-4.3-4.3M8 11l2 2 4-4" />
       </svg>
@@ -134,13 +208,13 @@ function KindIcon({ kind }: { kind: SlideKind }) {
   }
   if (kind === "ministry") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3 3 9h18L12 3Z" />
       </svg>
     );
   }
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="3" width="7" height="7" rx="2" />
       <rect x="14" y="3" width="7" height="7" rx="2" />
       <rect x="3" y="14" width="7" height="7" rx="2" />
@@ -149,38 +223,68 @@ function KindIcon({ kind }: { kind: SlideKind }) {
   );
 }
 
-function LogoTile({ app }: { app: AppLogo }) {
-  const { tr } = useLanguage();
+function LogoImg({ app, name }: { app: AppLogo; name: string }) {
   const [logoOk, setLogoOk] = useState(true);
-  const logo = app.logo ?? officialFaviconUrl(app.site);
-  const name = tr(app.nameAr, app.nameEn);
+  const logo = logoUrl(app);
+  if (!logo || !logoOk) {
+    return (
+      <span aria-hidden="true" className="text-sm font-extrabold text-violet-800">
+        {logoInitial(name)}
+      </span>
+    );
+  }
+  return (
+    // Official-domain favicons are the apps' real logos.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={logo}
+      alt=""
+      width={40}
+      height={40}
+      className="max-h-full max-w-full object-contain"
+      loading="eager"
+      referrerPolicy="no-referrer"
+      decoding="async"
+      onError={() => setLogoOk(false)}
+    />
+  );
+}
 
+/** Helpful slide tile: dark violet tile, logo + tiny name inside. */
+function HelpfulTile({ app }: { app: AppLogo }) {
+  const { tr } = useLanguage();
+  const name = tr(app.nameAr, app.nameEn);
   return (
     <li
       aria-label={name}
       title={name}
-      className="flex min-w-0 items-center justify-center rounded-2xl bg-white/10 p-2 ring-1 ring-white/10"
+      className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg bg-white/[0.07] px-0.5 py-1 ring-1 ring-white/[0.06]"
     >
-      <span className="flex aspect-square w-full max-w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-sm">
-        {logo && logoOk ? (
-          // Official-domain favicons are the apps' real logos.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={logo}
-            alt=""
-            width={56}
-            height={56}
-            className="h-14 w-14 object-contain"
-            loading="eager"
-            referrerPolicy="no-referrer"
-            decoding="async"
-            onError={() => setLogoOk(false)}
-          />
-        ) : (
-          <span aria-hidden="true" className="text-xl font-extrabold text-violet-800">
-            {logoInitial(name)}
-          </span>
-        )}
+      <span className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-md bg-white p-0.5">
+        <LogoImg app={app} name={name} />
+      </span>
+      <span className="w-full truncate text-center text-[7px] font-bold leading-[9px] text-white/85">
+        {name}
+      </span>
+    </li>
+  );
+}
+
+/** Ministry slide tile: white rounded tile, tiny label under it. */
+function MinistryTile({ app }: { app: AppLogo }) {
+  const { tr } = useLanguage();
+  const name = tr(app.nameAr, app.nameEn);
+  return (
+    <li
+      aria-label={name}
+      title={name}
+      className="flex min-h-0 min-w-0 flex-col items-center justify-start gap-0.5 overflow-hidden"
+    >
+      <span className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-lg bg-white p-1 shadow-sm">
+        <LogoImg app={app} name={name} />
+      </span>
+      <span className="w-full truncate text-center text-[6.5px] font-bold leading-[8px] text-white/85">
+        {name}
       </span>
     </li>
   );
@@ -200,7 +304,7 @@ export function HeroCarousel() {
     // instantly instead of popping logos in one by one.
     const preload = () => {
       for (const app of [...HELPFUL_LOGOS, ...MINISTRY_LOGOS]) {
-        const src = app.logo ?? officialFaviconUrl(app.site);
+        const src = logoUrl(app);
         if (src) {
           const image = new Image();
           image.referrerPolicy = "no-referrer";
@@ -229,7 +333,7 @@ export function HeroCarousel() {
   return (
     <figure data-summ-hero-video className="mx-auto box-border w-full max-w-[430px] min-w-0">
       <div
-        className="relative overflow-hidden rounded-[1.6rem] bg-[#24136f] p-2.5 shadow-lg ring-1 ring-violet-950/20"
+        className="relative overflow-hidden rounded-[2rem] bg-[#26136e] shadow-lg ring-1 ring-violet-950/30"
         onPointerDown={(event) => {
           setPaused(true);
           touchX.current = event.clientX;
@@ -253,54 +357,64 @@ export function HeroCarousel() {
         onFocus={() => setPaused(true)}
         onBlur={() => setPaused(false)}
       >
+        {/* One fixed height for every slide: the screen never grows
+            or shrinks when the slide changes. */}
         <div
           key={index}
-          className="summ-enter relative flex h-[288px] flex-col rounded-[1.25rem] bg-[#24136f] px-4 py-4 ring-1 ring-white/10"
+          className="summ-enter relative flex h-[392px] flex-col px-3.5 py-3.5"
         >
+          {/* Centered pill badge, as in the reference designs. */}
+          <p className="self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
+            {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
+          </p>
+
+          {/* Big icon tile beside the two-line bold title. */}
+          <div className="mt-2.5 flex items-center gap-3">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[1.35rem] bg-white/10 ring-1 ring-white/10">
+              <KindIcon kind={slide.kind} />
+            </span>
+            <p className="min-w-0 break-words text-[22px] font-extrabold leading-8 text-white">
+              {name}
+            </p>
+          </div>
+
           {slide.logos ? (
             <ul
               aria-label={name}
-              className="grid h-full w-full grid-cols-4 grid-rows-2 gap-2"
+              className={
+                slide.kind === "ministry"
+                  ? "mt-3 grid min-h-0 w-full flex-1 grid-cols-9 grid-rows-5 gap-1.5"
+                  : "mt-3 grid min-h-0 w-full flex-1 grid-cols-7 grid-rows-5 gap-1.5"
+              }
             >
-              {slide.logos.map((app) => (
-                <LogoTile key={app.site} app={app} />
-              ))}
+              {slide.logos.map((app) =>
+                slide.kind === "ministry" ? (
+                  <MinistryTile key={app.nameEn} app={app} />
+                ) : (
+                  <HelpfulTile key={app.nameEn} app={app} />
+                ),
+              )}
             </ul>
           ) : (
             <>
-            <div className="flex items-center gap-3">
-              <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[1.35rem] bg-white/10 shadow-md ring-1 ring-white/15 sm:h-[72px] sm:w-[72px]">
-                <KindIcon kind={slide.kind} />
-              </span>
-              <div className="min-w-0">
-                <span className="inline-block max-w-full break-words rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
-                  {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
-                </span>
-                <p className="mt-1.5 break-words text-[21px] font-extrabold leading-7 text-white">
-                  {name}
-                </p>
-              </div>
-            </div>
-
-            <p className="mt-3 break-words text-[14px] font-medium leading-7 text-violet-100/90 sm:text-[14.5px]">
-              {tr(slide.briefAr, slide.briefEn)}
-            </p>
-
-            <p className="mt-auto inline-flex self-start max-w-full flex-wrap items-center gap-1.5 break-words rounded-full bg-teal-400/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-100 ring-1 ring-teal-300/20">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                className="h-3.5 w-3.5 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 10.5 8 14.5 16 5.5" />
-              </svg>
-              {tr(slide.featureAr, slide.featureEn)}
-            </p>
+              <p className="mt-4 break-words text-[15px] font-medium leading-8 text-violet-100/90">
+                {tr(slide.briefAr, slide.briefEn)}
+              </p>
+              <p className="mt-auto inline-flex max-w-full flex-wrap items-center gap-1.5 self-start break-words rounded-full bg-teal-400/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-100 ring-1 ring-teal-300/20">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 10.5 8 14.5 16 5.5" />
+                </svg>
+                {tr(slide.featureAr, slide.featureEn)}
+              </p>
             </>
           )}
         </div>
