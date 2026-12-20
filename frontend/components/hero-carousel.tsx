@@ -412,7 +412,32 @@ export function HeroCarousel() {
   }, [paused]);
 
   return (
-    <figure data-summ-hero-video className="mx-auto box-border w-full max-w-[430px] min-w-0">
+    <figure data-summ-hero-video className="relative mx-auto box-border w-full max-w-[430px] min-w-0">
+      {/* Tiny dots exactly on the panel's top edge, outside the flow
+          so they take no height inside the screen and no empty space
+          is left above the badge. min-h-0 overrides the global
+          44px touch-target rule that used to force a tall gap. */}
+      <div className="absolute left-1/2 top-0 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1">
+        {SLIDES.map((item, dot) => (
+          <button
+            key={item.nameEn}
+            type="button"
+            aria-label={tr(item.nameAr, item.nameEn)}
+            aria-current={dot === index ? "true" : undefined}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => setIndex(dot)}
+            className="flex h-3 min-h-0 items-center justify-center px-1 py-0"
+          >
+            <span
+              className={
+                dot === index
+                  ? "h-1.5 w-4 rounded-full bg-teal-400 transition-all"
+                  : "h-1.5 w-1.5 rounded-full bg-violet-300/80 transition-all"
+              }
+            />
+          </button>
+        ))}
+      </div>
       <div
         className="relative overflow-hidden rounded-[2rem] bg-[#26136e] shadow-lg ring-1 ring-violet-950/30"
         onPointerDown={(event) => {
@@ -442,33 +467,9 @@ export function HeroCarousel() {
             or shrinks when the slide changes. */}
         <div
           key={index}
-          className="summ-enter relative flex h-[392px] flex-col px-3.5 pb-3.5 pt-0"
+          className="summ-enter relative flex h-[392px] flex-col px-3.5 pb-3.5 pt-3.5"
         >
-          {/* Tiny dots stuck to the top edge, no gap above them, so
-              the text below sits higher and nothing is clipped. */}
-          <div className="flex items-start justify-center gap-1">
-            {SLIDES.map((item, dot) => (
-              <button
-                key={item.nameEn}
-                type="button"
-                aria-label={tr(item.nameAr, item.nameEn)}
-                aria-current={dot === index ? "true" : undefined}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => setIndex(dot)}
-                className="flex items-start justify-center px-1 py-0"
-              >
-                <span
-                  className={
-                    dot === index
-                      ? "h-1.5 w-4 rounded-full bg-teal-300 transition-all"
-                      : "h-1.5 w-1.5 rounded-full bg-white/35 transition-all"
-                  }
-                />
-              </button>
-            ))}
-          </div>
-
-          {/* Centered pill badge, flush under the dots with no gap. */}
+          {/* Centered pill badge at the very top of the screen. */}
           <p className="mt-0 self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
             {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
           </p>
