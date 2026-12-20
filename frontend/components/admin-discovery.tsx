@@ -41,7 +41,6 @@ import {
   normalizedConfidence,
   opportunityCandidateColumns,
   parserTypeOptions,
-  pruneDraftTaxonomy,
   slugifySource,
   sourceDisplayName,
   sourceDraftPayload,
@@ -67,7 +66,6 @@ import { supabase } from "@/lib/supabase";
 import { cairoDaysLeft } from "@/lib/dates";
 import {
   categoryLabel,
-  educationSystemOptions,
   governorateOptions,
   gradeOptions,
   interestOptions,
@@ -1166,20 +1164,6 @@ export function AdminDiscovery({
               onChange={(grades) => patchDraft({ grades })}
               emptyLabel={tr("لسه ما اخترتش صفوف", "No grades selected yet")}
             />
-            <MultiChips
-              label={tr("أنظمة التعليم", "Education systems")}
-              hint={tr("الفاضي يعني كل أنظمة المرحلة دي بس.", "Empty means all systems in this stage only.")}
-              options={educationSystemOptions[draft.stage]}
-              values={draft.educationSystems}
-              onChange={(educationSystems) =>
-                setDraft((current) =>
-                  current
-                    ? pruneDraftTaxonomy({ ...current, educationSystems })
-                    : current,
-                )
-              }
-              emptyLabel={tr("الكل داخل المرحلة", "All within the stage")}
-            />
             {draft.stage === "youth" && draft.tracks.length === 0 ? (
               <p className="rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-600">
                 {tr("مرحلة النشء مالهاش مسار/شعبة في نموذج الاستهداف.", "The youth stage has no track in the targeting model.")}
@@ -1191,19 +1175,19 @@ export function AdminDiscovery({
                     ? tr("الكليات / المجالات", "Faculties / fields")
                     : tr("المسارات / الشعب", "Tracks")
                 }
-                hint={tr("الفاضي يعني كل مسارات المرحلة والأنظمة المختارة.", "Empty means all tracks in the stage/selected systems.")}
+                hint={tr("الفاضي يعني كل مسارات المرحلة.", "Empty means all tracks in the stage.")}
                 options={trackOptionsForDraft}
                 values={draft.tracks}
                 onChange={(tracks) => patchDraft({ tracks })}
-                emptyLabel={tr("الكل داخل المرحلة/الأنظمة", "All within stage/systems")}
+                emptyLabel={tr("الكل داخل المرحلة", "All within the stage")}
               />
             )}
           </>
         ) : (
           <p className="rounded-xl bg-slate-50 p-2.5 text-[13px] leading-6 text-slate-700">
             {tr(
-              "اختار المرحلة الأول عشان تظهر تصنيفاتها وصفوفها وأنظمتها ومساراتها بس.",
-              "Choose the stage first to see only its categories, grades, systems, and tracks.",
+              "اختار المرحلة الأول عشان تظهر تصنيفاتها وصفوفها ومساراتها بس.",
+              "Choose the stage first to see only its categories, grades, and tracks.",
             )}
             {draft.category
               ? ` ${tr("التصنيف المستخرج حاليًا", "Extracted category")}: ${categoryLabel("", draft.category)}`

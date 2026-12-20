@@ -465,12 +465,12 @@ export const candidateValidationLabels: Record<
     en: "A selected grade does not belong to this stage.",
   },
   system_stage_mismatch: {
-    ar: "في نظام تعليم مختار مش تابع للمرحلة دي.",
-    en: "A selected education system does not belong to this stage.",
+    ar: "في اختيار استهداف مش تابع للمرحلة دي.",
+    en: "A targeting selection does not belong to this stage.",
   },
   track_stage_mismatch: {
-    ar: "في مسار مختار مش تابع للمرحلة/الأنظمة المختارة.",
-    en: "A selected track does not belong to this stage/systems.",
+    ar: "في مسار مختار مش تابع للمرحلة دي.",
+    en: "A selected track does not belong to this stage.",
   },
   deadline_required: {
     ar: "الموعد النهائي مطلوب قبل الاعتماد (جدول الفرص لا يقبل موعدًا فارغًا).",
@@ -1166,7 +1166,7 @@ export function candidateApprovalChecklist(
       ["grade_required", "grade_stage_mismatch"],
       "الفرصة لازم تستهدف صفوفًا محددة من مرحلتها بس.",
       "An opportunity must target specific grades from its own stage only."),
-    item("targeting", "أنظمة/مسارات من نفس المرحلة", "Systems/tracks from the same stage",
+    item("targeting", "استهداف من نفس المرحلة", "Targeting from the same stage",
       ["system_stage_mismatch", "track_stage_mismatch"],
       "في اختيار من مرحلة تانية؛ شيله أو صحّحه (الفاضي = الكل داخل المرحلة).",
       "A selection belongs to another stage; remove or fix it (empty = all within the stage)."),

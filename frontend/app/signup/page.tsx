@@ -200,7 +200,7 @@ export default function SignupPage() {
       <Card className="mt-5">
         <h1 className="summ-page-title">إنشاء حساب</h1>
         <p className="mt-3 text-slate-600">
-          بعد إنشاء الحساب هنسألك عن مرحلتك وصفك ونظام تعليمك عشان تشوف الفرص المناسبة ليك بس.
+          بعد إنشاء الحساب هنسألك عن مرحلتك وصفك عشان تشوف الفرص المناسبة ليك بس.
         </p>
         <form onSubmit={submit}>
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
