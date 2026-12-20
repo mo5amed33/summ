@@ -198,3 +198,26 @@ def test_validate_gemini_answer_drops_mismatched_deadline():
     assert "تدريب البرمجة" not in result["answer"]
     assert [i.id for i in result["referenced"]] == ["b"]
     assert "mismatched_date" in result["stripped"]
+
+
+def test_validate_general_reply_strips_invented_link_but_keeps_answer():
+    answer = (
+        "اشرح لنفسك الدرس بصوت عالي وبعدين حل أسئلة من غير ما تبص على الحل.\n"
+        "مصدر إضافي: https://invented.example/study"
+    )
+    result = validate_gemini_answer(answer, _visible_pair(), today=TODAY)
+    assert result is not None
+    assert "اشرح لنفسك" in result["answer"]
+    assert "invented.example" not in result["answer"]
+
+
+def test_validate_drops_unquoted_invented_opportunity_deadline():
+    answer = (
+        "ابدأ بتجهيز سيرتك الذاتية وراجع متطلبات أي فرصة من مصدرها الرسمي.\n"
+        "- منحة وهمية للطلاب — آخر موعد 2027-03-01"
+    )
+    result = validate_gemini_answer(answer, _visible_pair(), today=TODAY)
+    assert result is not None
+    assert "سيرتك الذاتية" in result["answer"]
+    assert "وهمية" not in result["answer"]
+    assert "2027-03-01" not in result["answer"]

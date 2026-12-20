@@ -195,7 +195,7 @@ export default function AssistantPage() {
 
   const suggestions = [
     tr("عرفني على التطبيق", "Tell me about the app"),
-    tr("إيه أكتر حاجة بتتعبك في اليوم؟", "What tires you most during the day?"),
+    tr("اعملي خطة مذاكرة أسبوعية", "Make me a weekly study plan"),
     tr("إيه الفرص المناسبة ليا؟", "What opportunities are right for me?"),
     tr("إيه الفرص اللي قربت تقفل؟", "Which opportunities are closing soon?"),
   ];
@@ -203,7 +203,7 @@ export default function AssistantPage() {
   return (
     <section className="mx-auto max-w-3xl py-4 sm:py-6">
       <h1 className="summ-page-title flex items-center gap-2"><SummMark className="h-8 w-8 shrink-0" />{tr("مساعد SUMM", "SUMM Assistant")}</h1>
-      <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("مساعد SUMM يرد من الفرص الظاهرة لبياناتك فقط.", "SUMM Assistant answers only from opportunities visible to your profile.")}</p>
+      <p className="mt-1 text-[15px] leading-6 text-slate-600">{tr("اسأل عن أي حاجة: مذاكرة، كتابة، خطط، أو فرصك الظاهرة لبياناتك.", "Ask anything: studying, writing, plans, or opportunities visible to your profile.")}</p>
 
       {aiState === "off" && (
         <p
@@ -233,7 +233,7 @@ export default function AssistantPage() {
               void ask();
             }
           }}
-          placeholder={tr("اكتب سؤالك هنا… مثال: إيه الفرص المناسبة ليا؟", "Write your question here… e.g. What opportunities are right for me?")}
+          placeholder={tr("اكتب أي سؤال هنا… مذاكرة، شرح، خطة، أو فرص مناسبة ليا", "Ask anything… studying, explanations, plans, or opportunities for me")}
         />
         <div className="mt-2.5 flex flex-wrap gap-2">
           {suggestions.map((suggestion) => (
@@ -298,7 +298,7 @@ export default function AssistantPage() {
             )}
             {answerKind === "ai" && (
               <p className="mb-1.5 inline-flex rounded-full bg-violet-100 px-3 py-1 text-[13px] font-extrabold text-violet-900">
-                {tr("رد ذكي مبني على فرصك الظاهرة", "AI reply based on your visible opportunities")}
+                {tr("رد ذكي من مساعد SUMM", "AI reply from SUMM Assistant")}
               </p>
             )}
             <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{renderRichText(answer)}</p>
