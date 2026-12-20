@@ -442,10 +442,11 @@ export function HeroCarousel() {
             or shrinks when the slide changes. */}
         <div
           key={index}
-          className="summ-enter relative flex h-[392px] flex-col px-3.5 py-3.5"
+          className="summ-enter relative flex h-[392px] flex-col px-3.5 pb-3.5 pt-0"
         >
-          {/* Tiny dots to jump between slides. */}
-          <div className="mb-1 flex items-center justify-center gap-1">
+          {/* Tiny dots stuck to the top edge, no gap above them, so
+              the text below sits higher and nothing is clipped. */}
+          <div className="flex items-start justify-center gap-1">
             {SLIDES.map((item, dot) => (
               <button
                 key={item.nameEn}
@@ -454,7 +455,7 @@ export function HeroCarousel() {
                 aria-current={dot === index ? "true" : undefined}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => setIndex(dot)}
-                className="flex items-center justify-center p-1"
+                className="flex items-start justify-center px-1 py-0"
               >
                 <span
                   className={
@@ -468,7 +469,7 @@ export function HeroCarousel() {
           </div>
 
           {/* Centered pill badge, as in the reference designs. */}
-          <p className="self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
+          <p className="mt-1 self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
             {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
           </p>
 
