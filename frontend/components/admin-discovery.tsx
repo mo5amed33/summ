@@ -579,6 +579,8 @@ export function AdminDiscovery({
     setEditingId(null);
     setDraft(draftFromCandidate(candidate));
     setConfirmExpired(false);
+    // The free confirmation is per candidate; never carry it over.
+    setFreeConfirmed(false);
     setConfirmAction(null);
     setMessage("");
   }
@@ -592,6 +594,7 @@ export function AdminDiscovery({
     setEditingId(candidate.id);
     setDraft(draftFromCandidate(candidate));
     setConfirmExpired(false);
+    setFreeConfirmed(false);
     setConfirmAction(null);
     setMessage("");
   }
@@ -599,6 +602,9 @@ export function AdminDiscovery({
   function patchDraft(patch: Partial<CandidateDraft>) {
     setDraft((current) => (current ? { ...current, ...patch } : current));
     setConfirmAction(null);
+    // Editing the facts invalidates both confirmations.
+    setFreeConfirmed(false);
+    setConfirmExpired(false);
   }
 
   async function runDiscovery(dryRun: boolean, sourceSlugs?: string[]) {
@@ -1585,14 +1591,23 @@ export function AdminDiscovery({
                 : tr("كل الأقسام داخل المرحلة", "All departments in stage")}
             </dd>
           </div>
-          <div className="flex items-end rounded-xl bg-slate-50 p-2">
+          <div className="flex flex-wrap items-end gap-1.5 rounded-xl bg-slate-50 p-2">
+            <button
+              type="button"
+              disabled={busyId === candidate.id || Boolean(candidate.approved_opportunity_id) || missingEssentials > 0}
+              title={missingEssentials > 0 ? tr("كمّل الحقول الناقصة من التعديل الأول", "Complete the missing fields in the editor first") : undefined}
+              onClick={() => toggleCandidateEditor(candidate)}
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-700 px-4 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+            >
+              {tr("اعتماد ونشر", "Approve & publish")}
+            </button>
             <button
               type="button"
               disabled={busyId === candidate.id || Boolean(candidate.approved_opportunity_id)}
               onClick={() => setConfirmAction("rejected")}
               className={dangerButtonClass}
             >
-              {tr("حذف", "Delete")}
+              {tr("رفض وحذف نهائي", "Reject & delete")}
             </button>
           </div>
         </dl>
@@ -1682,8 +1697,9 @@ export function AdminDiscovery({
           .from("discovery_sources")
           .update(payload)
           .eq("id", editingSource.id)
+          .eq("updated_at", editingSource.updated_at)
           .select(discoverySourceColumns)
-          .single()
+          .maybeSingle()
       : await supabase
           .from("discovery_sources")
           .insert(payload)
@@ -1693,13 +1709,16 @@ export function AdminDiscovery({
     if (result.error || !result.data) {
       const duplicate = result.error?.message.toLowerCase().includes("duplicate");
       showMessage(
-        duplicate
-          ? tr("الـSlug ده مستخدم لمصدر تاني. غيّره وحاول تاني.", "That slug is used by another source. Change it and try again.")
+        editingSource && !result.error
+          ? tr("المصدر اتغيّر من مكان تاني وانت بتعدّله؛ ما حفظناش فوق التغيير. القائمة اتحدّثت، راجعه وعدّل تاني.", "This source changed elsewhere while you edited; your save did not overwrite it. The list was refreshed.")
+          : duplicate
+            ? tr("الـSlug ده مستخدم لمصدر تاني. غيّره وحاول تاني.", "That slug is used by another source. Change it and try again.")
           : isMissingDiscoveryTable(result.error)
             ? tr("جداول الاكتشاف لسه مش موجودة في قاعدة البيانات.", "Discovery tables are not in the database yet.")
             : tr("تعذر حفظ المصدر. حاول تاني.", "Could not save the source. Try again."),
         "error",
       );
+      if (editingSource && !result.error) void load(false);
       return;
     }
     const saved = result.data as DiscoverySource;
@@ -1731,11 +1750,18 @@ export function AdminDiscovery({
         updated_at: new Date().toISOString(),
       })
       .eq("id", source.id)
+      .eq("updated_at", source.updated_at)
       .select(discoverySourceColumns)
-      .single();
+      .maybeSingle();
     setBusyId(null);
     if (error || !data) {
-      showMessage(tr("تعذر تغيير حالة المصدر. حاول تاني.", "Could not change the source state. Try again."), "error");
+      showMessage(
+        !error
+          ? tr("المصدر اتغيّر من مكان تاني؛ ما غيّرناش حالته. القائمة اتحدّثت.", "This source changed elsewhere; its state was not changed. The list was refreshed.")
+          : tr("تعذر تغيير حالة المصدر. حاول تاني.", "Could not change the source state. Try again."),
+        "error",
+      );
+      if (!error) void load(false);
       return;
     }
     const saved = data as DiscoverySource;
@@ -2097,7 +2123,7 @@ export function AdminDiscovery({
 
   return (
     <Card
-      id="discovery-admin"
+     
       className="mt-3 scroll-mt-20 p-2.5 sm:p-4 [&_a]:min-h-11 [&_button]:min-h-11 [&_button]:px-3 [&_button]:py-1 [&_button]:text-[13px] [&_button]:leading-5 [&_input:not([type='checkbox'])]:min-h-11 [&_input:not([type='checkbox'])]:rounded-xl [&_input:not([type='checkbox'])]:px-2.5 [&_input:not([type='checkbox'])]:py-1.5 [&_input:not([type='checkbox'])]:text-sm [&_label]:gap-1 [&_label]:text-[13px] [&_textarea]:rounded-xl [&_textarea]:px-2.5 [&_textarea]:py-1.5 [&_textarea]:text-sm"
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -2207,7 +2233,7 @@ export function AdminDiscovery({
                   ["one_missing", tr("غالبًا موعد لم يحدد أو استهداف مستنتج. افتح الرابط وكمل الناقص واحدة واحدة.", "Usually an unset deadline or inferred targeting. Open the link and complete the one gap.")],
                   ["weak", tr("خبر عام أو استهداف ضعيف أو بيانات ناقصة كتير. راجع العناوين قبل أي حذف جماعي.", "General news, weak targeting, or several gaps. Review titles before any batch deletion.")],
                 ] as Array<[CandidateReviewPile, string]>
-              ).map(([pileKey]) => {
+              ).map(([pileKey, pileHint]) => {
                 const pileCandidates = candidatePiles[pileKey];
                 const confirming =
                   (pileKey === "ready" && batchConfirm === "ready-drafts") ||
@@ -2234,6 +2260,7 @@ export function AdminDiscovery({
                         </button>
                       )}
                     </div>
+                    <p className="text-xs leading-5 text-slate-500">{pileHint}</p>
                     {confirming && (
                       <div className="rounded-xl bg-red-50 p-2.5">
                         <p className="font-bold leading-6 text-red-900">
@@ -2278,7 +2305,7 @@ export function AdminDiscovery({
           )}
           {reviewQueueCandidates.length >= 200 && (
             <p className="text-[13px] font-bold text-slate-500">
-              {tr("بيتعرض أحدث 200 مرشحة بس؛ استخدم الفلاتر والبحث للوصول للي محتاجه.", "Showing the latest 200 candidates only; use filters and search to narrow down.")}
+              {tr("بيتعرض أحدث 200 مرشحة بس، والبحث والفلاتر والأعداد شغالة عليهم بس؛ أي مرشحات أقدم من كده مش ظاهرة هنا لحد ما الطابور يقل.", "Showing the latest 200 candidates only; search, filters, and counts cover just those. Anything older stays hidden here until the queue shrinks.")}
             </p>
           )}
         </div>

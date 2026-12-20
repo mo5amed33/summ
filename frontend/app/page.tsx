@@ -9,7 +9,7 @@ import {
   HowItWorks,
   PlatformSections,
 } from "@/components/home-sections";
-import { HeroVideo } from "@/components/hero-video";
+import { HeroCarousel } from "@/components/hero-carousel";
 import { SuccessStoriesSection } from "@/components/success-stories";
 import { SummMark, SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
@@ -91,8 +91,13 @@ export default function HomePage() {
         if (error || !row) {
           setStats({ opportunities: null, freeApps: null, users: null });
         } else {
-          const num = (value: unknown) =>
-            typeof value === "number" ? value : value == null ? null : Number(value);
+          const num = (value: unknown) => {
+            const parsed =
+              typeof value === "number" ? value : value == null ? null : Number(value);
+            return parsed !== null && Number.isFinite(parsed) && parsed >= 0
+              ? Math.floor(parsed)
+              : null;
+          };
           setStats({
             opportunities: num(row.opportunities),
             freeApps: num(row.free_apps),
@@ -201,10 +206,12 @@ export default function HomePage() {
               ) : signedIn ? (
                 <>
                   <Link
-                    href="/dashboard"
+                    href={authState === "incomplete" ? "/onboarding" : "/dashboard"}
                     className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-700 px-6 py-2.5 font-bold text-white"
                   >
-                    {tr("فرصي", "My opportunities")}
+                    {authState === "incomplete"
+                      ? tr("كمّل بياناتك", "Complete your details")
+                      : tr("فرصي", "My opportunities")}
                   </Link>
                 </>
               ) : (
@@ -218,7 +225,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <HeroVideo />
+          <HeroCarousel />
         </div>
         <SummPathStrip className="relative mt-6 h-8 w-full" />
       </section>

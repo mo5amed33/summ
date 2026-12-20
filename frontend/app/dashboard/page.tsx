@@ -13,6 +13,7 @@ import { supabase, withTimeout } from "@/lib/supabase";
 import { PastelIcon, type PastelIconName, type PastelTone } from "@/components/pastel-icon";
 import { cairoDaysLeft, cairoTodayKey } from "@/lib/dates";
 import { isHttpUrl } from "@/lib/links";
+import { matchesSearch } from "@/lib/engagement";
 import {
   categoryLabel,
   opportunityCategoryOptions,
@@ -111,18 +112,18 @@ export default function DashboardPage() {
           (opportunity) => opportunity.deadline.slice(0, 10) >= today,
         ).filter(
           (opportunity) =>
-            (opportunity.education_systems.length === 0 ||
-              opportunity.education_systems.includes(
+            ((opportunity.education_systems?.length ?? 0) === 0 ||
+              opportunity.education_systems?.includes(
                 loadedProfile.education_system as string,
               )) &&
-            (opportunity.tracks.length === 0 ||
+            ((opportunity.tracks?.length ?? 0) === 0 ||
               (loadedProfile.track !== null &&
-                opportunity.tracks.includes(loadedProfile.track))) &&
+                opportunity.tracks?.includes(loadedProfile.track))) &&
             // Empty governorates = all governorates; restricted ones only
             // match the student's own governorate (never when unset).
             ((opportunity.governorates ?? []).length === 0 ||
               (loadedProfile.governorate !== null &&
-                opportunity.governorates.includes(loadedProfile.governorate))),
+                opportunity.governorates?.includes(loadedProfile.governorate))),
         );
         if (active) setOpportunities(exact);
       } catch {
@@ -147,14 +148,13 @@ export default function DashboardPage() {
   }, [router]);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     return opportunities.filter((opportunity) => {
       if (category && opportunity.category !== category) return false;
-      if (!needle) return true;
-      return [opportunity.title, opportunity.provider, opportunity.description]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
+      return matchesSearch(query, [
+        opportunity.title,
+        opportunity.provider,
+        opportunity.description,
+      ]);
     });
   }, [opportunities, query, category]);
 
@@ -172,7 +172,7 @@ export default function DashboardPage() {
     return (
       <article
         key={opportunity.id}
-        className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm"
+        className="min-w-0 w-full rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -200,7 +200,7 @@ export default function DashboardPage() {
               ? tr("بيقفل النهارده", "Closes today")
               : days === 1
                 ? tr("فاضل يوم واحد", "1 day left")
-                : tr(`فاضل ${days} يوم`, `${days} days left`)}
+                : tr(`فاضل ${days.toLocaleString(locale)} يوم`, `${days} days left`)}
           </span>
         </p>
         <button

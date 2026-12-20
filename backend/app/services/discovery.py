@@ -650,10 +650,20 @@ def normalize_url(value: str | None) -> str | None:
     parts = urlsplit(value.strip())
     if parts.scheme.lower() != "https" or not parts.hostname:
         return None
+    if parts.username or parts.password:
+        # Credentials in a candidate/source URL are never legitimate
+        # here and would leak into stored rows and admin links.
+        return None
     host = parts.hostname.lower()
     if host.startswith("www."):
         host = host[4:]
-    port = parts.port
+    try:
+        port = parts.port
+    except ValueError:
+        # e.g. https://host:99999/ or :abc -- urlsplit raises only
+        # when .port is accessed; one bad listing link must not
+        # crash the whole source.
+        return None
     netloc = host if port in (None, 443) else f"{host}:{port}"
     path = re.sub(r"/{2,}", "/", parts.path or "/")
     # /index.html and / are the same landing page; index.php is kept
@@ -677,6 +687,15 @@ def host_allowed(url: str, allowed_domains: list[str]) -> bool:
     parts = urlsplit(url)
     if parts.scheme.lower() != "https" or not parts.hostname:
         return False
+    if parts.username or parts.password:
+        return False
+    try:
+        # Only the standard https port: an allowed hostname on an
+        # arbitrary port is a different (possibly internal) service.
+        if parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
     host = parts.hostname.lower()
     return any(
         host == domain.lower() or host.endswith("." + domain.lower())
@@ -696,6 +715,12 @@ GENERIC_TITLES = {
     "اضغط هنا", "انقر هنا", "click here", "المزيد", "عرض التفاصيل",
     "التفاصيل", "details", "apply here", "التسجيل هنا", "قدم هنا",
     "سجل هنا", "register here", "join now", "انضم الآن", "اشترك الآن",
+    # Site chrome / section labels seen live in the review queue
+    # (2026-12-20): never opportunity titles.
+    "europe", "featured", "impact", "stories", "news", "our partners",
+    "partners", "unlogged", "pillars gallery", "gallery", "media",
+    "press", "events", "programs", "programmes", "initiatives",
+    "الأخبار", "الاخبار", "الشركاء", "قصصنا", "المعرض", "الفعاليات",
 }
 
 _TITLE_PREFIXES = (
@@ -744,6 +769,15 @@ def is_generic_title(value: str | None) -> bool:
     if not normalized:
         return True
     if normalized in {normalize_text(title) for title in GENERIC_TITLES}:
+        return True
+    if normalized in _NAV_SEGMENTS_NORMALIZED:
+        return True
+    # A bare URL or an opaque hash/id is scrape debris, not a title.
+    if re.match(r"https?://\S+$", cleaned, flags=re.IGNORECASE):
+        return True
+    if re.fullmatch(r"[0-9a-fA-F]{16,}", cleaned.replace("-", "")):
+        return True
+    if " " not in cleaned and re.fullmatch(r"[A-Za-z0-9_-]{24,}", cleaned):
         return True
     # Very short navigation labels are not usable opportunity titles.
     return len(cleaned) < 4
@@ -2135,14 +2169,19 @@ def classify(title: str, text: str) -> Classification:
         if "competing_stage_evidence" in result.warnings
         else normalized
     )
-    for system, keywords in _SYSTEM_KEYWORDS.items():
-        if _contains_any(segment_normalized, keywords):
-            if not result.stage or system in SYSTEMS_BY_STAGE[result.stage]:
-                result.education_systems.append(system)
-    for track, keywords in _TRACK_KEYWORDS.items():
-        if _contains_any(segment_normalized, keywords):
-            if not result.stage or track in TRACKS_BY_STAGE[result.stage]:
-                result.tracks.append(track)
+    # Without a known stage, system/track keywords cannot be trusted
+    # to belong to one isolated segment (validate_taxonomy strips
+    # them for the same reason); do not store cross-stage values on
+    # an unclassified candidate for an admin to inherit by accident.
+    if result.stage:
+        for system, keywords in _SYSTEM_KEYWORDS.items():
+            if _contains_any(segment_normalized, keywords):
+                if system in SYSTEMS_BY_STAGE[result.stage]:
+                    result.education_systems.append(system)
+        for track, keywords in _TRACK_KEYWORDS.items():
+            if _contains_any(segment_normalized, keywords):
+                if track in TRACKS_BY_STAGE[result.stage]:
+                    result.tracks.append(track)
     title_interests = [
         interest
         for interest, keywords in _INTEREST_KEYWORDS.items()
@@ -2688,8 +2727,23 @@ def _parse_feed_date(value: str) -> date | None:
     return parsed.date() if parsed else None
 
 
+def _reject_xml_entities(content: bytes | str) -> None:
+    """Refuse DTD entity declarations (entity-expansion DoS).
+
+    Feeds/sitemaps never need internal entities; ElementTree/expat
+    would otherwise expand them from an untrusted 2MB body.
+    """
+    text = (
+        content[:65536].decode("utf-8", errors="ignore")
+        if isinstance(content, bytes) else content[:65536]
+    )
+    if "<!ENTITY" in text.upper():
+        raise DiscoveryError("Feed XML with entity declarations refused")
+
+
 def parse_rss_atom(content: bytes | str, base_url: str) -> list[RawItem]:
     """Parse RSS 2.0 / Atom feeds into items. Raises DiscoveryError if bad."""
+    _reject_xml_entities(content)
     try:
         root = ElementTree.fromstring(content)
     except ElementTree.ParseError as exc:
@@ -2743,6 +2797,7 @@ def parse_rss_atom(content: bytes | str, base_url: str) -> list[RawItem]:
 
 def parse_sitemap(content: bytes | str, base_url: str) -> list[RawItem]:
     """Parse a sitemap (or sitemap index entries are returned as URLs)."""
+    _reject_xml_entities(content)
     try:
         root = ElementTree.fromstring(content)
     except ElementTree.ParseError as exc:
@@ -3353,6 +3408,14 @@ def dedupe_raw_items(items: list[RawItem]) -> list[RawItem]:
                     f"title:{parts.hostname}{parts.path}:"
                     f"{normalize_text(cleaned)}"
                 )
+                # Same host + same full title in one run is one
+                # announcement in several language/section variants
+                # (seen live 2026-12-20), not distinct opportunities.
+                if len(normalize_text(cleaned).split()) >= 3:
+                    keys.append(
+                        f"hosttitle:{parts.hostname}:"
+                        f"{normalize_text(cleaned)}"
+                    )
         identity = item_identity(item.url)
         if identity:
             keys.append(f"course:{identity}")
@@ -3901,7 +3964,9 @@ def merge_gemini_payload(
         if merged.status == "needs_review" and merged.deadline and merged.stage \
                 and merged.grades and merged.category \
                 and merged.is_free is True \
-                and "low_relevance" not in merged.warnings:
+                and not (
+                    BLOCKING_REVIEW_WARNINGS & set(merged.warnings)
+                ):
             merged.status = "pending"
             merged.warnings = [
                 w for w in merged.warnings
@@ -3996,7 +4061,7 @@ class DiscoveryFetcher:
             parser: RobotFileParser | None
             robots_url = f"https://{host}/robots.txt"
             try:
-                content = self._fetch_raw(
+                content, _final_url, _ctype = self._fetch_raw(
                     robots_url,
                     allowed_domains,
                     max_bytes=min(
@@ -4073,7 +4138,7 @@ class DiscoveryFetcher:
         max_bytes: int,
         check_robots: bool = True,
         deadline: float,
-    ) -> bytes:
+    ) -> tuple[bytes, str, str]:
         # ``deadline`` is a monotonic total budget covering robots,
         # redirects, connect, and a slowly-dripping body. httpx timeouts
         # alone are inactivity limits and do not bound total elapsed time.
@@ -4140,7 +4205,11 @@ class DiscoveryFetcher:
                                     f"Response exceeded {max_bytes} byte cap"
                                 )
                             chunks.append(chunk)
-                        return b"".join(chunks)
+                        return (
+                            b"".join(chunks),
+                            current,
+                            response.headers.get("content-type", ""),
+                        )
             except DiscoveryError:
                 raise
             except httpx.HTTPError as exc:
@@ -4167,7 +4236,7 @@ class DiscoveryFetcher:
                 f"Timed out waiting for a per-host slot for {host}"
             )
         try:
-            content = self._fetch_raw(
+            content, final_url, content_type = self._fetch_raw(
                 url,
                 allowed_domains,
                 max_bytes=self.settings.discovery_max_response_bytes,
@@ -4175,7 +4244,14 @@ class DiscoveryFetcher:
             )
         finally:
             semaphore.release()
-        return FetchedPage(url=normalize_url(url) or url, content=content)
+        # Report the FINAL url after redirects: relative links and
+        # candidate source URLs must resolve against where the page
+        # actually lives, not the pre-redirect listing URL.
+        return FetchedPage(
+            url=normalize_url(final_url) or final_url,
+            content=content,
+            content_type=content_type,
+        )
 
 
 def get_discovery_fetcher(
@@ -4193,7 +4269,8 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         slug="mcit-news", name_ar="وزارة الاتصالات وتكنولوجيا المعلومات",
         name_en="Ministry of Communications and Information Technology",
         provider="MCIT", url="https://mcit.gov.eg/ar/Whats_New",
-        allowed_domains=["mcit.gov.eg"], enabled=True, frequency_hours=6,
+        allowed_domains=["mcit.gov.eg"], enabled=False, frequency_hours=6,
+        disabled_reason="Robots-blocked live 2026-12-19; replaced by EgyptInnovate/NTI/ITI official subpages + news. Re-enable only after named dry-run.",
     ),
     DiscoverySource(
         slug="moe-news", name_ar="وزارة التربية والتعليم والتعليم الفني",
@@ -4215,7 +4292,8 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         slug="emys", name_ar="وزارة الشباب والرياضة",
         name_en="Ministry of Youth and Sports",
         provider="EMYS", url="https://www.emys.gov.eg/en/news?section=news_en",
-        allowed_domains=["emys.gov.eg"], enabled=True, frequency_hours=24,
+        allowed_domains=["emys.gov.eg"], enabled=False, frequency_hours=24,
+        disabled_reason="Repeated 403 live 2026-12-19; replaced by verified news sources. Re-enable only after named dry-run.",
     ),
     DiscoverySource(
         slug="iti", name_ar="معهد تكنولوجيا المعلومات",
@@ -4293,6 +4371,19 @@ DEFAULT_SOURCES: list[DiscoverySource] = [
         frequency_hours=24,
         disabled_reason="News source; robots unreachable in audit, keep disabled unless runner dry-run passes robots.",
     ),
+    DiscoverySource(
+        slug="youm7-rss", name_ar="اليوم السابع — RSS", name_en="Youm7 — RSS",
+        provider="Youm7", url="https://www.youm7.com/rss/SectionRss?SectionID=88",
+        parser_type="rss", allowed_domains=["youm7.com"], enabled=False,
+        frequency_hours=24,
+        disabled_reason="RSS alternative to blocked news hosts; enable only after named dry-run.",
+    ),
+    DiscoverySource(
+        slug="masrawy-rss", name_ar="مصراوي — RSS", name_en="Masrawy — RSS",
+        provider="Masrawy", url="https://www.masrawy.com/rss",
+        allowed_domains=["masrawy.com"], enabled=False, frequency_hours=24,
+        disabled_reason="RSS directory alternative; enable only after named dry-run.",
+    ),
 ]
 
 
@@ -4336,7 +4427,8 @@ class DiscoveryStore(Protocol):
     ) -> dict[str, Any] | None: ...
     def insert_candidate(self, row: dict[str, Any]) -> dict[str, Any]: ...
     def update_candidate(
-        self, candidate_id: str, fields: dict[str, Any]
+        self, candidate_id: str, fields: dict[str, Any],
+        *, expected_updated_at: str | None = None,
     ) -> dict[str, Any]: ...
     def list_candidates_for_dedupe(self, limit: int = 5000) -> list[dict[str, Any]]: ...
     def list_opportunities_for_dedupe(
@@ -4424,9 +4516,18 @@ class MemoryDiscoveryStore:
         self.candidates[row["fingerprint"]] = stored
         return dict(stored)
 
-    def update_candidate(self, candidate_id, fields):
+    def update_candidate(self, candidate_id, fields, *, expected_updated_at=None):
         for row in self.candidates.values():
             if row["id"] == candidate_id:
+                if (
+                    expected_updated_at
+                    and row.get("updated_at")
+                    and str(row["updated_at"]) != str(expected_updated_at)
+                ):
+                    raise DiscoveryError(
+                        "Candidate changed since it was read; "
+                        "refusing to overwrite newer edits"
+                    )
                 row.update(fields)
                 return dict(row)
         raise DiscoveryError("Candidate not found for update")
@@ -4556,6 +4657,17 @@ class SupabaseDiscoveryStore:
 
     def list_sources(self, *, slugs=None, ids=None):
         params: dict[str, str] = {"select": "*", "order": "slug.asc"}
+        # Values are interpolated into PostgREST in.(...) filters;
+        # only slug/UUID shapes may reach that interpolation, from
+        # any caller (API, CLI, or future code).
+        for slug in slugs or []:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,63}", str(slug)):
+                raise DiscoveryError(f"Invalid discovery source slug: {slug!r}")
+        for source_id in ids or []:
+            if not is_uuid(str(source_id)):
+                raise DiscoveryError(
+                    f"Invalid discovery source id: {source_id!r}"
+                )
         if slugs:
             params["slug"] = f"in.({','.join(slugs)})"
         if ids:
@@ -4688,14 +4800,24 @@ class SupabaseDiscoveryStore:
             raise DiscoveryError("Candidate could not be inserted")
         return rows[0]
 
-    def update_candidate(self, candidate_id, fields):
+    def update_candidate(self, candidate_id, fields, *, expected_updated_at=None):
+        params = {"id": f"eq.{candidate_id}"}
+        if expected_updated_at:
+            # Optimistic concurrency: if an admin edited/approved/
+            # rejected the candidate after discovery read it (the
+            # updated_at trigger bumps on every update), this PATCH
+            # matches no row instead of overwriting that decision
+            # with a stale extraction.
+            params["updated_at"] = f"eq.{expected_updated_at}"
         rows = self._rows(self._request(
             "PATCH", "opportunity_candidates",
-            params={"id": f"eq.{candidate_id}"},
+            params=params,
             payload=fields, prefer="return=representation",
         ))
         if not rows:
-            raise DiscoveryError("Candidate could not be updated")
+            raise DiscoveryError(
+                "Candidate could not be updated (changed since read?)"
+            )
         return rows[0]
 
     def _paged_snapshot(self, table, *, select, order, limit,
@@ -5252,6 +5374,7 @@ def upsert_candidate(
                 store.update_candidate(
                     str(existing["id"]),
                     {"last_seen_at": now.isoformat(), "evidence": evidence},
+                    expected_updated_at=existing.get("updated_at"),
                 )
             return "preserved"
         # Duplicate verdict for this rediscovery: a fresh non-self
@@ -5344,7 +5467,10 @@ def upsert_candidate(
             evidence["priority_score"] = priority
             fields["evidence"] = evidence
             if not dry_run:
-                store.update_candidate(str(existing["id"]), fields)
+                store.update_candidate(
+                    str(existing["id"]), fields,
+                    expected_updated_at=existing.get("updated_at"),
+                )
             return "preserved"
         if not dry_run:
             # A candidate an admin already marked duplicate stays duplicate.
@@ -5354,7 +5480,10 @@ def upsert_candidate(
             # fresh extraction evidence.
             row["evidence"] = {**evidence, **row["evidence"],
                                "last_seen": evidence["last_seen"]}
-            store.update_candidate(str(existing["id"]), row)
+            store.update_candidate(
+                str(existing["id"]), row,
+                expected_updated_at=existing.get("updated_at"),
+            )
         return "duplicate" if status == "duplicate" else "updated"
 
     if tombstones is None:
@@ -5707,11 +5836,12 @@ def source_is_due(source: DiscoverySource, now: datetime) -> bool:
 def _parse_listing(
     source: DiscoverySource, fetched: FetchedPage
 ) -> list[RawItem]:
+    base_url = fetched.url or source.url
     if source.parser_type == "rss" or source.parser_type == "atom":
-        return parse_rss_atom(fetched.content, source.url)
+        return parse_rss_atom(fetched.content, base_url)
     if source.parser_type == "sitemap":
-        return parse_sitemap(fetched.content, source.url)
-    return parse_html_listing(fetched.content, source.url)
+        return parse_sitemap(fetched.content, base_url)
+    return parse_html_listing(fetched.content, base_url)
 
 
 # JS-shell sources (debi/iti/pvtd/deci/depi in the audit) render their
@@ -6113,7 +6243,11 @@ async def run_discovery(
     summary.sources_enabled = sum(1 for s in sources if s.enabled)
     due: list[DiscoverySource] = []
     for source in sources:
-        if not source.enabled and not explicitly_named:
+        if not source.enabled and not (explicitly_named and dry_run):
+            # Naming a disabled source is for dry-run testing only
+            # (robots/listing discriminator). A write run must never
+            # fetch/persist from a source an admin disabled, however
+            # it was selected.
             summary.sources_skipped += 1
             record_source_result(source, "skipped", error="Source disabled")
             continue
@@ -6402,7 +6536,7 @@ async def run_discovery(
         declared: list[str] = []
         try:
             declared = parse_html_page(
-                fetched.content, source.url
+                fetched.content, fetched.url or source.url
             ).feed_urls
         except DiscoveryError:
             declared = []
@@ -6438,7 +6572,7 @@ async def run_discovery(
                 alt = await fetch_page(url, allowed)
                 summary.pages_fetched += 1
                 items, kind, children = parse_alternate_listing(
-                    alt.content, url
+                    alt.content, alt.url or url
                 )
                 if children:
                     # Sitemap index: follow one bounded level.
@@ -6452,7 +6586,7 @@ async def run_discovery(
                         child_page = await fetch_page(child, allowed)
                         summary.pages_fetched += 1
                         child_items, _, _ = parse_alternate_listing(
-                            child_page.content, child
+                            child_page.content, child_page.url or child
                         )
                         items.extend(child_items)
                 summary.alternate_listings.append({
@@ -6879,7 +7013,7 @@ async def run_discovery(
                                 detail = await fetch_page(item.url, allowed)
                                 summary.pages_fetched += 1
                                 page = parse_html_page(
-                                    detail.content, item.url
+                                    detail.content, detail.url or item.url
                                 )
                             except DiscoveryError as exc:
                                 # Preserve the candidate from the listing
