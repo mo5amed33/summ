@@ -224,14 +224,6 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="mx-auto mt-4 max-w-2xl text-center">
-            <p className="mt-3 text-[15px] leading-7 text-slate-600 sm:text-base sm:leading-8">
-              {tr(
-                "منح وتدريبات ومسابقات مجانية مناسبة لبياناتك بالضبط، مع مصدر واضح وموعد نهائي معروف — وكورساتك وملاحظاتك ومواعيدك ومساعد SUMM في مكان واحد.",
-                "Free scholarships, trainings, and competitions matched to your exact profile, with a clear source and deadline — plus your courses, notes, deadlines, and SUMM Assistant in one place.",
-              )}
-            </p>
-          </div>
         </div>
         <SummPathStrip className="relative mt-4 h-8 w-full" />
       </section>
