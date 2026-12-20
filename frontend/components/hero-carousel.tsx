@@ -29,6 +29,7 @@ type AppLogo = {
 
 type Slide = {
   kind: SlideKind;
+  visual?: "search" | "sort" | "tasks";
   nameAr: string;
   nameEn: string;
   briefAr: string;
@@ -38,12 +39,26 @@ type Slide = {
   logos?: AppLogo[];
 };
 
-/** Real logo from the app's official domain, via Google's favicon CDN
- *  (fast + cached, so the whole grid appears at once). */
+/** Real logo from the app's official domain. Google's favicon CDN is
+ *  first (fast + cached); domains it 404s on fall back to icon.horse,
+ *  then to a letter tile — so no tile ever shows a broken image. */
+const GOOGLE_MISSING = new Set([
+  "culture.gov.eg", "easypay.com.eg", "eeaa.gov.eg", "egyptpost.org",
+  "emys.gov.eg", "epsf.org.eg", "experienceegypt.eg", "gov.eg",
+  "hcww.com.eg", "health.gov.eg", "instapay.eg", "manpower.gov.eg",
+  "mcit.gov.eg", "moe.gov.eg", "moee.gov.eg", "rera.gov.eg",
+  "tansik.digital.gov.eg", "tourism.gov.eg",
+]);
+
+function logoSources(app: AppLogo): string[] {
+  if (!app.domain) return [];
+  const google = `https://www.google.com/s2/favicons?domain=${app.domain}&sz=64`;
+  const horse = `https://icon.horse/icon/${app.domain}`;
+  return GOOGLE_MISSING.has(app.domain) ? [horse, google] : [google, horse];
+}
+
 function logoUrl(app: AppLogo): string | null {
-  return app.domain
-    ? `https://www.google.com/s2/favicons?domain=${app.domain}&sz=64`
-    : null;
+  return logoSources(app)[0] ?? null;
 }
 
 /** 35 free apps that help secondary + university students (7×5). */
@@ -137,6 +152,7 @@ const MINISTRY_LOGOS: AppLogo[] = [
 const SLIDES: Slide[] = [
   {
     kind: "summ",
+    visual: "search",
     nameAr: "SUMM بيدورلك على الفرص",
     nameEn: "SUMM finds opportunities for you",
     briefAr:
@@ -148,6 +164,7 @@ const SLIDES: Slide[] = [
   },
   {
     kind: "summ",
+    visual: "sort",
     nameAr: "وبينظمها حسب مرحلتك بالضبط",
     nameEn: "And organizes them for your exact stage",
     briefAr:
@@ -159,6 +176,7 @@ const SLIDES: Slide[] = [
   },
   {
     kind: "summ",
+    visual: "tasks",
     nameAr: "وبينظم وقتك وتاسكاتك",
     nameEn: "And organizes your time and tasks",
     briefAr:
@@ -224,9 +242,10 @@ function KindIcon({ kind }: { kind: SlideKind }) {
 }
 
 function LogoImg({ app, name }: { app: AppLogo; name: string }) {
-  const [logoOk, setLogoOk] = useState(true);
-  const logo = logoUrl(app);
-  if (!logo || !logoOk) {
+  const sources = logoSources(app);
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const logo = sources[sourceIndex];
+  if (!logo) {
     return (
       <span aria-hidden="true" className="text-sm font-extrabold text-violet-800">
         {logoInitial(name)}
@@ -245,7 +264,7 @@ function LogoImg({ app, name }: { app: AppLogo; name: string }) {
       loading="eager"
       referrerPolicy="no-referrer"
       decoding="async"
-      onError={() => setLogoOk(false)}
+      onError={() => setSourceIndex((current) => current + 1)}
     />
   );
 }
@@ -287,6 +306,67 @@ function MinistryTile({ app }: { app: AppLogo }) {
         {name}
       </span>
     </li>
+  );
+}
+
+/** Tiny animated illustration filling the empty space on SUMM slides.
+ *  Fixed height, so the screen size never changes. */
+function SlideVisual({ visual }: { visual: NonNullable<Slide["visual"]> }) {
+  const { tr } = useLanguage();
+  if (visual === "search") {
+    return (
+      <div aria-hidden="true" className="relative mx-auto mt-3 flex h-[92px] w-full max-w-[300px] items-center justify-center gap-2.5">
+        {[0, 1, 2].map((card) => (
+          <span key={card} className="flex h-16 w-[76px] flex-col gap-1.5 rounded-xl bg-white/10 p-2 ring-1 ring-white/10">
+            <span className="h-2 w-8 rounded-full bg-teal-300/80" />
+            <span className="h-1.5 w-full rounded-full bg-white/35" />
+            <span className="h-1.5 w-4/5 rounded-full bg-white/25" />
+            <span className="mt-auto h-1.5 w-10 rounded-full bg-amber-300/80" />
+          </span>
+        ))}
+        <svg viewBox="0 0 24 24" className="summ-hero-lens absolute top-1 h-10 w-10 text-teal-200 drop-shadow" fill="rgba(45,212,191,0.15)" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m21 21-4.3-4.3" fill="none" />
+        </svg>
+      </div>
+    );
+  }
+  if (visual === "sort") {
+    const groups = [tr("مرحلة", "Stage"), tr("سنة", "Year"), tr("مسار", "Track")];
+    return (
+      <div aria-hidden="true" className="mx-auto mt-3 flex h-[92px] w-full max-w-[300px] items-start justify-center gap-2.5">
+        {groups.map((label, group) => (
+          <span key={label} className="flex w-[76px] flex-col items-center gap-1.5 rounded-xl bg-white/[0.06] p-2 ring-1 ring-white/10">
+            <span className="rounded-full bg-teal-400/20 px-2 py-0.5 text-[10px] font-extrabold text-teal-100">{label}</span>
+            {[0, 1].map((card) => (
+              <span
+                key={card}
+                className="summ-hero-sort h-3.5 w-full rounded-md bg-white/20"
+                style={{ animationDelay: `${group * 350 + card * 180}ms` }}
+              />
+            ))}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden="true" className="mx-auto mt-3 flex h-[92px] w-full max-w-[300px] items-center justify-center gap-4">
+      <svg viewBox="0 0 24 24" className="h-16 w-16 shrink-0 text-teal-200" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <circle cx="12" cy="12" r="9" className="text-white/40" />
+        <path d="M12 7v5l3.5 2" className="summ-hero-clock-hand" style={{ transformOrigin: "12px 12px" }} />
+      </svg>
+      <span className="flex w-[150px] flex-col gap-2">
+        {[0, 1, 2].map((task) => (
+          <span key={task} className="flex items-center gap-2 rounded-lg bg-white/10 px-2 py-1.5 ring-1 ring-white/10">
+            <svg viewBox="0 0 20 20" className="summ-hero-check h-3.5 w-3.5 shrink-0 text-teal-300" style={{ animationDelay: `${task * 700}ms` }} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 10.5 8 14.5 16 5.5" />
+            </svg>
+            <span className="h-1.5 flex-1 rounded-full bg-white/35" />
+          </span>
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -400,6 +480,7 @@ export function HeroCarousel() {
               <p className="mt-4 break-words text-[15px] font-medium leading-8 text-violet-100/90">
                 {tr(slide.briefAr, slide.briefEn)}
               </p>
+              {slide.visual ? <SlideVisual visual={slide.visual} /> : null}
               <p className="mt-auto inline-flex max-w-full flex-wrap items-center gap-1.5 self-start break-words rounded-full bg-teal-400/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-100 ring-1 ring-teal-300/20">
                 <svg
                   aria-hidden="true"
@@ -417,6 +498,29 @@ export function HeroCarousel() {
               </p>
             </>
           )}
+
+          {/* Tiny dots to jump between slides. */}
+          <div className="mt-2 flex items-center justify-center gap-1">
+            {SLIDES.map((item, dot) => (
+              <button
+                key={item.nameEn}
+                type="button"
+                aria-label={tr(item.nameAr, item.nameEn)}
+                aria-current={dot === index ? "true" : undefined}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setIndex(dot)}
+                className="flex items-center justify-center p-1"
+              >
+                <span
+                  className={
+                    dot === index
+                      ? "h-1.5 w-4 rounded-full bg-teal-300 transition-all"
+                      : "h-1.5 w-1.5 rounded-full bg-white/35 transition-all"
+                  }
+                />
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </figure>

@@ -11,7 +11,7 @@ import {
 } from "@/components/home-sections";
 import { HeroCarousel } from "@/components/hero-carousel";
 import { SuccessStoriesSection } from "@/components/success-stories";
-import { SummMark, SummPathStrip } from "@/components/summ-logo";
+import { SummPathStrip } from "@/components/summ-logo";
 import { useLanguage } from "@/lib/i18n";
 import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { fetchProfile, getCurrentUser, type Profile } from "@/lib/profile";
@@ -174,25 +174,17 @@ export default function HomePage() {
           )}
         </svg>
 
-        {/* Compact hero: headline, small interactive screen, then the
+        {/* Interactive screen first, then the headline, then the
             register CTA — all visible without scrolling on mobile. */}
         <div className="relative">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-extrabold text-violet-700">
-              <SummMark className="h-5 w-5" />
-              {tr("منصة فرص الطلاب المصريين", "For Egyptian students")}
-            </p>
-            <h1 className="mt-2.5 text-[26px] font-extrabold leading-8 sm:text-4xl sm:leading-[3rem] lg:text-[42px] lg:leading-[3.4rem]">
-              {tr(
-                "فرصتك الجاية مش هتضيع منك",
-                "Your next opportunity won't pass you by",
-              )}
-            </h1>
-          </div>
+          <HeroCarousel />
 
-          <div className="mt-4">
-            <HeroCarousel />
-          </div>
+          <h1 className="mx-auto mt-4 max-w-2xl text-center text-[26px] font-extrabold leading-8 sm:text-4xl sm:leading-[3rem] lg:text-[42px] lg:leading-[3.4rem]">
+            {tr(
+              "فرصتك الجاية مش هتضيع منك",
+              "Your next opportunity won't pass you by",
+            )}
+          </h1>
 
           <div className="mt-4 flex flex-wrap justify-center gap-2.5">
             {authState === "loading" ? (

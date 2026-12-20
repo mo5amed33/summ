@@ -468,6 +468,68 @@ a {
   animation: summ-float-soft 4.5s ease-in-out infinite;
 }
 
+/* Tiny hero-slide illustrations: search lens sweeping opportunity
+   cards, cards settling into groups, clock hand + sequential checks. */
+@keyframes summ-hero-lens {
+  0%,
+  100% {
+    transform: translateX(88px) translateY(0);
+  }
+  50% {
+    transform: translateX(-88px) translateY(10px);
+  }
+}
+
+.summ-hero-lens {
+  animation: summ-hero-lens 3.6s ease-in-out infinite;
+}
+
+@keyframes summ-hero-sort {
+  0% {
+    opacity: 0.25;
+    transform: translateY(-7px);
+  }
+  35%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.summ-hero-sort {
+  animation: summ-hero-sort 2.8s ease-in-out infinite;
+}
+
+@keyframes summ-hero-clock-hand {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.summ-hero-clock-hand {
+  animation: summ-hero-clock-hand 7s linear infinite;
+}
+
+@keyframes summ-hero-check {
+  0%,
+  55% {
+    opacity: 0.15;
+    transform: scale(0.6);
+  }
+  75%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.summ-hero-check {
+  animation: summ-hero-check 2.8s ease-in-out infinite;
+}
+
 /* Cards enter gently when a page/list first mounts. The delays are capped
    and small so data still feels immediate on a phone. */
 main [class*="rounded-[20px]"] {
