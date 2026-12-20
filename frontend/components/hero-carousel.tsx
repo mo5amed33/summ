@@ -169,32 +169,32 @@ const SLIDES: Slide[] = [
     briefAr:
       "SUMM بيدور كل يوم على المنح والتدريبات والمسابقات المجانية من مصادر رسمية. بيجمعها ويفلترها ويراجعها قبل ما توصلك، عشان متضيعش فرصة مناسبة ليك.",
     briefEn:
-      "SUMM searches daily for free scholarships, trainings, and competitions from official sources, filters and reviews them before they reach you, so you never miss one that fits.",
+      "SUMM searches daily for free scholarships, trainings, and competitions from official sources, then filters and reviews them so you never miss a fit.",
   },
   {
     kind: "summ",
     visual: "sort",
     nameAr: "وبينظمها حسب مرحلتك بالضبط",
-    nameEn: "And organizes them for your exact stage",
+    nameEn: "And sorts them by your exact stage",
     briefAr:
       "كل فرصة بتتصنف حسب مرحلتك وسنتك ومسارك أو كليتك. اللي يظهرلك هو المناسب ليك بس، من غير زحمة فرص مش بتاعتك ولا لخبطة.",
     briefEn:
-      "Every opportunity is sorted by your stage, year, and track or faculty. You only see what fits you, with no clutter from other segments.",
+      "Every opportunity is sorted by stage, year, and track or faculty, so you only see what fits you — no clutter from other segments.",
   },
   {
     kind: "summ",
     visual: "tasks",
     nameAr: "وبينظم وقتك وتاسكاتك",
-    nameEn: "And organizes your time and tasks",
+    nameEn: "And organizes your time & tasks",
     briefAr:
       "احفظ الفرص اللي عجبتك وتابع مواعيدها النهائية في مكان واحد. SUMM بينظم تاسكاتك ويفكرك قبل ما أي معاد يقفل، عشان تقدم في الوقت الصح.",
     briefEn:
-      "Save the opportunities you like and track their deadlines in one place. SUMM organizes your tasks and reminds you before anything closes, so you apply on time.",
+      "Save opportunities you like and track deadlines in one place. SUMM organizes your tasks and reminds you before anything closes.",
   },
   {
     kind: "helpful",
     nameAr: "وبيجمعلك تطبيقات هتساعدك مجانًا",
-    nameEn: "And gathers free apps that help you",
+    nameEn: "And gathers free helpful apps",
     briefAr: "",
     briefEn: "",
     logos: HELPFUL_LOGOS,
@@ -202,7 +202,7 @@ const SLIDES: Slide[] = [
   {
     kind: "ministry",
     nameAr: "وبيجمعلك التطبيقات الوزارية",
-    nameEn: "And gathers ministry apps for you",
+    nameEn: "And gathers ministry apps",
     briefAr: "",
     briefEn: "",
     logos: MINISTRY_LOGOS,
@@ -468,13 +468,13 @@ export function HeroCarousel() {
             ))}
           </div>
 
-          {/* Centered pill badge, as in the reference designs. */}
-          <p className="mt-1 self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
+          {/* Centered pill badge, flush under the dots with no gap. */}
+          <p className="mt-0 self-center rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
             {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
           </p>
 
           {/* Big icon tile beside the two-line bold title. */}
-          <div className="mt-2.5 flex items-center gap-3">
+          <div className="mt-1.5 flex items-center gap-3">
             <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[1.35rem] bg-white/10 ring-1 ring-white/10">
               <KindIcon kind={slide.kind} />
             </span>
@@ -488,8 +488,8 @@ export function HeroCarousel() {
               aria-label={name}
               className={
                 slide.kind === "ministry"
-                  ? "mt-3 grid min-h-0 w-full flex-1 grid-cols-9 grid-rows-5 gap-1.5"
-                  : "mt-3 grid min-h-0 w-full flex-1 grid-cols-7 grid-rows-5 gap-1.5"
+                  ? "mt-2 grid min-h-0 w-full flex-1 grid-cols-9 grid-rows-5 gap-1.5"
+                  : "mt-2 grid min-h-0 w-full flex-1 grid-cols-7 grid-rows-5 gap-1.5"
               }
             >
               {slide.logos.map((app) =>
@@ -502,7 +502,7 @@ export function HeroCarousel() {
             </ul>
           ) : (
             <>
-              <p className="mt-4 break-words text-[15px] font-medium leading-8 text-violet-100/90">
+              <p className="mt-2.5 break-words text-[15px] font-medium leading-8 text-violet-100/90">
                 {tr(slide.briefAr, slide.briefEn)}
               </p>
               <div className="mt-auto">{slide.visual ? <SlideVisual visual={slide.visual} /> : null}</div>
