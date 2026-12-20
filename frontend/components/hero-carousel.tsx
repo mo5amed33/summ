@@ -2,19 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
-import { officialFaviconUrl } from "@/lib/logos";
+import { logoInitial, officialFaviconUrl } from "@/lib/logos";
 
 /**
- * Live interactive hero screen, redesigned as a clean showcase:
- * a large realistic phone on a SUMM-branded stage, one app per
- * slide — big logo, name, one short line, one feature. No stage
- * tabs and no open button; it explains, it does not navigate.
- * Auto-rotates, pauses on touch/hover/focus/reduced-motion,
- * swipe and dots still work. The register CTA lives directly
- * under it in app/page.tsx.
+ * Live interactive hero screen on one harmonious deep-violet surface.
+ * It first explains what SUMM itself does, then shows the ministry and
+ * free helpful apps SUMM gathers as small named logo grids. It explains
+ * only: no stage tabs and no open buttons. Auto-rotation pauses on
+ * touch/hover/focus and respects reduced-motion; swipe still works.
+ * The register CTA lives directly under it in app/page.tsx.
  */
 
 type SlideKind = "summ" | "ministry" | "helpful";
+
+type AppLogo = {
+  nameAr: string;
+  nameEn: string;
+  /** Official site, used only to fetch the real logo (favicon). */
+  site: string;
+};
 
 type Slide = {
   kind: SlideKind;
@@ -24,113 +30,95 @@ type Slide = {
   briefEn: string;
   featureAr: string;
   featureEn: string;
-  /** Tile gradient (Tailwind classes) tinting the big logo. */
-  tile: string;
-  /** Official site, used only to fetch the real logo (favicon). */
-  site?: string;
+  logos?: AppLogo[];
 };
+
+const MINISTRY_LOGOS: AppLogo[] = [
+  { nameAr: "مصر الرقمية", nameEn: "Digital Egypt", site: "https://digital.gov.eg" },
+  { nameAr: "التربية والتعليم", nameEn: "Education", site: "https://moe.gov.eg" },
+  { nameAr: "التعليم العالي", nameEn: "Higher Education", site: "https://mohesr.gov.eg" },
+  { nameAr: "التنسيق", nameEn: "Admission", site: "https://tansik.digital.gov.eg" },
+  { nameAr: "الشباب والرياضة", nameEn: "Youth & Sports", site: "https://www.emys.gov.eg" },
+  { nameAr: "الاتصالات", nameEn: "MCIT", site: "https://mcit.gov.eg" },
+  { nameAr: "My NTRA", nameEn: "My NTRA", site: "https://www.tra.gov.eg" },
+  { nameAr: "إذاعة القرآن", nameEn: "Quran Radio", site: "https://misrquran.gov.eg" },
+];
+
+const HELPFUL_LOGOS: AppLogo[] = [
+  { nameAr: "بنك المعرفة", nameEn: "EKB", site: "https://www.ekb.eg" },
+  { nameAr: "ذاكر", nameEn: "Zaker", site: "https://study.ekb.eg" },
+  { nameAr: "مدرستنا بلس", nameEn: "Madrasetna Plus", site: "https://moe.gov.eg" },
+  { nameAr: "البث المباشر", nameEn: "Live Classes", site: "https://stream.moe.gov.eg" },
+  { nameAr: "إدراك", nameEn: "Edraak", site: "https://edraak.org" },
+  { nameAr: "خان أكاديمي", nameEn: "Khan Academy", site: "https://www.khanacademy.org" },
+  { nameAr: "رواق", nameEn: "Rwaq", site: "https://rwaq.org" },
+  { nameAr: "مهارة-تك", nameEn: "Mahara-Tech", site: "https://maharatech.gov.eg" },
+];
 
 const SLIDES: Slide[] = [
   {
     kind: "summ",
     nameAr: "SUMM بيدورلك على الفرص",
     nameEn: "SUMM finds opportunities for you",
-    briefAr: "SUMM بيدور كل يوم على المنح والتدريبات والمسابقات المجانية من مصادر رسمية. بيجمعها ويفلترها ويراجعها قبل ما توصلك، عشان متضيعش فرصة مناسبة ليك.",
-    briefEn: "SUMM searches daily for free scholarships, trainings, and competitions from official sources, filters and reviews them before they reach you, so you never miss one that fits.",
+    briefAr:
+      "SUMM بيدور كل يوم على المنح والتدريبات والمسابقات المجانية من مصادر رسمية. بيجمعها ويفلترها ويراجعها قبل ما توصلك، عشان متضيعش فرصة مناسبة ليك.",
+    briefEn:
+      "SUMM searches daily for free scholarships, trainings, and competitions from official sources, filters and reviews them before they reach you, so you never miss one that fits.",
     featureAr: "بحث وفلترة ومراجعة قبل ما توصلك",
     featureEn: "Searched, filtered, and reviewed for you",
-    tile: "from-violet-600 to-teal-500",
   },
   {
     kind: "summ",
-    nameAr: "بينظمها حسب مرحلتك بالضبط",
-    nameEn: "Organized for your exact stage",
-    briefAr: "كل فرصة بتتصنف حسب مرحلتك وسنتك ومسارك أو كليتك. اللي يظهرلك هو المناسب ليك بس، من غير زحمة فرص مش بتاعتك ولا لخبطة.",
-    briefEn: "Every opportunity is sorted by your stage, year, and track or faculty. You only see what fits you, with no clutter from other segments.",
+    nameAr: "وبينظمها حسب مرحلتك بالضبط",
+    nameEn: "And organizes them for your exact stage",
+    briefAr:
+      "كل فرصة بتتصنف حسب مرحلتك وسنتك ومسارك أو كليتك. اللي يظهرلك هو المناسب ليك بس، من غير زحمة فرص مش بتاعتك ولا لخبطة.",
+    briefEn:
+      "Every opportunity is sorted by your stage, year, and track or faculty. You only see what fits you, with no clutter from other segments.",
     featureAr: "مرحلة وسنة ومسار بالضبط",
     featureEn: "Exact stage, year, and track",
-    tile: "from-teal-500 to-violet-700",
   },
   {
     kind: "summ",
-    nameAr: "وبينظم تاسكاتك ومواعيدك",
-    nameEn: "And organizes your tasks and deadlines",
-    briefAr: "احفظ الفرص اللي عجبتك وتابع مواعيدها النهائية في مكان واحد. SUMM بينظم تاسكاتك ويفكرك قبل ما أي معاد يقفل، عشان تقدم في الوقت الصح.",
-    briefEn: "Save the opportunities you like and track their deadlines in one place. SUMM organizes your tasks and reminds you before anything closes, so you apply on time.",
+    nameAr: "وبينظم وقتك وتاسكاتك",
+    nameEn: "And organizes your time and tasks",
+    briefAr:
+      "احفظ الفرص اللي عجبتك وتابع مواعيدها النهائية في مكان واحد. SUMM بينظم تاسكاتك ويفكرك قبل ما أي معاد يقفل، عشان تقدم في الوقت الصح.",
+    briefEn:
+      "Save the opportunities you like and track their deadlines in one place. SUMM organizes your tasks and reminds you before anything closes, so you apply on time.",
     featureAr: "تاسكات ومواعيد وتذكير قبل القفل",
     featureEn: "Tasks, deadlines, and closing reminders",
-    tile: "from-violet-700 to-violet-950",
   },
   {
     kind: "ministry",
-    nameAr: "بوابة مصر الرقمية",
-    nameEn: "Digital Egypt",
-    briefAr: "بوابة رسمية بتجمع الخدمات الحكومية في مكان واحد. تقدر تخلص معاملاتك أونلاين من موبايلك، وتتابع طلباتك خطوة بخطوة، من غير طوابير ولا لف على المكاتب.",
-    briefEn: "An official portal gathering government services in one place. Finish your transactions online from your phone and track every request step by step, with no queues or office visits.",
-    featureAr: "من غير طوابير ولا مكاتب",
-    featureEn: "No queues, no offices",
-    tile: "from-violet-600 to-violet-800",
-    site: "https://digital.gov.eg",
-  },
-  {
-    kind: "ministry",
-    nameAr: "وزارة التربية والتعليم",
-    nameEn: "Ministry of Education",
-    briefAr: "الموقع الرسمي لوزارة التربية والتعليم. هتلاقي عليه أخبار المدارس والامتحانات والمنصات التعليمية المعتمدة، وكل قرار جديد بيوصلك من المصدر نفسه قبل أي حد.",
-    briefEn: "The official Ministry of Education site. Find school and exam news plus approved learning platforms, with every new decision straight from the source.",
-    featureAr: "أخبار وامتحانات من المصدر",
-    featureEn: "News and exams from the source",
-    tile: "from-teal-500 to-teal-700",
-    site: "https://moe.gov.eg",
-  },
-  {
-    kind: "ministry",
-    nameAr: "وزارة التعليم العالي",
-    nameEn: "Ministry of Higher Education",
-    briefAr: "الموقع الرسمي لوزارة التعليم العالي والبحث العلمي. عليه خدمات الجامعات والتنسيق والمنح والبعثات، وكل ما يهم طالب الجامعة من مصدر رسمي موثوق.",
-    briefEn: "The official higher-education ministry site. University services, admission, grants, and missions — everything a university student needs from a trusted source.",
-    featureAr: "تنسيق ومنح وبعثات",
-    featureEn: "Admission, grants, and missions",
-    tile: "from-violet-700 to-teal-600",
-    site: "https://mohesr.gov.eg",
-  },
-  {
-    kind: "ministry",
-    nameAr: "تطبيقات الوزارات",
-    nameEn: "Ministry apps",
-    briefAr: "دليل SUMM للتطبيقات الوزارية الرسمية. جمعناها ورتبناها حسب مرحلتك بالضبط، عشان توصل للتطبيق الصح بسرعة من غير ما تدور في مواقع كتير وتتلخبط.",
-    briefEn: "SUMM directory of official ministry apps, gathered and sorted for your exact stage so you reach the right app fast without searching many sites.",
-    featureAr: "مرتبة حسب مرحلتك بالضبط",
-    featureEn: "Sorted for your exact stage",
-    tile: "from-violet-500 to-violet-700",
+    nameAr: "وبيجمعلك التطبيقات الوزارية",
+    nameEn: "And gathers ministry apps for you",
+    briefAr:
+      "مصر الرقمية والتربية والتعليم والتعليم العالي والتنسيق والشباب والرياضة وغيرها، كلها رسمية ومرتبة حسب مرحلتك عشان توصل للتطبيق الصح بسرعة.",
+    briefEn:
+      "Digital Egypt, Education, Higher Education, Admission, Youth & Sports, and more — all official and sorted for your stage so you reach the right app fast.",
+    featureAr: "تطبيقات رسمية في مكان واحد",
+    featureEn: "Official apps in one place",
+    logos: MINISTRY_LOGOS,
   },
   {
     kind: "helpful",
-    nameAr: "تطبيقات هتساعدك",
-    nameEn: "Apps that help you",
-    briefAr: "تطبيقات مجانية مختارة تساعدك تذاكر وتنظم وقتك وتطور مهاراتك. كل تطبيق مناسب لقسمك وكليتك، وشرحه بسيط عشان تبدأ تستخدمه على طول.",
-    briefEn: "Hand-picked free apps to study, organize your time, and build skills. Each one matches your track and faculty, explained simply so you can start right away.",
-    featureAr: "مناسبة لقسمك وكليتك",
-    featureEn: "Matched to your track and faculty",
-    tile: "from-teal-400 to-violet-600",
-  },
-  {
-    kind: "helpful",
-    nameAr: "مهارة-تك",
-    nameEn: "Mahara-Tech",
-    briefAr: "منصة معهد تكنولوجيا المعلومات للتعلم أونلاين. كورسات مجانية في البرمجة والتصميم والتسويق ومجالات تقنية كتير، تتعلمها على مهلك ومن أي مكان.",
-    briefEn: "The IT Institute online learning platform. Free courses in programming, design, marketing, and many tech fields, at your own pace from anywhere.",
-    featureAr: "من معهد تكنولوجيا المعلومات",
-    featureEn: "From the IT Institute",
-    tile: "from-violet-800 to-violet-950",
-    site: "https://maharatech.gov.eg",
+    nameAr: "وبيجمعلك تطبيقات هتساعدك مجانًا",
+    nameEn: "And gathers free apps that help you",
+    briefAr:
+      "بنك المعرفة وذاكر ومدرستنا بلس وإدراك وخان أكاديمي ورواق ومهارة-تك وغيرها. تطبيقات ومنصات مجانية تذاكر وتطور مهاراتك منها، وكلها متجمعة ومرتبة ليك.",
+    briefEn:
+      "EKB, Zaker, Madrasetna Plus, Edraak, Khan Academy, Rwaq, Mahara-Tech, and more. Free apps and platforms to study and build skills, gathered and sorted for you.",
+    featureAr: "تسجيل واستخدام مجاني",
+    featureEn: "Free to join and use",
+    logos: HELPFUL_LOGOS,
   },
 ];
 
 const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
   summ: { ar: "SUMM بيعملك إيه", en: "What SUMM does for you" },
-  ministry: { ar: "تطبيق وزاري رسمي", en: "Official ministry app" },
-  helpful: { ar: "هيساعدك في دراستك", en: "Helps your studies" },
+  ministry: { ar: "تطبيقات وزارية رسمية", en: "Official ministry apps" },
+  helpful: { ar: "تطبيقات مجانية هتساعدك", en: "Free apps that help you" },
 };
 
 function KindIcon({ kind }: { kind: SlideKind }) {
@@ -159,20 +147,50 @@ function KindIcon({ kind }: { kind: SlideKind }) {
   );
 }
 
+function LogoTile({ app }: { app: AppLogo }) {
+  const { tr } = useLanguage();
+  const [logoOk, setLogoOk] = useState(true);
+  const logo = officialFaviconUrl(app.site);
+  const name = tr(app.nameAr, app.nameEn);
+
+  return (
+    <li className="flex min-w-0 flex-col items-center gap-1.5 rounded-2xl bg-white/10 px-1 py-2 ring-1 ring-white/10">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm">
+        {logo && logoOk ? (
+          // Official-domain favicons are the apps' real logos.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logo}
+            alt=""
+            width={32}
+            height={32}
+            className="h-8 w-8 object-contain"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            decoding="async"
+            onError={() => setLogoOk(false)}
+          />
+        ) : (
+          <span aria-hidden="true" className="text-base font-extrabold text-violet-800">
+            {logoInitial(name)}
+          </span>
+        )}
+      </span>
+      <span className="line-clamp-2 min-h-7 max-w-full break-words text-center text-[10.5px] font-bold leading-3.5 text-violet-50">
+        {name}
+      </span>
+    </li>
+  );
+}
+
 export function HeroCarousel() {
   const { tr } = useLanguage();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [logoOk, setLogoOk] = useState(true);
   const touchX = useRef<number | null>(null);
 
   const slide = SLIDES[index % SLIDES.length];
   const name = tr(slide.nameAr, slide.nameEn);
-  const logo = slide.site ? officialFaviconUrl(slide.site) : null;
-
-  useEffect(() => {
-    setLogoOk(true);
-  }, [slide]);
 
   useEffect(() => {
     if (paused || SLIDES.length < 2) return;
@@ -187,7 +205,7 @@ export function HeroCarousel() {
   return (
     <figure data-summ-hero-video className="mx-auto box-border w-full max-w-[430px] min-w-0">
       <div
-        className="relative overflow-hidden rounded-[1.6rem] bg-gradient-to-br from-violet-950 via-violet-800 to-teal-700 p-2.5 shadow-lg"
+        className="relative overflow-hidden rounded-[1.6rem] bg-[#24136f] p-2.5 shadow-lg ring-1 ring-violet-950/20"
         onPointerDown={(event) => {
           setPaused(true);
           touchX.current = event.clientX;
@@ -212,46 +230,39 @@ export function HeroCarousel() {
         onBlur={() => setPaused(false)}
       >
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-16 start-[-3rem] h-40 w-40 rounded-full bg-teal-300/30 blur-3xl"
-        />
-        <div
           key={index}
-          className="summ-enter relative rounded-[1.25rem] bg-white px-4 py-4"
+          className="summ-enter relative rounded-[1.25rem] bg-[#24136f] px-4 py-4 ring-1 ring-white/10"
         >
           <div className="flex items-center gap-3">
-            <span
-              className={`flex h-16 w-16 shrink-0 sm:h-[72px] sm:w-[72px] items-center justify-center overflow-hidden rounded-[1.35rem] bg-gradient-to-br ${slide.tile} shadow-md ring-1 ring-black/5`}
-            >
-              {logo && logoOk ? (
-                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={logo}
-                    alt=""
-                    className="h-11 w-11 object-contain"
-                    onError={() => setLogoOk(false)}
-                  />
-                </span>
-              ) : (
-                <KindIcon kind={slide.kind} />
-              )}
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[1.35rem] bg-white/10 shadow-md ring-1 ring-white/15 sm:h-[72px] sm:w-[72px]">
+              <KindIcon kind={slide.kind} />
             </span>
             <div className="min-w-0">
-              <span className="inline-block max-w-full break-words rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-extrabold text-violet-800">
+              <span className="inline-block max-w-full break-words rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold text-teal-200 ring-1 ring-white/10">
                 {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
               </span>
-              <p className="mt-1.5 break-words text-[21px] font-extrabold leading-7 text-slate-950">
+              <p className="mt-1.5 break-words text-[21px] font-extrabold leading-7 text-white">
                 {name}
               </p>
             </div>
           </div>
 
-          <p className="mt-3 break-words text-[14px] font-medium leading-7 sm:text-[14.5px] text-slate-600">
+          <p className="mt-3 break-words text-[14px] font-medium leading-7 text-violet-100/90 sm:text-[14.5px]">
             {tr(slide.briefAr, slide.briefEn)}
           </p>
 
-          <p className="mt-3 inline-flex max-w-full flex-wrap items-center gap-1.5 break-words rounded-full bg-teal-500/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-800">
+          {slide.logos && (
+            <ul
+              aria-label={tr("أمثلة من التطبيقات المتجمعة", "Examples of the gathered apps")}
+              className="mt-3 grid grid-cols-4 gap-2"
+            >
+              {slide.logos.map((app) => (
+                <LogoTile key={app.site} app={app} />
+              ))}
+            </ul>
+          )}
+
+          <p className="mt-3 inline-flex max-w-full flex-wrap items-center gap-1.5 break-words rounded-full bg-teal-400/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-100 ring-1 ring-teal-300/20">
             <svg
               aria-hidden="true"
               viewBox="0 0 20 20"

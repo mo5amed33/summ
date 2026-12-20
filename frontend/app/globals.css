@@ -587,3 +587,38 @@ input:not([type="checkbox"]):not([type="radio"]),select,textarea{min-height:44px
 .dark .text-blue-700,.dark .text-blue-800,.dark .text-blue-900{color:#93c5fd}
 .dark .text-teal-900,.dark .text-emerald-950{color:var(--accent)}
 .dark .bg-amber-500{background-color:#b45309}
+
+/* Dark-mode completion pass: cover the remaining palette utilities and
+   interaction variants used across the site (disabled/hover/focus states
+   and the darkest text shades) so no control falls back to a light fill
+   or near-black text on a dark surface. */
+.dark .bg-slate-200{background-color:#2a3a63}
+.dark .bg-slate-700{background-color:#33477a}
+.dark .bg-slate-50\/60{background-color:color-mix(in srgb,var(--surface-muted) 60%,transparent)}
+.dark .bg-amber-300{background-color:#8a5a1d}
+.dark .text-slate-950{color:var(--ink)}
+.dark .text-amber-950{color:var(--warning)}
+.dark .text-red-950{color:var(--danger)}
+.dark .text-sky-950{color:#7dd3fc}
+.dark .text-teal-600{color:var(--accent)}
+.dark .border-amber-400,.dark .border-amber-500,.dark .border-amber-700{border-color:#9a6224}
+.dark .hover\:text-violet-700:hover{color:var(--brand-strong)}
+.dark .hover\:bg-violet-800:hover{background-color:#4c3a9e}
+.dark .focus\:ring-red-100:focus{--tw-ring-color:var(--danger-soft)}
+.dark .focus-visible\:ring-violet-600:focus-visible{--tw-ring-color:var(--brand)}
+.dark .ring-amber-500{--tw-ring-color:#d97706}
+.dark .ring-violet-700{--tw-ring-color:var(--brand)}
+.dark .ring-black\/5{--tw-ring-color:rgb(255 255 255/.12)}
+.dark .disabled\:bg-slate-100:disabled,
+.dark .disabled\:bg-slate-200:disabled,
+.dark .disabled\:hover\:bg-slate-100:disabled:hover,
+.dark .disabled\:hover\:bg-slate-200:disabled:hover{background-color:#223258}
+.dark .disabled\:text-slate-500:disabled,
+.dark .disabled\:text-slate-600:disabled,
+.dark .disabled\:text-slate-700:disabled{color:#93a3c4}
+.dark .disabled\:border-slate-300:disabled{border-color:var(--border)}
+/* Directory logos: keep a light tile behind the real logo so dark marks
+   stay visible instead of sinking into the dark surface remap. */
+.dark img.bg-white{background-color:#f4f6fd}
+/* Native scrollbars and overscroll follow the theme too. */
+.dark{scrollbar-color:#33477a var(--background)}
