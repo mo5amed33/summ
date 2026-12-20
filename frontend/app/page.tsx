@@ -202,7 +202,7 @@ export default function HomePage() {
             ) : (
               <Link
                 href="/signup"
-                className="summ-register-cta inline-flex min-h-12 items-center justify-center rounded-full px-7 py-2.5 text-base"
+                className="summ-register-cta inline-flex min-h-14 items-center justify-center rounded-full px-10 py-3 text-lg"
               >
                 {tr("سجّل الآن", "Register now")}
               </Link>

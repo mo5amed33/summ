@@ -3,13 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { logoInitial, officialFaviconUrl } from "@/lib/logos";
+import { SummMark } from "@/components/summ-logo";
 
 /**
- * Live interactive hero screen: a large, realistic phone mockup that
- * auto-rotates simple explanations of the apps available on SUMM
- * (ministry apps and helpful apps only). No stage tabs and no open
- * button — it is a showcase, not navigation. Rotation pauses on
- * touch, hover, focus, and reduced-motion; swipe and dots still work.
+ * Live interactive hero screen, redesigned as a clean showcase:
+ * a large realistic phone on a SUMM-branded stage, one app per
+ * slide — big logo, name, one short line, one feature. No stage
+ * tabs and no open button; it explains, it does not navigate.
+ * Auto-rotates, pauses on touch/hover/focus/reduced-motion,
+ * swipe and dots still work. The register CTA lives directly
+ * under it in app/page.tsx.
  */
 
 type SlideKind = "ministry" | "helpful";
@@ -20,6 +23,10 @@ type Slide = {
   nameEn: string;
   briefAr: string;
   briefEn: string;
+  featureAr: string;
+  featureEn: string;
+  /** Tile gradient (Tailwind classes) tinting the big logo. */
+  tile: string;
   /** Official site, used only to fetch the real logo (favicon). */
   site?: string;
 };
@@ -29,53 +36,71 @@ const SLIDES: Slide[] = [
     kind: "ministry",
     nameAr: "بوابة مصر الرقمية",
     nameEn: "Digital Egypt",
-    briefAr: "خدمات حكومية رسمية أونلاين من مكان واحد، من غير ما تلف على مكاتب.",
-    briefEn: "Official government services online, in one place.",
+    briefAr: "بوابة رسمية بتجمع الخدمات الحكومية في مكان واحد. تقدر تخلص معاملاتك أونلاين من موبايلك، وتتابع طلباتك خطوة بخطوة، من غير طوابير ولا لف على المكاتب.",
+    briefEn: "An official portal gathering government services in one place. Finish your transactions online from your phone and track every request step by step, with no queues or office visits.",
+    featureAr: "من غير طوابير ولا مكاتب",
+    featureEn: "No queues, no offices",
+    tile: "from-violet-600 to-violet-800",
     site: "https://digital.gov.eg",
   },
   {
     kind: "ministry",
     nameAr: "وزارة التربية والتعليم",
     nameEn: "Ministry of Education",
-    briefAr: "أخبار ومنصات التعليم قبل الجامعي الرسمية للطلاب وأولياء الأمور.",
-    briefEn: "Official pre-university education news and platforms.",
+    briefAr: "الموقع الرسمي لوزارة التربية والتعليم. هتلاقي عليه أخبار المدارس والامتحانات والمنصات التعليمية المعتمدة، وكل قرار جديد بيوصلك من المصدر نفسه قبل أي حد.",
+    briefEn: "The official Ministry of Education site. Find school and exam news plus approved learning platforms, with every new decision straight from the source.",
+    featureAr: "أخبار وامتحانات من المصدر",
+    featureEn: "News and exams from the source",
+    tile: "from-teal-500 to-teal-700",
     site: "https://moe.gov.eg",
   },
   {
     kind: "ministry",
     nameAr: "وزارة التعليم العالي",
     nameEn: "Ministry of Higher Education",
-    briefAr: "خدمات الجامعات والبحث العلمي الرسمية لطلاب الجامعة.",
-    briefEn: "Official university and research services.",
+    briefAr: "الموقع الرسمي لوزارة التعليم العالي والبحث العلمي. عليه خدمات الجامعات والتنسيق والمنح والبعثات، وكل ما يهم طالب الجامعة من مصدر رسمي موثوق.",
+    briefEn: "The official higher-education ministry site. University services, admission, grants, and missions — everything a university student needs from a trusted source.",
+    featureAr: "تنسيق ومنح وبعثات",
+    featureEn: "Admission, grants, and missions",
+    tile: "from-violet-700 to-teal-600",
     site: "https://mohesr.gov.eg",
   },
   {
     kind: "ministry",
-    nameAr: "تطبيقات الوزارات على SUMM",
-    nameEn: "Ministry apps on SUMM",
-    briefAr: "دليل التطبيقات الرسمية المناسبة لمرحلتك بالضبط، مرتبة في مكان واحد.",
-    briefEn: "Official apps matched to your exact stage, in one directory.",
+    nameAr: "تطبيقات الوزارات",
+    nameEn: "Ministry apps",
+    briefAr: "دليل SUMM للتطبيقات الوزارية الرسمية. جمعناها ورتبناها حسب مرحلتك بالضبط، عشان توصل للتطبيق الصح بسرعة من غير ما تدور في مواقع كتير وتتلخبط.",
+    briefEn: "SUMM directory of official ministry apps, gathered and sorted for your exact stage so you reach the right app fast without searching many sites.",
+    featureAr: "مرتبة حسب مرحلتك بالضبط",
+    featureEn: "Sorted for your exact stage",
+    tile: "from-violet-500 to-violet-700",
   },
   {
     kind: "helpful",
     nameAr: "تطبيقات هتساعدك",
     nameEn: "Apps that help you",
-    briefAr: "أدوات مجانية للتعلم والتنظيم مناسبة لقسمك وكليتك.",
-    briefEn: "Free learning and productivity tools for your track.",
+    briefAr: "تطبيقات مجانية مختارة تساعدك تذاكر وتنظم وقتك وتطور مهاراتك. كل تطبيق مناسب لقسمك وكليتك، وشرحه بسيط عشان تبدأ تستخدمه على طول.",
+    briefEn: "Hand-picked free apps to study, organize your time, and build skills. Each one matches your track and faculty, explained simply so you can start right away.",
+    featureAr: "مناسبة لقسمك وكليتك",
+    featureEn: "Matched to your track and faculty",
+    tile: "from-teal-400 to-violet-600",
   },
   {
     kind: "helpful",
     nameAr: "مهارة-تك",
     nameEn: "Mahara-Tech",
-    briefAr: "كورسات مجانية من معهد تكنولوجيا المعلومات في مجالات تقنية كتير.",
-    briefEn: "Free courses from the Information Technology Institute.",
+    briefAr: "منصة معهد تكنولوجيا المعلومات للتعلم أونلاين. كورسات مجانية في البرمجة والتصميم والتسويق ومجالات تقنية كتير، تتعلمها على مهلك ومن أي مكان.",
+    briefEn: "The IT Institute online learning platform. Free courses in programming, design, marketing, and many tech fields, at your own pace from anywhere.",
+    featureAr: "من معهد تكنولوجيا المعلومات",
+    featureEn: "From the IT Institute",
+    tile: "from-violet-800 to-violet-950",
     site: "https://maharatech.gov.eg",
   },
 ];
 
 const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
-  ministry: { ar: "تطبيق وزاري", en: "Ministry app" },
-  helpful: { ar: "هيساعدك", en: "Helpful app" },
+  ministry: { ar: "تطبيق وزاري رسمي", en: "Official ministry app" },
+  helpful: { ar: "هيساعدك في دراستك", en: "Helps your studies" },
 };
 
 export function HeroCarousel() {
@@ -86,6 +111,8 @@ export function HeroCarousel() {
   const touchX = useRef<number | null>(null);
 
   const slide = SLIDES[index % SLIDES.length];
+  const name = tr(slide.nameAr, slide.nameEn);
+  const logo = slide.site ? officialFaviconUrl(slide.site) : null;
 
   useEffect(() => {
     setLogoOk(true);
@@ -96,184 +123,178 @@ export function HeroCarousel() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(
       () => setIndex((current) => (current + 1) % SLIDES.length),
-      4000,
+      3500,
     );
     return () => window.clearInterval(timer);
   }, [paused]);
 
-  const name = tr(slide.nameAr, slide.nameEn);
-  const logo = slide.site ? officialFaviconUrl(slide.site) : null;
-  const upcoming = [1, 2].map(
-    (offset) => SLIDES[(index + offset) % SLIDES.length],
-  );
-
   return (
     <figure data-summ-hero-video className="min-w-0">
-      {/* Realistic phone mockup, deliberately large: it is the first
-          thing on the homepage. */}
-      <div
-        className="relative mx-auto w-[min(94vw,430px)] rounded-[3rem] border border-slate-700 bg-slate-950 p-2.5 shadow-2xl"
-        onPointerDown={(event) => {
-          setPaused(true);
-          touchX.current = event.clientX;
-        }}
-        onPointerUp={(event) => {
-          if (touchX.current !== null) {
-            const delta = event.clientX - touchX.current;
-            if (Math.abs(delta) > 40) {
-              setIndex(
-                (current) =>
-                  (current + (delta > 0 ? -1 : 1) + SLIDES.length) %
-                  SLIDES.length,
-              );
+      {/* SUMM-branded stage behind the phone */}
+      <div className="relative mx-auto max-w-xl overflow-hidden rounded-[2rem] bg-gradient-to-b from-violet-950 via-violet-900 to-violet-700 px-4 pb-8 pt-10 shadow-xl sm:px-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 start-[-4rem] h-72 w-72 rounded-full bg-teal-400/30 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-28 end-[-4rem] h-80 w-80 rounded-full bg-violet-400/40 blur-3xl"
+        />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 200 200"
+          className="pointer-events-none absolute -top-16 end-[-3rem] h-56 w-56 text-white opacity-10"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
+        >
+          <circle cx="100" cy="100" r="92" />
+          <circle cx="100" cy="100" r="64" />
+          <circle cx="100" cy="100" r="36" />
+        </svg>
+
+        <p className="relative text-center text-[15px] font-extrabold text-teal-200">
+          {tr("تطبيقات موجودة على SUMM", "Apps available on SUMM")}
+        </p>
+        <p className="relative mt-1 text-center text-2xl font-extrabold leading-9 text-white sm:text-[28px]">
+          {tr("كل تطبيق، وشرحه في ثواني", "Every app, explained in seconds")}
+        </p>
+
+        {/* Realistic phone, deliberately large */}
+        <div
+          className="relative mx-auto mt-7 w-[min(94vw,520px)] rounded-[2.2rem] bg-slate-950 p-[10px] shadow-[0_35px_70px_-20px_rgba(0,0,0,0.65)] ring-1 ring-white/20"
+          onPointerDown={(event) => {
+            setPaused(true);
+            touchX.current = event.clientX;
+          }}
+          onPointerUp={(event) => {
+            if (touchX.current !== null) {
+              const delta = event.clientX - touchX.current;
+              if (Math.abs(delta) > 40) {
+                setIndex(
+                  (current) =>
+                    (current + (delta > 0 ? -1 : 1) + SLIDES.length) %
+                    SLIDES.length,
+                );
+              }
             }
-          }
-          touchX.current = null;
-        }}
-        onPointerLeave={() => setPaused(false)}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
-        onFocus={() => setPaused(true)}
-        onBlur={() => setPaused(false)}
-      >
-        {/* Side buttons */}
-        <span
-          aria-hidden="true"
-          className="absolute -end-[3px] top-28 h-16 w-[3px] rounded bg-slate-700"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute -start-[3px] top-24 h-10 w-[3px] rounded bg-slate-700"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute -start-[3px] top-36 h-10 w-[3px] rounded bg-slate-700"
-        />
-
-        <div className="relative flex h-[min(80vh,720px)] min-h-[560px] w-full flex-col overflow-hidden rounded-[2.6rem] bg-gradient-to-b from-violet-800 via-slate-950 to-slate-950 text-white">
-          {/* Notch + status bar */}
-          <div
+            touchX.current = null;
+          }}
+          onPointerLeave={() => setPaused(false)}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={() => setPaused(false)}
+        >
+          {/* Side buttons */}
+          <span
             aria-hidden="true"
-            className="absolute left-1/2 top-2 z-10 h-6 w-28 -translate-x-1/2 rounded-full bg-black"
+            className="absolute -end-[3px] top-32 h-20 w-[3px] rounded bg-slate-800"
           />
-          <div
+          <span
             aria-hidden="true"
-            className="flex items-center justify-between px-6 pt-3 text-[12px] font-bold text-white/90"
-            dir="ltr"
-          >
-            <span>9:41</span>
-            <span className="flex items-center gap-1.5">
-              <span className="flex items-end gap-[2px]">
-                {[4, 6, 8, 10].map((height) => (
-                  <span
-                    key={height}
-                    className="w-[3px] rounded bg-white/90"
-                    style={{ height }}
-                  />
-                ))}
-              </span>
-              <span className="ms-1 inline-block h-3 w-6 rounded-[4px] border border-white/70 p-[2px]">
-                <span className="block h-full w-3/4 rounded-[2px] bg-white/90" />
-              </span>
-            </span>
-          </div>
+            className="absolute -start-[3px] top-28 h-12 w-[3px] rounded bg-slate-800"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute -start-[3px] top-44 h-12 w-[3px] rounded bg-slate-800"
+          />
 
-          {/* App header inside the phone */}
-          <div className="px-5 pt-5">
-            <p className="text-[13px] font-bold text-violet-200">
-              {tr("تطبيقات موجودة على SUMM", "Apps available on SUMM")}
-            </p>
-            <p className="mt-1 text-xl font-extrabold leading-7">
-              {tr("كل تطبيق، وشرحه ببساطة", "Every app, explained simply")}
-            </p>
+          <div className="relative flex aspect-[4/4.6] w-full flex-col overflow-hidden rounded-[1.9rem] sm:aspect-[4/3.9] bg-gradient-to-b from-violet-50 via-white to-teal-50">
+            {/* Dynamic island + status bar */}
             <div
               aria-hidden="true"
-              className="mt-3 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2.5 text-[13px] text-white/60"
+              className="absolute left-1/2 top-2.5 z-10 h-[26px] w-24 -translate-x-1/2 rounded-full bg-black"
+            />
+            <div
+              aria-hidden="true"
+              className="flex items-center justify-between px-7 pt-3.5 text-[13px] font-bold text-slate-900"
+              dir="ltr"
             >
-              <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-white/50" />
-              {tr("دوّر على تطبيق…", "Search for an app…")}
+              <span>9:41</span>
+              <span className="flex items-center gap-1.5">
+                <span className="flex items-end gap-[2px]">
+                  {[4, 6, 8, 10].map((height) => (
+                    <span
+                      key={height}
+                      className="w-[3px] rounded bg-slate-900"
+                      style={{ height }}
+                    />
+                  ))}
+                </span>
+                <span className="ms-1 inline-block h-3 w-6 rounded-[4px] border border-slate-900/60 p-[2px]">
+                  <span className="block h-full w-3/4 rounded-[2px] bg-slate-900" />
+                </span>
+              </span>
             </div>
-          </div>
 
-          {/* Current app, explained simply */}
-          <div
-            key={index}
-            className="summ-enter mx-4 mt-5 rounded-[1.6rem] bg-white p-5 text-slate-900 shadow-lg"
-          >
-            <span className="inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-[12px] font-bold text-violet-800">
-              {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
-            </span>
-            <div className="mt-4 flex items-center gap-3.5">
-              <span className="flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center overflow-hidden rounded-[1.3rem] bg-violet-50 text-2xl font-extrabold text-violet-800 ring-1 ring-slate-200">
+            {/* SUMM header inside the phone */}
+            <div className="mt-4 flex items-center gap-2 px-5">
+              <SummMark className="h-7 w-7" />
+              <span className="text-[15px] font-extrabold text-slate-900">
+                SUMM
+              </span>
+              <span className="ms-auto rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-extrabold text-teal-800">
+                {tr("مجاني", "Free")}
+              </span>
+            </div>
+
+            {/* One app per slide: big logo, name, one line, one feature */}
+            <div
+              key={index}
+              className="summ-enter flex flex-1 flex-col items-center justify-center px-6 text-center"
+            >
+              <span
+                className={`flex h-28 w-28 items-center justify-center overflow-hidden rounded-[2.4rem] bg-gradient-to-br ${slide.tile} shadow-[0_20px_40px_-12px_rgba(69,39,214,0.55)] ring-1 ring-black/5`}
+              >
                 {logo && logoOk ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={logo}
-                    alt=""
-                    className="h-11 w-11 object-contain"
-                    onError={() => setLogoOk(false)}
-                  />
+                  <span className="flex h-20 w-20 items-center justify-center rounded-[1.8rem] bg-white shadow-inner">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={logo}
+                      alt=""
+                      className="h-16 w-16 object-contain"
+                      onError={() => setLogoOk(false)}
+                    />
+                  </span>
                 ) : (
-                  logoInitial(name)
+                  <span className="text-6xl font-extrabold text-white">
+                    {logoInitial(name)}
+                  </span>
                 )}
               </span>
-              <p className="min-w-0 break-words text-[22px] font-extrabold leading-8">
+
+              <span className="mt-6 inline-block rounded-full bg-violet-100 px-3 py-1 text-[12px] font-extrabold text-violet-800">
+                {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
+              </span>
+              <p className="mt-3 break-words text-[30px] font-extrabold leading-[2.6rem] text-slate-950">
                 {name}
               </p>
+              <p className="mt-3 max-w-md break-words text-[16.5px] font-medium leading-8 text-slate-600">
+                {tr(slide.briefAr, slide.briefEn)}
+              </p>
+              <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-teal-500/15 px-4 py-2 text-[14px] font-extrabold text-teal-800">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 10.5 8 14.5 16 5.5" />
+                </svg>
+                {tr(slide.featureAr, slide.featureEn)}
+              </p>
             </div>
-            <p className="mt-3 break-words text-[15px] leading-7 text-slate-600">
-              {tr(slide.briefAr, slide.briefEn)}
-            </p>
-          </div>
 
-          {/* Next apps peek, like a real app list */}
-          <div aria-hidden="true" className="mx-4 mt-3 space-y-2">
-            {upcoming.map((item) => (
-              <div
-                key={item.nameEn}
-                className="flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-sm font-extrabold">
-                  {logoInitial(tr(item.nameAr, item.nameEn))}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[14px] font-bold">
-                    {tr(item.nameAr, item.nameEn)}
-                  </span>
-                  <span className="block truncate text-[12px] text-white/60">
-                    {tr(KIND_LABELS[item.kind].ar, KIND_LABELS[item.kind].en)}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-auto px-5 pb-5 pt-4">
-            <div className="flex items-center justify-center gap-1.5">
-              {SLIDES.map((item, dotIndex) => (
-                <button
-                  key={item.nameEn}
-                  type="button"
-                  aria-label={tr(item.nameAr, item.nameEn)}
-                  aria-current={dotIndex === index % SLIDES.length || undefined}
-                  onClick={() => setIndex(dotIndex)}
-                  className={`h-2.5 rounded-full transition-all ${
-                    dotIndex === index % SLIDES.length
-                      ? "w-6 bg-white"
-                      : "w-2.5 bg-white/40 hover:bg-white/70"
-                  }`}
-                />
-              ))}
-            </div>
-            {/* Home indicator */}
-            <div
-              aria-hidden="true"
-              className="mx-auto mt-4 h-1.5 w-32 rounded-full bg-white/70"
-            />
           </div>
         </div>
       </div>
-      <figcaption className="mt-3 text-center text-[13px] font-bold text-slate-600">
+
+      <figcaption className="mt-4 text-center text-[14px] font-extrabold text-slate-700">
         {tr(
           "SUMM — فرصتك الجاية مش هتضيع منك",
           "SUMM — your next opportunity won't pass you by",
