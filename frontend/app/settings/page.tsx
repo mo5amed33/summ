@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   ChoiceCards,
@@ -20,6 +20,7 @@ import { ProfileSegmentSummary } from "@/components/profile-segment-summary";
 import { PersonalDetails } from "@/components/personal-details";
 import { AchievementBadges } from "@/components/achievement-badges";
 import { NewsletterPreference } from "@/components/newsletter-preference";
+import { PrivacyDataControls } from "@/components/privacy-data-controls";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
@@ -57,6 +58,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error" | "success">("info");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadedForRef = useRef<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [personalOpen, setPersonalOpen] = useState(false);
   useEffect(() => {
@@ -84,6 +87,11 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!profile || !supabase) return;
+    // Reloading on every profile object change (e.g. after saving
+    // personal details) would flash the loading card and reset the
+    // reminder form the student may be editing.
+    if (loadedForRef.current === profile.id) return;
+    loadedForRef.current = profile.id;
     let active = true;
     async function load() {
       setLoading(true);
@@ -96,9 +104,12 @@ export default function SettingsPage() {
       ).catch(() => ({ data: null, error: new Error("timeout") }));
       if (!active) return;
       if (error) {
+        // Saving now would overwrite stored preferences with defaults.
+        setLoadFailed(true);
         setMessage(friendlyWorkspaceError(error, "تعذر تحميل إعدادات التذكير."));
         setMessageTone("error");
       } else {
+        setLoadFailed(false);
         const preferences = data as StudyReminderPreferences | null;
         setForm({
           timezone: preferences?.timezone ?? "Africa/Cairo",
@@ -122,6 +133,16 @@ export default function SettingsPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!profile || !supabase || saving) return;
+    if (loadFailed) {
+      setMessage(tr("إعداداتك الحالية ما اتحملتش، فالحفظ مقفول عشان ما نمسحش تفضيلاتك. حدّث الصفحة وحاول تاني.", "Your current settings did not load, so saving is blocked to avoid overwriting them. Refresh and try again."));
+      setMessageTone("error");
+      return;
+    }
+    if (form.daily_digest_enabled && !form.daily_digest_time) {
+      setMessage(tr("اختار وقت الملخص اليومي أو اقفله.", "Choose a daily summary time or turn it off."));
+      setMessageTone("error");
+      return;
+    }
 
     const hours = Number(form.remind_hours_before);
     if (!Number.isInteger(hours) || hours < 0 || hours > 720) {
@@ -150,7 +171,8 @@ export default function SettingsPage() {
     // onboarded profile still missing the mandatory institution name can
     // have its profiles UPDATE rejected by that constraint; the student's
     // reminder choices must not be lost because of it.
-    const preferencesResult = await supabase.from("study_reminder_preferences").upsert(
+    const preferencesResult = await withTimeout(
+      supabase.from("study_reminder_preferences").upsert(
       {
         user_id: profile.id,
         timezone: form.timezone,
@@ -163,8 +185,9 @@ export default function SettingsPage() {
         daily_digest_enabled: form.daily_digest_enabled,
         daily_digest_time: form.daily_digest_enabled ? form.daily_digest_time : null,
       },
-      { onConflict: "user_id" },
-    );
+        { onConflict: "user_id" },
+      ),
+    ).catch(() => ({ error: new Error("timeout") }));
     if (preferencesResult.error) {
       setSaving(false);
       setMessage(friendlyWorkspaceError(preferencesResult.error, "تعذر حفظ إعدادات التذكير."));
@@ -172,14 +195,16 @@ export default function SettingsPage() {
       return;
     }
 
-    const profileResult = await supabase
-      .from("profiles")
-      .update({
-        whatsapp_opt_in: false,
-        notification_channel: "email",
-        reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
-      })
-      .eq("id", profile.id);
+    const profileResult = await withTimeout(
+      supabase
+        .from("profiles")
+        .update({
+          whatsapp_opt_in: false,
+          notification_channel: "email",
+          reminder_days_before: Math.min(30, Math.ceil(hours / 24)),
+        })
+        .eq("id", profile.id),
+    ).catch(() => ({ error: new Error("timeout") }));
     setSaving(false);
     if (profileResult.error) {
       setMessage(
@@ -360,6 +385,11 @@ export default function SettingsPage() {
 
       {profile && (<CollapsibleSection icon="mail" tone="teal" title={tr("نشرة SUMM الأسبوعية (معاينة — الإرسال لسه ما بدأش)", "SUMM weekly newsletter (preview — sending not started yet)")}><NewsletterPreference userId={profile.id} /></CollapsibleSection>)}
       {profile && (<CollapsibleSection icon="award" tone="rose" title={tr("الشارات التحفيزية", "Motivational badges")}><AchievementBadges userId={profile.id} /></CollapsibleSection>)}
+      {profile && (
+        <CollapsibleSection icon="shield" tone="rose" title={tr("الخصوصية وبياناتي", "Privacy and my data")}>
+          <PrivacyDataControls userId={profile.id} email={profile.email} />
+        </CollapsibleSection>
+      )}
     </section>
   );
 }

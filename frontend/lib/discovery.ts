@@ -4,8 +4,11 @@ import {
   opportunityCategoryOptions,
   opportunityTrackOptions,
   type Stage,
-} from "@/lib/taxonomy";
-import { cairoDateKey } from "@/lib/dates";
+  governorateOptions,
+  // @ts-expect-error -- Node ESM tests need the explicit .ts extension; tsconfig has no allowImportingTsExtensions.
+} from "./taxonomy.ts";
+// @ts-expect-error -- Node ESM tests need the explicit .ts extension; tsconfig has no allowImportingTsExtensions.
+import { cairoDateKey } from "./dates.ts";
 import {
   candidateIsFree,
   candidateStatusBucket,
@@ -16,7 +19,8 @@ import {
   type CandidateComputedInput,
   type CandidatePileResult,
   type CandidateReviewPile,
-} from "@/lib/discovery-computed";
+// @ts-expect-error -- Node ESM tests need the explicit .ts extension; tsconfig has no allowImportingTsExtensions.
+} from "./discovery-computed.ts";
 
 export {
   candidateAgeLabel,
@@ -31,7 +35,8 @@ export {
   type CandidatePileResult,
   type CandidateReviewPile,
   type CandidateStatusBucket,
-} from "@/lib/discovery-computed";
+// @ts-expect-error -- Node ESM tests need the explicit .ts extension; tsconfig has no allowImportingTsExtensions.
+} from "./discovery-computed.ts";
 
 /**
  * Opportunity-discovery contract (admin review queue).
@@ -441,7 +446,8 @@ export type CandidateValidationError =
   | "source_url_required"
   | "source_url_invalid"
   | "application_url_required"
-  | "application_url_invalid";
+  | "application_url_invalid"
+  | "governorate_unknown";
 
 export const candidateValidationLabels: Record<
   CandidateValidationError,
@@ -493,6 +499,10 @@ export const candidateValidationLabels: Record<
   application_url_invalid: {
     ar: "رابط التقديم لازم يكون رابطًا صحيحًا يبدأ بـ https://.",
     en: "The application URL must be a valid https:// link.",
+  },
+  governorate_unknown: {
+    ar: "في محافظة مش معروفة في القائمة؛ امسحها واختار من القائمة عشان الفرصة توصل لطلابها.",
+    en: "An unknown governorate is selected; remove it and pick from the list so the opportunity reaches its students.",
   },
 };
 
@@ -571,6 +581,11 @@ export function validateCandidateDraft(
     !options.confirmExpired
   ) {
     errors.push("deadline_expired_unconfirmed");
+  }
+
+  const governorateValues = new Set(governorateOptions.map((option) => option.value));
+  if (draft.governorates.some((governorate) => !governorateValues.has(governorate))) {
+    errors.push("governorate_unknown");
   }
 
   if (!draft.sourceUrl.trim()) errors.push("source_url_required");
@@ -694,10 +709,10 @@ export function candidateOpportunityPayload(
         : description,
     category: pruned.category,
     stage: pruned.stage as Stage,
-    grades: pruned.grades,
-    education_systems: pruned.educationSystems,
-    tracks: pruned.stage === "youth" ? [] : pruned.tracks,
-    governorates: pruned.governorates,
+    grades: [...new Set(pruned.grades)],
+    education_systems: [...new Set(pruned.educationSystems)],
+    tracks: pruned.stage === "youth" ? [] : [...new Set(pruned.tracks)],
+    governorates: [...new Set(pruned.governorates)],
     deadline: pruned.deadline,
     application_url: pruned.applicationUrl.trim(),
     source_url: pruned.sourceUrl.trim(),
@@ -729,7 +744,8 @@ export function slugifySource(value: string) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/-+$/g, "");
 }
 
 const DOMAIN_PATTERN =
@@ -762,7 +778,8 @@ export type SourceValidationError =
   | "provider_required"
   | "url_invalid"
   | "domain_invalid"
-  | "frequency_invalid";
+  | "frequency_invalid"
+  | "domain_excludes_source";
 
 export const sourceValidationLabels: Record<SourceValidationError, BilingualLabel> = {
   slug_invalid: {
@@ -786,6 +803,10 @@ export const sourceValidationLabels: Record<SourceValidationError, BilingualLabe
     ar: "تكرار الفحص لازم يكون عدد ساعات صحيحًا من 1 إلى 720.",
     en: "Check frequency must be a whole number of hours from 1 to 720.",
   },
+  domain_excludes_source: {
+    ar: "النطاقات المسموحة مش شاملة نطاق رابط المصدر نفسه؛ المصدر كده مش هيتفحص أبدًا. ضيف نطاق الرابط أو سيب القائمة فاضية.",
+    en: "The allowed domains do not include the source URL's own host, so it could never be checked. Add the URL host or leave the list empty.",
+  },
 };
 
 export function validateSourceDraft(draft: DiscoverySourceDraft) {
@@ -800,9 +821,18 @@ export function validateSourceDraft(draft: DiscoverySourceDraft) {
   if (domains.some((domain) => !isValidDomain(domain))) {
     errors.push("domain_invalid");
   }
-  const frequency = Number(draft.frequencyHours);
+  const frequency = /^\d{1,3}$/.test(draft.frequencyHours.trim())
+    ? Number(draft.frequencyHours)
+    : NaN;
   if (!Number.isInteger(frequency) || frequency < 1 || frequency > 720) {
     errors.push("frequency_invalid");
+  }
+  if (domains.length > 0 && isHttpUrl(draft.url)) {
+    const host = new URL(draft.url.trim()).hostname.toLowerCase();
+    const covered = domains.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`),
+    );
+    if (!covered) errors.push("domain_excludes_source");
   }
   return errors;
 }
@@ -966,6 +996,53 @@ export const candidateWarningLabels: Record<string, BilingualLabel> = {
   possible_duplicate: {
     ar: "ممكن تكون مكررة لفرصة أو مرشحة موجودة؛ قارن قبل الاعتماد.",
     en: "Possible duplicate of an existing opportunity/candidate; compare first.",
+  },
+  // The backend writes ai_not_student_opportunity (not
+  // not_student_opportunity); both spellings are labelled so old and
+  // new rows explain themselves instead of falling back to generic.
+  ai_not_student_opportunity: {
+    ar: "الذكاء الاصطناعي شايف إنها مش فرصة طلاب أصلًا؛ راجعها قبل أي اعتماد.",
+    en: "AI judged this is not a student opportunity; review before approving.",
+  },
+  not_student_opportunity: {
+    ar: "مش فرصة طلاب أصلًا؛ راجعها قبل أي اعتماد.",
+    en: "Not a student opportunity; review before approving.",
+  },
+  paid_opportunity: {
+    ar: "في رسوم أو مقابل مادي؛ SUMM بيعرض الفرص المجانية بس.",
+    en: "There is a fee; SUMM only lists free opportunities.",
+  },
+  free_and_paid_conflict: {
+    ar: "المصدر بيقول مجانية ومدفوعة في نفس الوقت؛ اتأكد قبل الاعتماد.",
+    en: "The source says both free and paid; verify before approving.",
+  },
+  free_not_confirmed: {
+    ar: "المجانية مش مؤكدة صراحة في المصدر.",
+    en: "Free status is not explicitly confirmed in the source.",
+  },
+  old_or_report_content: {
+    ar: "محتوى قديم أو تقرير عن فعالية خلصت، مش فرصة مفتوحة غالبًا.",
+    en: "Old/report content about a finished event, likely not open.",
+  },
+  competing_deadlines: {
+    ar: "في أكتر من موعد نهائي متضارب في المصدر؛ حدّد الصح بنفسك.",
+    en: "The source has competing deadlines; pick the correct one yourself.",
+  },
+  stage_keyword_conflict: {
+    ar: "كلمات المرحلة في المصدر متضاربة؛ اتأكد من المرحلة قبل الاعتماد.",
+    en: "Stage keywords conflict in the source; verify the stage first.",
+  },
+  competing_stage_evidence: {
+    ar: "أدلة المرحلة متضاربة في المصدر؛ اتأكد منها قبل الاعتماد.",
+    en: "Stage evidence conflicts in the source; verify it first.",
+  },
+  targeting_inferred_unverified: {
+    ar: "الاستهداف مستنتج من العنوان/السياق ومش متحقق منه؛ راجعه.",
+    en: "Targeting was inferred from title/context and is unverified; review it.",
+  },
+  closed_registration: {
+    ar: "التسجيل مقفول حسب المصدر.",
+    en: "Registration is closed according to the source.",
   },
 };
 

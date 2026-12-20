@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
@@ -26,9 +27,11 @@ from app.domain.models import (
     ToolExecute,
     now,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.services.discovery import (
+    CATEGORIES,
+    GOVERNORATES,
     GRADES_BY_STAGE,
     SYSTEMS_BY_STAGE,
     TRACKS_BY_STAGE,
@@ -52,7 +55,7 @@ from app.services.assistant import (
     referenced_payload,
     validate_gemini_answer,
 )
-from app.services.gemini import generate_grounded_answer
+from app.services.gemini import GeminiResult, generate_grounded_answer
 from app.services.repository import Repository, RepositoryError, get_repository
 from app.services.whatsapp import extract_message_ids, valid_signature
 
@@ -117,6 +120,51 @@ async def discovery_hard_deadline(request: Request, call_next):
 
 def storage_unavailable(exc: RepositoryError) -> HTTPException:
     return HTTPException(status_code=503, detail="Storage is unavailable")
+
+
+# AI usage reservation. Counting before Gemini and recording after it
+# let parallel requests all pass the daily check and overshoot the
+# limit (and the repair retry doubled calls with no global ceiling).
+# The usage row is now written BEFORE the work it pays for, inside a
+# process-wide lock so check+reserve cannot interleave within this
+# worker; both helpers run in a thread (asyncio.to_thread) so the
+# sync repository never blocks the event loop. Cross-instance
+# atomicity would need a database RPC, which this change deliberately
+# does not add (no migration); the single-worker deployment is exact.
+_ai_reservation_lock = threading.Lock()
+
+
+def _reserve_ai_message(
+    repository: Repository, profile: Profile, current_settings: Settings
+) -> bool:
+    with _ai_reservation_lock:
+        if repository.usage_count_today(
+            profile.id, "ai_chat"
+        ) >= current_settings.ai_daily_message_limit:
+            return False
+        repository.usage(
+            profile.id, "ai_chat",
+            organization_id=profile.organization_id,
+            metadata={"reserved": True},
+        )
+        return True
+
+
+def _reserve_gemini_call(
+    repository: Repository, profile: Profile, current_settings: Settings
+) -> bool:
+    """Reserve one assistant Gemini call against the global daily cap."""
+    with _ai_reservation_lock:
+        total_today = getattr(repository, "usage_total_today", None)
+        used = total_today("ai_gemini_call") if total_today else 0
+        if used >= current_settings.ai_daily_total_limit:
+            return False
+        repository.usage(
+            profile.id, "ai_gemini_call",
+            organization_id=profile.organization_id,
+            metadata={"reserved": True},
+        )
+        return True
 
 
 @app.get("/health")
@@ -282,6 +330,53 @@ def create_opportunity(
         raise storage_unavailable(exc) from exc
     if not allowed:
         raise HTTPException(status_code=403, detail="Provider owner/editor membership required")
+    # Taxonomy + deadline gate: an admin/provider payload with invented
+    # grades/systems/tracks/governorates or a past deadline used to be
+    # stored (and, for admins, published) as-is, stranding the row in
+    # a segment no student can match or already expired. Empty
+    # systems/tracks/governorates stay allowed (unrestricted on that
+    # dimension, the established isolation semantics); every value
+    # present must belong to the stage's taxonomy.
+    stage_value = payload.stage.value
+    taxonomy_errors = []
+    if payload.category not in CATEGORIES:
+        taxonomy_errors.append("category")
+    if not payload.grades or any(
+        grade not in GRADES_BY_STAGE[stage_value] for grade in payload.grades
+    ):
+        taxonomy_errors.append("grades")
+    if any(
+        system not in SYSTEMS_BY_STAGE[stage_value]
+        for system in payload.education_systems
+    ):
+        taxonomy_errors.append("education_systems")
+    if any(
+        track not in TRACKS_BY_STAGE[stage_value] for track in payload.tracks
+    ):
+        taxonomy_errors.append("tracks")
+    if any(
+        governorate not in GOVERNORATES
+        for governorate in payload.governorates
+    ):
+        taxonomy_errors.append("governorates")
+    if taxonomy_errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_opportunity_taxonomy",
+                "fields": taxonomy_errors,
+                "message": "Opportunity targeting values must belong to the stage taxonomy.",
+            },
+        )
+    if payload.deadline < cairo_today():
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "opportunity_deadline_passed",
+                "fields": ["deadline"],
+                "message": "Opportunity deadline must be today or in the future.",
+            },
+        )
     item = Opportunity(
         **payload.model_dump(),
         organization_id=profile.organization_id,
@@ -419,6 +514,15 @@ def execute_tool(
         raise storage_unavailable(exc) from exc
 
     args = payload.arguments
+
+    def _opportunity_arg() -> Any:
+        opportunity_id = args.get("opportunity_id")
+        if not isinstance(opportunity_id, str) or not opportunity_id:
+            raise HTTPException(
+                status_code=422, detail="opportunity_id must be a string"
+            )
+        return get_opportunity(opportunity_id, profile, repository)
+
     try:
         if tool_name == "search_opportunities":
             query = args.get("query")
@@ -433,24 +537,23 @@ def execute_tool(
             )
             result: Any = [item.model_dump(mode="json") for item in items]
         elif tool_name == "save_opportunity":
-            opportunity = get_opportunity(str(args.get("opportunity_id", "")), profile, repository)
+            opportunity = _opportunity_arg()
             repository.save_opportunity(profile.id, opportunity.id)
             result = {"saved": True, "opportunity_id": opportunity.id}
         elif tool_name == "create_reminder":
-            opportunity = get_opportunity(str(args.get("opportunity_id", "")), profile, repository)
+            opportunity = _opportunity_arg()
             raw_days = args.get("days_before", profile.reminder_days_before)
-            if isinstance(raw_days, bool):
+            if isinstance(raw_days, bool) or not isinstance(raw_days, int):
                 raise HTTPException(status_code=422, detail="days_before must be an integer")
-            try:
-                days = int(raw_days)
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=422, detail="days_before must be an integer") from exc
+            days = raw_days
             if days < 0 or days > 30:
                 raise HTTPException(status_code=422, detail="days_before must be between 0 and 30")
             result = repository.create_reminder(profile, opportunity, days)
         elif tool_name == "update_application_status":
-            opportunity = get_opportunity(str(args.get("opportunity_id", "")), profile, repository)
-            status_value = str(args.get("status", "not_started"))
+            opportunity = _opportunity_arg()
+            status_value = args.get("status", "not_started")
+            if not isinstance(status_value, str):
+                raise HTTPException(status_code=422, detail="Invalid application status")
             if status_value not in {"not_started", "applied", "accepted", "rejected"}:
                 raise HTTPException(status_code=422, detail="Invalid application status")
             repository.update_application_status(profile.id, opportunity.id, status_value)
@@ -487,6 +590,20 @@ def execute_tool(
         )
     except HTTPException:
         raise
+    except ValidationError as exc:
+        # Malformed tool arguments (e.g. draft_stage_change_request
+        # missing fields) are a client error, never a 500.
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_tool_arguments",
+                "fields": [
+                    ".".join(str(part) for part in error["loc"])
+                    for error in exc.errors()
+                ],
+                "message": "Tool arguments are invalid.",
+            },
+        ) from exc
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
     return {"status": "completed", "tool": tool_name, "result": result}
@@ -501,12 +618,24 @@ async def ai_chat(
 ) -> dict[str, Any]:
     if profile.role in {Role.student, Role.admin} and not profile.onboarding_completed:
         raise HTTPException(status_code=409, detail="Complete onboarding before using SUMM Assistant")
+    # Every sync repository call in this handler runs in a thread:
+    # the Supabase adapter can block up to its HTTP timeout, and this
+    # async handler must not freeze the single worker's event loop.
     if payload.conversation_id:
-        owned_conversation(payload.conversation_id, profile, repository)
+        await asyncio.to_thread(
+            owned_conversation, payload.conversation_id, profile, repository
+        )
     try:
-        if repository.usage_count_today(profile.id, "ai_chat") >= current_settings.ai_daily_message_limit:
+        # Reserve the daily message slot BEFORE any model work, so
+        # parallel requests cannot all pass the check and overshoot.
+        reserved = await asyncio.to_thread(
+            _reserve_ai_message, repository, profile, current_settings
+        )
+        if not reserved:
             raise HTTPException(status_code=429, detail="Daily AI message limit reached")
-        visible = repository.visible_opportunities(profile)
+        visible = await asyncio.to_thread(
+            repository.visible_opportunities, profile
+        )
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
 
@@ -516,7 +645,7 @@ async def ai_chat(
     # fallback below is the live path until a server key is added.
     isolated = isolated_opportunities(profile, visible)
     try:
-        courses = repository.user_courses(profile)
+        courses = await asyncio.to_thread(repository.user_courses, profile)
     except RepositoryError:
         courses = None
     # Factual intents are answered deterministically from real data first:
@@ -570,7 +699,10 @@ Rules:
 - If asked about another stage/grade/track, explain SUMM only shows their exact segment and do not describe other segments' opportunities.
 - Answer ANY general question helpfully and actively from your own knowledge: study plans, subject explanations, writing/application help, career guidance, productivity, technology, science, and everyday questions. Do not refuse or redirect to opportunities just because a question is outside SUMM.
 - For opportunities/scholarships/trainings/competitions, only quote the list above and never invent one, a provider, a deadline, eligibility rule, or link. If none fit, say that plainly and still give useful general preparation advice without naming invented programs.
-- Never invent or guess any URL. Only write a URL copied exactly from the visible list above; for general topics, name the source/organization without a link.
+- Never invent or guess any URL or bare domain (like example.com). Only write a URL copied exactly from the visible list above; for general topics, name the source/organization without a link.
+- Eligibility and coverage (who may apply, what is funded/covered) may only be stated when the listed opportunity's own description says so. Never add a provider, faculty, degree, travel/accommodation/stipend coverage, or funding claim that is not in the list above.
+- When you state how many days are left, use the exact days_left value given for that opportunity.
+- WhatsApp is not available in SUMM: never offer WhatsApp reminders or messages. Email reminder sending has not started yet, and there is no save/bookmark button for opportunities yet; never claim otherwise.
 - For current/time-sensitive facts you cannot verify from context, say you cannot verify the latest update and explain how to check, rather than presenting a guess as fact.
 - Be proactive: when relevant, suggest a concrete next step, a short plan, questions to consider, deadlines from the list to watch, and application tips. Ask a clarifying question only when the request is genuinely ambiguous.
 - Answer in {'English' if payload.language == 'en' else 'simple Egyptian Arabic'}, short and clear, plain text only: no markdown, no bold, no headings. Write links as plain URLs.
@@ -581,7 +713,10 @@ Student message: {payload.message}
         referenced = []
         answer = None
         gemini_reason_override = None
-        gemini = None
+        gemini = GeminiResult(
+            answer=None, model=current_settings.gemini_model,
+            unavailable_reason=None,
+        )
         # One repair retry: if validation rejects a reply (invented
         # opportunity/date/link), ask once more for a safe answer instead
         # of immediately degrading to the deterministic fallback. This
@@ -592,10 +727,25 @@ Student message: {payload.message}
 
 REPAIR INSTRUCTION: Your previous reply failed verification. Answer the student again safely:
 - For a general question, answer it directly and helpfully.
-- Do not name any opportunity, scholarship, training, competition, provider, deadline, or eligibility rule unless it is copied exactly from the visible list above.
-- Do not write any URL unless copied exactly from the visible list above.
+- Do not name any opportunity, scholarship, training, competition, provider, deadline, eligibility rule, or coverage/funding claim unless it is copied exactly from the visible list above.
+- Do not write any URL or bare domain unless copied exactly from the visible list above.
+- Do not state days left except the exact days_left values given.
 - If no listed opportunity fits, say so and give general preparation advice only.
 """
+            if current_settings.gemini_api_key:
+                # Each actual Gemini call (including this repair
+                # retry) reserves against the global daily ceiling
+                # before it is made.
+                try:
+                    call_reserved = await asyncio.to_thread(
+                        _reserve_gemini_call, repository, profile,
+                        current_settings,
+                    )
+                except RepositoryError as exc:
+                    raise storage_unavailable(exc) from exc
+                if not call_reserved:
+                    gemini_reason_override = "daily_total_limit_reached"
+                    break
             gemini = await generate_grounded_answer(current_settings, attempt_prompt)
             candidate = clean_answer(gemini.answer) if gemini.answer else None
             if not candidate:
@@ -648,22 +798,23 @@ REPAIR INSTRUCTION: Your previous reply failed verification. Answer the student 
                 )
             }
 
-    try:
+    def _record_chat_completion() -> None:
+        # The ai_chat usage row was already reserved up front; only
+        # the session + audit (with provider/token metadata) remain.
         repository.record_ai_session(profile, payload.conversation_id, gemini_model)
-        repository.usage(
-            profile.id, "ai_chat", organization_id=profile.organization_id,
-            metadata={
+        repository.audit(
+            profile.id, "ai_chat.completed", f"user:{profile.id}",
+            {
                 "provider": provider,
                 "model": gemini_model,
                 **gemini_tokens,
                 "unavailable_reason": gemini_reason,
             },
-        )
-        repository.audit(
-            profile.id, "ai_chat.completed", f"user:{profile.id}",
-            {"provider": provider, "unavailable_reason": gemini_reason},
             organization_id=profile.organization_id,
         )
+
+    try:
+        await asyncio.to_thread(_record_chat_completion)
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
     return {
@@ -892,9 +1043,9 @@ async def whatsapp_webhook(
     if not ids:
         ids = [f"event:{hashlib.sha256(body).hexdigest()}"]
     payload_hash = hashlib.sha256(body).hexdigest()
-    accepted: list[str] = []
-    duplicates: list[str] = []
-    try:
+    def _record_events() -> tuple[list[str], list[str]]:
+        accepted: list[str] = []
+        duplicates: list[str] = []
         for event_id in ids:
             if repository.record_webhook_event("whatsapp", event_id, payload_hash):
                 accepted.append(event_id)
@@ -905,6 +1056,10 @@ async def whatsapp_webhook(
                 "whatsapp-webhook", "whatsapp.webhook_received", "whatsapp",
                 {"event_count": len(accepted)},
             )
+        return accepted, duplicates
+
+    try:
+        accepted, duplicates = await asyncio.to_thread(_record_events)
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
     return {"status": "ok", "accepted": accepted, "duplicates": duplicates}

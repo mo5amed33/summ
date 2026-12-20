@@ -27,7 +27,11 @@ import {
   serializeProfileGoals,
   type Profile,
 } from "@/lib/profile";
-import { supabase } from "@/lib/supabase";
+import {
+  avatarCleanupPaths,
+  randomAvatarPath,
+} from "@/lib/avatar-storage";
+import { supabase, withTimeout } from "@/lib/supabase";
 import { cairoYear } from "@/lib/dates";
 import { goalOptions, gradeOptions, optionLabel, stageOptions } from "@/lib/taxonomy";
 
@@ -222,7 +226,9 @@ function ProfileForm({
     options?: { needsSql?: boolean; success?: string },
   ): Promise<boolean> {
     if (!supabase) return false;
-    const { error } = await supabase.from("profiles").update(fields).eq("id", profile.id);
+    const { error } = await withTimeout(
+      supabase.from("profiles").update(fields).eq("id", profile.id),
+    ).catch(() => ({ error: new Error("timeout") }));
     if (error) {
       setNote(
         section,
@@ -269,18 +275,23 @@ function ProfileForm({
       const { blob, dataUrl } = await compressAvatar(file);
       setPreview(dataUrl);
       // Preferred: Supabase Storage bucket `avatars` (public read, owner
-      // write). If the bucket/policies are not set up yet, fall back to
-      // the compressed data URL so the photo still saves.
+      // write). The object name is a random UUID — never the predictable
+      // `<user_id>/avatar.jpg` — so the public URL cannot be enumerated
+      // from a user id. If the bucket/policies are not set up yet, fall
+      // back to the compressed data URL so the photo still saves.
+      const previousValues = [profile.avatar_url, profile.avatar_style];
       let value = dataUrl;
       let viaStorage = false;
-      const path = `${profile.id}/avatar.jpg`;
+      let uploadedPath: string | null = null;
+      const path = randomAvatarPath(profile.id, crypto.randomUUID());
       const upload = await supabase.storage
         .from("avatars")
-        .upload(path, blob, { upsert: true, contentType: "image/jpeg", cacheControl: "3600" });
+        .upload(path, blob, { upsert: false, contentType: "image/jpeg", cacheControl: "3600" });
       if (!upload.error) {
         const { data } = supabase.storage.from("avatars").getPublicUrl(path);
-        value = `${data.publicUrl}?v=${Date.now()}`;
+        value = data.publicUrl;
         viaStorage = true;
+        uploadedPath = path;
       }
       const saved = await update(
         "photo",
@@ -292,19 +303,40 @@ function ProfileForm({
             : tr("تم حفظ صورتك مضغوطة داخل ملفك.", "Your photo was saved compressed in your profile."),
         },
       );
+      let persisted = saved;
       if (!saved) {
         // avatar_url column not migrated yet: avatar_style (text) holds
         // the photo URL/data URL until then; profileAvatarUrl reads both.
-        const fallback = await supabase
-          .from("profiles")
-          .update({ avatar_style: value })
-          .eq("id", profile.id);
+        const fallback = await withTimeout(
+          supabase
+            .from("profiles")
+            .update({ avatar_style: value })
+            .eq("id", profile.id),
+        ).catch(() => ({ error: new Error("timeout") }));
         if (!fallback.error) {
+          persisted = true;
           onPatch({ avatar_url: value, avatar_style: value });
           setNote("photo", tr("تم حفظ صورتك.", "Your photo was saved."));
         } else {
           setNote("photo", sqlNote);
         }
+      }
+      if (persisted) {
+        // Only after the new photo is saved: delete the previous stored
+        // files (random or legacy predictable path), best effort.
+        const stale = avatarCleanupPaths(previousValues, profile.id, uploadedPath);
+        if (stale.length > 0) {
+          await supabase.storage
+            .from("avatars")
+            .remove(stale)
+            .catch(() => undefined);
+        }
+      } else if (uploadedPath) {
+        // Save failed: do not leave an orphaned public photo behind.
+        await supabase.storage
+          .from("avatars")
+          .remove([uploadedPath])
+          .catch(() => undefined);
       }
     } catch {
       setNote("photo", tr("تعذر قراءة الصورة، جرّب صورة تانية.", "Could not read that image, try another."));
@@ -318,23 +350,53 @@ function ProfileForm({
     if (!supabase || busy) return;
     setBusy("photo");
     setNote("photo", "");
-    await supabase.storage.from("avatars").remove([`${profile.id}/avatar.jpg`]);
-    await supabase.from("profiles").update({ avatar_url: null }).eq("id", profile.id);
-    const photoInStyle = Boolean(
-      profile.avatar_style && profileAvatarUrl({ avatar_url: null, avatar_style: profile.avatar_style }),
-    );
-    if (photoInStyle) {
-      await supabase
-        .from("profiles")
-        .update({ avatar_style: "violet" })
-        .eq("id", profile.id);
+    try {
+      // Clear the profile reference first: removing the stored file
+      // first would leave a broken photo URL if the update then fails.
+      const photoInStyle = Boolean(
+        profile.avatar_style && profileAvatarUrl({ avatar_url: null, avatar_style: profile.avatar_style }),
+      );
+      const { error } = await withTimeout(
+        supabase
+          .from("profiles")
+          .update({
+            avatar_url: null,
+            ...(photoInStyle ? { avatar_style: "violet" } : {}),
+          })
+          .eq("id", profile.id),
+      ).catch(() => ({ error: new Error("timeout") }));
+      if (error && photoInStyle) {
+        // avatar_url column may not exist yet; clear the style fallback.
+        const fallback = await withTimeout(
+          supabase
+            .from("profiles")
+            .update({ avatar_style: "violet" })
+            .eq("id", profile.id),
+        ).catch(() => ({ error: new Error("timeout") }));
+        if (fallback.error) throw fallback.error;
+      } else if (error) {
+        throw error;
+      }
+      // Remove the actual stored file(s): the random-named object
+      // behind the current URL plus any legacy predictable path.
+      const storedPaths = avatarCleanupPaths(
+        [profile.avatar_url, profile.avatar_style],
+        profile.id,
+      );
+      await supabase.storage
+        .from("avatars")
+        .remove(storedPaths)
+        .catch(() => undefined);
+      onPatch({
+        avatar_url: null,
+        avatar_style: photoInStyle ? "violet" : profile.avatar_style,
+      });
+      setNote("photo", tr("اتشالت الصورة.", "Photo removed."));
+    } catch {
+      setNote("photo", tr("تعذر شيل الصورة، حاول تاني.", "Could not remove the photo, try again."));
+    } finally {
+      setBusy(null);
     }
-    onPatch({
-      avatar_url: null,
-      avatar_style: photoInStyle ? "violet" : profile.avatar_style,
-    });
-    setNote("photo", tr("اتشالت الصورة.", "Photo removed."));
-    setBusy(null);
   }
 
   const row = (

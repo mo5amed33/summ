@@ -37,8 +37,19 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>("ar");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "en" || saved === "ar") setLanguageState(saved);
+    // The pre-paint script in app/layout.tsx already applied the saved
+    // language to <html lang/dir>; adopt it so state and DOM agree.
+    const fromDocument = document.documentElement.lang;
+    if (fromDocument === "en" || fromDocument === "ar") {
+      setLanguageState(fromDocument);
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "en" || saved === "ar") setLanguageState(saved);
+    } catch {
+      // Blocked storage (private mode): Arabic default still applies.
+    }
   }, []);
 
   useEffect(() => {
@@ -65,7 +76,11 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = useCallback((next: Language) => {
     setLanguageState(next);
-    window.localStorage.setItem(STORAGE_KEY, next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // Blocked storage: language still applies for this visit.
+    }
   }, []);
 
   const value = useMemo<LanguageContextValue>(

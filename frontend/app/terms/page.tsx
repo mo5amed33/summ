@@ -26,7 +26,7 @@ export default function TermsPage() {
           <p>
             {tr(
               "بيانات المرحلة والصف والمسار مقفولة لحماية العزل، وتغييرها يتم بطلب مراجعة. أنت مسؤول عن دقة الكورسات والمهام والمواعيد التي تضيفها.",
-              "Stage, grade, and education-system data are locked to protect isolation and change only through a reviewed request. You are responsible for the accuracy of courses, tasks, and deadlines you add.",
+              "Stage, grade, and track data are locked to protect isolation and change only through a reviewed request. You are responsible for the accuracy of courses, tasks, and deadlines you add.",
             )}
           </p>
           <p>

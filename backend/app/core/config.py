@@ -2,9 +2,30 @@ from functools import lru_cache
 import os
 
 
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+_FALSE_VALUES = {"0", "false", "no", "off"}
+
+
 def _bool(name: str, default: bool = False) -> bool:
+    """Fail closed on a misspelled boolean env value.
+
+    Silently treating an unknown value as False turned a typo in
+    DISCOVERY_RESPECT_ROBOTS into "ignore robots.txt" and a typo in
+    ALLOW_DEV_AUTH into an unreviewed auth posture. An unrecognized
+    value now stops startup with the variable named (never its
+    value), so the operator fixes the env instead of running with a
+    silently flipped safety switch. Empty means unset."""
     value = os.getenv(name)
-    return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
+    if value is None or not value.strip():
+        return default
+    normalized = value.strip().lower()
+    if normalized in _TRUE_VALUES:
+        return True
+    if normalized in _FALSE_VALUES:
+        return False
+    raise ValueError(
+        f"{name} must be a boolean (1/0, true/false, yes/no, on/off)"
+    )
 
 
 def _int(name: str, default: int) -> int:
@@ -54,6 +75,13 @@ class Settings:
         self.gemini_temperature = _float("GEMINI_TEMPERATURE", 0.2)
         self.ai_daily_message_limit = _int("AI_DAILY_MESSAGE_LIMIT", 50)
         self.ai_daily_tool_limit = _int("AI_DAILY_TOOL_LIMIT", 100)
+        # Hard daily ceiling on assistant Gemini calls across ALL
+        # users (Africa/Cairo day), counted from persisted usage
+        # records reserved before each call. The per-user limit alone
+        # lets every account spend 50/day (plus repair retries)
+        # against one free-tier key. 0 disables assistant Gemini
+        # calls entirely (deterministic answers still work).
+        self.ai_daily_total_limit = _int("AI_DAILY_TOTAL_LIMIT", 500)
 
         self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
         self.whatsapp_app_secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
@@ -151,6 +179,17 @@ class Settings:
 
     def configuration_errors(self) -> list[str]:
         errors: list[str] = []
+        if self.environment not in {
+            "local", "dev", "development", "test",
+            "staging", "production", "prod",
+        }:
+            # A typo (e.g. ENVIRONMENT=prodution) must fail closed
+            # instead of silently disabling every production guard
+            # (dev-auth ban, supabase repository, exact CORS).
+            errors.append(
+                "ENVIRONMENT must be one of local/dev/development/test/"
+                "staging/production/prod"
+            )
         if self.repository_backend not in {"memory", "supabase"}:
             errors.append("REPOSITORY_BACKEND must be 'memory' or 'supabase'")
         if self.is_production and self.allow_dev_auth:
@@ -168,6 +207,15 @@ class Settings:
         if self.is_production:
             if not self.cors_origins or "*" in self.cors_origins:
                 errors.append("CORS_ORIGINS must list exact frontend origins in production/staging")
+            elif any(
+                not origin.startswith("https://")
+                and "://localhost" not in origin
+                and "://127.0.0.1" not in origin
+                for origin in self.cors_origins
+            ):
+                errors.append("CORS_ORIGINS must be https origins in production/staging")
+            if self.supabase_url and not self.supabase_url.startswith("https://"):
+                errors.append("SUPABASE_URL must be https in production/staging")
             if not (self.supabase_jwt_secret or self.supabase_jwks_url):
                 errors.append("Supabase JWT verification is not configured")
         if self.supabase_timeout_seconds <= 0:
@@ -178,6 +226,8 @@ class Settings:
             errors.append("GEMINI_MAX_OUTPUT_TOKENS must be positive")
         if self.ai_daily_message_limit < 0 or self.ai_daily_tool_limit < 0:
             errors.append("AI daily limits cannot be negative")
+        if not 0 <= self.ai_daily_total_limit <= 100_000:
+            errors.append("AI_DAILY_TOTAL_LIMIT must be between 0 and 100000")
         if not 1 <= self.discovery_max_sources <= 50:
             errors.append("DISCOVERY_MAX_SOURCES must be between 1 and 50")
         if not 1 <= self.discovery_max_pages <= 500:

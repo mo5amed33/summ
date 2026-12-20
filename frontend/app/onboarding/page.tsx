@@ -22,6 +22,7 @@ import {
   goalOptions,
   interestOptions,
   isSegmentComplete,
+  localizedOptions,
   normalizeGovernorate,
   defaultEducationSystem,
   validBirthYearForSegment,
@@ -76,7 +77,7 @@ function ChoiceChips({
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { tr } = useLanguage();
+  const { language, tr } = useLanguage();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [segment, setSegment] = useState<Segment>(emptySegment);
   const [firstName, setFirstName] = useState("");
@@ -465,16 +466,16 @@ export default function OnboardingPage() {
           </div>
 
           <ChoiceChips
-            title="هدفك الحالي إيه؟"
+            title={tr("هدفك الحالي إيه؟", "What is your current goal?")}
             hint={tr(`اختار لحد 3 أهداف (${goals.length}/3)`, `Choose up to 3 goals (${goals.length}/3)`)}
-            options={goalOptions}
+            options={localizedOptions(goalOptions, language)}
             value={goals}
             onChange={toggleGoal}
             multiple
           />
           <ChoiceChips
-            title="اهتماماتك إيه؟"
-            options={interestOptions}
+            title={tr("اهتماماتك إيه؟", "What are your interests?")}
+            options={localizedOptions(interestOptions, language)}
             value={interests}
             onChange={toggleInterest}
             multiple

@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Card } from "@/components/ui/card";
+import { useFocusTrap } from "@/components/use-focus-trap";
 import { SummMark } from "@/components/summ-logo";
 import { ensureProfile, getCurrentUser, type Profile } from "@/lib/profile";
+import { isCompleteStudentProfile } from "@/lib/ministry-apps";
 import { supabase } from "@/lib/supabase";
 
 export const inputClass =
@@ -40,7 +42,7 @@ export function useWorkspaceProfile() {
           return;
         }
         const loaded = await ensureProfile(user);
-        if (!loaded.onboarding_completed) {
+        if (!isCompleteStudentProfile(loaded)) {
           router.replace("/onboarding");
           return;
         }
@@ -189,22 +191,22 @@ export function ConfirmDeleteModal({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Focus trap (initial focus lands on Cancel, the first control),
+  // Escape to cancel, and focus restore to the opener.
+  useFocusTrap(open, dialogRef, () => {
+    if (!busy) onCancel();
+  });
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    cancelRef.current?.focus();
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) onCancel();
-    }
-    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKeyDown);
     };
-  }, [busy, onCancel, open]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -212,12 +214,14 @@ export function ConfirmDeleteModal({
     <div className="fixed inset-0 z-[70] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6">
       <button
         type="button"
-        aria-label={cancelLabel}
+        tabIndex={-1}
+        aria-hidden="true"
         disabled={busy}
         onClick={onCancel}
         className="absolute inset-0 bg-[#0b1730]/60 backdrop-blur-[2px]"
       />
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -239,7 +243,6 @@ export function ConfirmDeleteModal({
         </p>
         <div className="mt-5 grid grid-cols-2 gap-2.5">
           <button
-            ref={cancelRef}
             type="button"
             disabled={busy}
             onClick={onCancel}

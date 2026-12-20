@@ -101,7 +101,7 @@ export function HowItWorks() {
       title: tr("اعمل حسابك وكمّل بياناتك", "Create your account"),
       text: tr(
         "المرحلة والصف والمسار، مرة واحدة بس.",
-        "Your stage, grade, and education system or track — just once.",
+        "Your stage, grade, and track — just once.",
       ),
     },
     {
@@ -121,8 +121,8 @@ export function HowItWorks() {
     {
       title: tr("متخليش موعد يفوتك", "Never miss a deadline"),
       text: tr(
-        "تابع اللي قرب يقفل، وجهّز تذكيراتك من الإعدادات، واسأل مساعد SUMM عن فرصك.",
-        "Track what is closing soon, set up reminders in Settings, and ask SUMM Assistant about your opportunities.",
+        "تابع اللي قرب يقفل، وجهّز تذكيراتك من الإعدادات، واسأل مساعد SUMM عن فرصك أو أي سؤال دراسي عام.",
+        "Track what is closing soon, set up reminders in Settings, and ask SUMM Assistant about your opportunities or any general study question.",
       ),
     },
   ];
@@ -179,12 +179,12 @@ export function AssistantExample() {
           id="home-assistant-title"
           className="mt-1.5 text-xl font-extrabold leading-7 sm:text-2xl sm:leading-8"
         >
-          {tr("اسأل، وخد رد مبني على فرصك", "Ask, and get answers from your opportunities")}
+          {tr("اسأل عن فرصك، أو أي سؤال عام", "Ask about your opportunities, or anything general")}
         </h2>
         <p className="mt-2 text-[15px] leading-7 text-slate-600">
           {tr(
-            "مساعد SUMM بيرد من الفرص المنشورة الظاهرة لبياناتك فقط، فالرد دايمًا على قد مرحلتك وصفك — مش كلام عام.",
-            "SUMM Assistant answers only from the published opportunities visible to your profile, so replies always match your stage and grade.",
+            "في أسئلة الفرص، مساعد SUMM بيرد من الفرص المنشورة الظاهرة لبياناتك بس — من غير ما يخترع فرص أو مواعيد أو روابط. ويقدر كمان يساعدك في أسئلة عامة عن الدراسة والكتابة والتخطيط والتقنية.",
+            "For opportunity questions, SUMM Assistant answers only from the published opportunities visible to your profile — never inventing opportunities, deadlines, or links. It can also help with general study, writing, planning, and technology questions.",
           )}
         </p>
         <Link
@@ -279,8 +279,8 @@ export function PlatformSections({ hasStage = false }: { hasStage?: boolean }) {
       icon: <SummMark className="h-6 w-6" />,
       title: tr("مساعد SUMM", "SUMM Assistant"),
       text: tr(
-        "اسأل عن الفرص الظاهرة لبياناتك وخد رد مبني عليها.",
-        "Ask about the opportunities visible to your profile.",
+        "اسأل عن الفرص الظاهرة لبياناتك، أو أي سؤال دراسي أو عام.",
+        "Ask about the opportunities visible to your profile, or any study or general question.",
       ),
     },
   ];
@@ -334,8 +334,8 @@ export function Faq() {
     {
       q: tr("ليه لازم أكمّل بياناتي الأول؟", "Why do I need to complete my profile first?"),
       a: tr(
-        "عشان الفرص تتعزل على مرحلتك وصفك ونظام تعليمك أو مسارك بالضبط، فتشوف اللي يناسبك بس من غير زحمة.",
-        "So opportunities are isolated to your exact stage, grade, and education system or track — you only see what fits you.",
+        "عشان الفرص تتعزل على مرحلتك وصفك ومسارك بالضبط، فتشوف اللي يناسبك بس من غير زحمة.",
+        "So opportunities are isolated to your exact stage, grade, and track — you only see what fits you.",
       ),
     },
     {
@@ -355,8 +355,8 @@ export function Faq() {
     {
       q: tr("مساعد SUMM بيرد منين؟", "Where does SUMM Assistant get its answers?"),
       a: tr(
-        "من الفرص المنشورة الظاهرة لبياناتك فقط، مع رابط التقديم والمصدر، مش من معلومات عامة عن مراحل تانية.",
-        "Only from the published opportunities visible to your profile, with application links and sources — not generic information about other stages.",
+        "أسئلة الفرص بيرد عليها من الفرص المنشورة الظاهرة لبياناتك بس، مع رابط التقديم والمصدر، ومش بيخترع فرص أو مواعيد. والأسئلة العامة عن الدراسة والكتابة والتخطيط والتقنية بيجاوب عليها بشكل عام، ولو معلومة حالية مش متأكد منها بيقول كده.",
+        "Opportunity questions are answered only from the published opportunities visible to your profile, with application links and sources, and it never invents opportunities or deadlines. General study, writing, planning, and technology questions get general answers, and it says so when current information cannot be verified.",
       ),
     },
     {

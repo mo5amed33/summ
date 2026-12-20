@@ -3,7 +3,31 @@ export type Stage = "youth" | "secondary" | "university";
 export type Option = {
   value: string;
   label: string;
+  /** English label for the student-facing pickers; Arabic stays default. */
+  labelEn?: string;
 };
+
+/** Options with labels swapped to English when the UI language is en. */
+export function localizedOptions(
+  options: Option[],
+  language: "ar" | "en",
+): Option[] {
+  if (language !== "en") return options;
+  return options.map((option) => ({
+    ...option,
+    label: option.labelEn ?? option.label,
+  }));
+}
+
+export function localizedOptionLabel(
+  options: Option[],
+  value: string | null | undefined,
+  language: "ar" | "en",
+) {
+  const option = options.find((entry) => entry.value === value);
+  if (!option) return value ?? "";
+  return language === "en" ? (option.labelEn ?? option.label) : option.label;
+}
 
 export type Segment = {
   stage: Stage | "";
@@ -20,37 +44,37 @@ export const emptySegment: Segment = {
 };
 
 export const stageOptions: Option[] = [
-  { value: "youth", label: "النشء" },
-  { value: "secondary", label: "الثانوي" },
-  { value: "university", label: "الجامعة والخريجون" },
+  { value: "youth", label: "النشء", labelEn: "Youth" },
+  { value: "secondary", label: "الثانوي", labelEn: "Secondary school" },
+  { value: "university", label: "الجامعة والخريجون", labelEn: "University & graduates" },
 ];
 
 const youthGrades: Option[] = [
-  { value: "primary_1", label: "الصف الأول الابتدائي" },
-  { value: "primary_2", label: "الصف الثاني الابتدائي" },
-  { value: "primary_3", label: "الصف الثالث الابتدائي" },
-  { value: "primary_4", label: "الصف الرابع الابتدائي" },
-  { value: "primary_5", label: "الصف الخامس الابتدائي" },
-  { value: "primary_6", label: "الصف السادس الابتدائي" },
-  { value: "preparatory_1", label: "الصف الأول الإعدادي" },
-  { value: "preparatory_2", label: "الصف الثاني الإعدادي" },
-  { value: "preparatory_3", label: "الصف الثالث الإعدادي" },
+  { value: "primary_1", label: "الصف الأول الابتدائي", labelEn: "Primary 1" },
+  { value: "primary_2", label: "الصف الثاني الابتدائي", labelEn: "Primary 2" },
+  { value: "primary_3", label: "الصف الثالث الابتدائي", labelEn: "Primary 3" },
+  { value: "primary_4", label: "الصف الرابع الابتدائي", labelEn: "Primary 4" },
+  { value: "primary_5", label: "الصف الخامس الابتدائي", labelEn: "Primary 5" },
+  { value: "primary_6", label: "الصف السادس الابتدائي", labelEn: "Primary 6" },
+  { value: "preparatory_1", label: "الصف الأول الإعدادي", labelEn: "Preparatory 1" },
+  { value: "preparatory_2", label: "الصف الثاني الإعدادي", labelEn: "Preparatory 2" },
+  { value: "preparatory_3", label: "الصف الثالث الإعدادي", labelEn: "Preparatory 3" },
 ];
 
 const secondaryGrades: Option[] = [
-  { value: "secondary_1", label: "الصف الأول الثانوي" },
-  { value: "secondary_2", label: "الصف الثاني الثانوي" },
-  { value: "secondary_3", label: "الصف الثالث الثانوي" },
+  { value: "secondary_1", label: "الصف الأول الثانوي", labelEn: "Secondary 1" },
+  { value: "secondary_2", label: "الصف الثاني الثانوي", labelEn: "Secondary 2" },
+  { value: "secondary_3", label: "الصف الثالث الثانوي", labelEn: "Secondary 3" },
 ];
 
 const universityGrades: Option[] = [
-  { value: "year_1", label: "السنة الأولى" },
-  { value: "year_2", label: "السنة الثانية" },
-  { value: "year_3", label: "السنة الثالثة" },
-  { value: "year_4", label: "السنة الرابعة" },
-  { value: "year_5", label: "السنة الخامسة" },
-  { value: "year_6", label: "السنة السادسة" },
-  { value: "graduate", label: "خريج" },
+  { value: "year_1", label: "السنة الأولى", labelEn: "Year 1" },
+  { value: "year_2", label: "السنة الثانية", labelEn: "Year 2" },
+  { value: "year_3", label: "السنة الثالثة", labelEn: "Year 3" },
+  { value: "year_4", label: "السنة الرابعة", labelEn: "Year 4" },
+  { value: "year_5", label: "السنة الخامسة", labelEn: "Year 5" },
+  { value: "year_6", label: "السنة السادسة", labelEn: "Year 6" },
+  { value: "graduate", label: "خريج", labelEn: "Graduate" },
 ];
 
 export const gradeOptions: Record<Stage, Option[]> = {
@@ -68,7 +92,7 @@ const youthSystems: Option[] = [
   { value: "national_arabic", label: "قومي عربي" },
   { value: "national_languages", label: "قومي لغات" },
   { value: "egyptian_japanese", label: "المدرسة المصرية اليابانية" },
-  { value: "nile_schools", label: "مدارس النيل" },
+  { value: "nile_schools", label: "مدارس النيل", labelEn: "Nile Schools" },
   { value: "government_international_ips", label: "حكومي دولي IPS" },
   { value: "government_international_eis", label: "حكومي دولي EIS" },
   { value: "azhari_ordinary", label: "أزهري عادي" },
@@ -76,28 +100,28 @@ const youthSystems: Option[] = [
   { value: "azhari_private", label: "أزهري خاص" },
   { value: "azhari_languages", label: "أزهري لغات" },
   { value: "quran_readings_institutes", label: "معاهد القراءات" },
-  { value: "ig", label: "IG" },
+  { value: "ig", label: "IG", labelEn: "IG" },
   { value: "american", label: "أمريكي" },
-  { value: "ib", label: "IB" },
-  { value: "french", label: "فرنسي" },
-  { value: "german", label: "ألماني" },
-  { value: "italian", label: "إيطالي" },
-  { value: "canadian_other_international", label: "كندي / دولي آخر" },
+  { value: "ib", label: "IB", labelEn: "IB" },
+  { value: "french", label: "فرنسي", labelEn: "French" },
+  { value: "german", label: "ألماني", labelEn: "German" },
+  { value: "italian", label: "إيطالي", labelEn: "Italian" },
+  { value: "canadian_other_international", label: "كندي / دولي آخر", labelEn: "Canadian / other international" },
   { value: "special_education_inclusion", label: "تربية خاصة / دمج" },
 ];
 
 const secondarySystems: Option[] = [
   { value: "general", label: "ثانوي عام" },
   { value: "egyptian_baccalaureate", label: "البكالوريا المصرية" },
-  { value: "stem", label: "STEM" },
+  { value: "stem", label: "STEM", labelEn: "STEM" },
   { value: "azhari", label: "أزهري" },
   { value: "technical", label: "فني" },
-  { value: "applied_technology", label: "تكنولوجيا تطبيقية" },
+  { value: "applied_technology", label: "تكنولوجيا تطبيقية", labelEn: "Applied technology" },
   { value: "dual_education", label: "تعليم وتدريب مزدوج" },
   { value: "international", label: "دولي" },
-  { value: "nile_schools", label: "مدارس النيل" },
+  { value: "nile_schools", label: "مدارس النيل", labelEn: "Nile Schools" },
   { value: "military", label: "عسكري" },
-  { value: "sports", label: "رياضي / متفوقون رياضيًا" },
+  { value: "sports", label: "رياضي / متفوقون رياضيًا", labelEn: "Sports" },
 ];
 
 const universitySystems: Option[] = [
@@ -119,73 +143,73 @@ export const educationSystemOptions: Record<Stage, Option[]> = {
 
 const secondaryTracks: Record<string, Option[]> = {
   general: [
-    { value: "general_science", label: "علمي علوم" },
-    { value: "general_math", label: "علمي رياضة" },
-    { value: "general_literary", label: "أدبي" },
-    { value: "general_not_yet_chosen", label: "لسه ما اخترتش الشعبة" },
+    { value: "general_science", label: "علمي علوم", labelEn: "Science (Biology)" },
+    { value: "general_math", label: "علمي رياضة", labelEn: "Science (Mathematics)" },
+    { value: "general_literary", label: "أدبي", labelEn: "Literary" },
+    { value: "general_not_yet_chosen", label: "لسه ما اخترتش الشعبة", labelEn: "Not chosen yet" },
   ],
   egyptian_baccalaureate: [
-    { value: "baccalaureate_medicine_life_sciences", label: "الطب وعلوم الحياة" },
-    { value: "baccalaureate_engineering_computer_science", label: "الهندسة وعلوم الحاسب" },
-    { value: "baccalaureate_business", label: "الأعمال" },
-    { value: "baccalaureate_arts_literature", label: "الآداب والفنون" },
+    { value: "baccalaureate_medicine_life_sciences", label: "الطب وعلوم الحياة", labelEn: "Medicine & life sciences" },
+    { value: "baccalaureate_engineering_computer_science", label: "الهندسة وعلوم الحاسب", labelEn: "Engineering & computer science" },
+    { value: "baccalaureate_business", label: "الأعمال", labelEn: "Business" },
+    { value: "baccalaureate_arts_literature", label: "الآداب والفنون", labelEn: "Arts & literature" },
   ],
-  stem: [{ value: "stem", label: "STEM" }],
+  stem: [{ value: "stem", label: "STEM", labelEn: "STEM" }],
   azhari: [
-    { value: "azhari_science", label: "أزهري علمي" },
-    { value: "azhari_literary", label: "أزهري أدبي" },
+    { value: "azhari_science", label: "أزهري علمي", labelEn: "Azhari science" },
+    { value: "azhari_literary", label: "أزهري أدبي", labelEn: "Azhari literary" },
   ],
   technical: [
-    { value: "technical_industrial", label: "صناعي" },
-    { value: "technical_commercial", label: "تجاري" },
-    { value: "technical_agricultural", label: "زراعي" },
-    { value: "technical_hotel", label: "فندقي" },
-    { value: "technical_nursing", label: "تمريض" },
+    { value: "technical_industrial", label: "صناعي", labelEn: "Industrial" },
+    { value: "technical_commercial", label: "تجاري", labelEn: "Commercial" },
+    { value: "technical_agricultural", label: "زراعي", labelEn: "Agricultural" },
+    { value: "technical_hotel", label: "فندقي", labelEn: "Hotel studies" },
+    { value: "technical_nursing", label: "تمريض", labelEn: "Nursing" },
   ],
   applied_technology: [
-    { value: "applied_technology", label: "تكنولوجيا تطبيقية" },
+    { value: "applied_technology", label: "تكنولوجيا تطبيقية", labelEn: "Applied technology" },
   ],
   dual_education: [
-    { value: "dual_education_training", label: "تعليم وتدريب مزدوج" },
+    { value: "dual_education_training", label: "تعليم وتدريب مزدوج", labelEn: "Dual education & training" },
   ],
   international: [
-    { value: "ig", label: "IG" },
-    { value: "american_diploma", label: "الدبلومة الأمريكية" },
-    { value: "ib", label: "IB" },
-    { value: "french", label: "فرنسي" },
-    { value: "german", label: "ألماني" },
-    { value: "italian", label: "إيطالي" },
-    { value: "canadian_other_international", label: "كندي / دولي آخر" },
+    { value: "ig", label: "IG", labelEn: "IG" },
+    { value: "american_diploma", label: "الدبلومة الأمريكية", labelEn: "American diploma" },
+    { value: "ib", label: "IB", labelEn: "IB" },
+    { value: "french", label: "فرنسي", labelEn: "French" },
+    { value: "german", label: "ألماني", labelEn: "German" },
+    { value: "italian", label: "إيطالي", labelEn: "Italian" },
+    { value: "canadian_other_international", label: "كندي / دولي آخر", labelEn: "Canadian / other international" },
   ],
-  nile_schools: [{ value: "nile_schools", label: "مدارس النيل" }],
+  nile_schools: [{ value: "nile_schools", label: "مدارس النيل", labelEn: "Nile Schools" }],
   military: [
-    { value: "military_aviation", label: "طيران عسكري" },
-    { value: "military_nursing", label: "تمريض عسكري" },
+    { value: "military_aviation", label: "طيران عسكري", labelEn: "Military aviation" },
+    { value: "military_nursing", label: "تمريض عسكري", labelEn: "Military nursing" },
   ],
-  sports: [{ value: "sports_outstanding_athletes", label: "رياضي / متفوقون رياضيًا" }],
+  sports: [{ value: "sports_outstanding_athletes", label: "رياضي / متفوقون رياضيًا", labelEn: "Sports / outstanding athletes" }],
 };
 
 const universityTracks: Option[] = [
-  { value: "medicine", label: "طب" },
-  { value: "dentistry", label: "طب أسنان" },
-  { value: "pharmacy", label: "صيدلة" },
-  { value: "nursing", label: "تمريض" },
-  { value: "veterinary_medicine", label: "طب بيطري" },
-  { value: "engineering", label: "هندسة" },
-  { value: "computer_science", label: "حاسبات ومعلومات / ذكاء اصطناعي" },
-  { value: "science", label: "علوم" },
-  { value: "agriculture", label: "زراعة" },
-  { value: "commerce_business", label: "تجارة / إدارة أعمال" },
-  { value: "economics_political_science", label: "اقتصاد وعلوم سياسية" },
-  { value: "law", label: "حقوق" },
-  { value: "arts", label: "آداب" },
-  { value: "education", label: "تربية" },
-  { value: "languages_translation", label: "لغات وترجمة / ألسن" },
-  { value: "media", label: "إعلام" },
-  { value: "fine_applied_arts", label: "فنون جميلة / تطبيقية" },
-  { value: "tourism_hotels", label: "سياحة وفنادق" },
-  { value: "physical_education", label: "تربية رياضية" },
-  { value: "other_college", label: "كلية أخرى" },
+  { value: "medicine", label: "طب", labelEn: "Medicine" },
+  { value: "dentistry", label: "طب أسنان", labelEn: "Dentistry" },
+  { value: "pharmacy", label: "صيدلة", labelEn: "Pharmacy" },
+  { value: "nursing", label: "تمريض", labelEn: "Nursing" },
+  { value: "veterinary_medicine", label: "طب بيطري", labelEn: "Veterinary medicine" },
+  { value: "engineering", label: "هندسة", labelEn: "Engineering" },
+  { value: "computer_science", label: "حاسبات ومعلومات / ذكاء اصطناعي", labelEn: "Computer science / AI" },
+  { value: "science", label: "علوم", labelEn: "Science" },
+  { value: "agriculture", label: "زراعة", labelEn: "Agriculture" },
+  { value: "commerce_business", label: "تجارة / إدارة أعمال", labelEn: "Commerce / business" },
+  { value: "economics_political_science", label: "اقتصاد وعلوم سياسية", labelEn: "Economics & political science" },
+  { value: "law", label: "حقوق", labelEn: "Law" },
+  { value: "arts", label: "آداب", labelEn: "Arts" },
+  { value: "education", label: "تربية", labelEn: "Education" },
+  { value: "languages_translation", label: "لغات وترجمة / ألسن", labelEn: "Languages & translation" },
+  { value: "media", label: "إعلام", labelEn: "Media" },
+  { value: "fine_applied_arts", label: "فنون جميلة / تطبيقية", labelEn: "Fine / applied arts" },
+  { value: "tourism_hotels", label: "سياحة وفنادق", labelEn: "Tourism & hotels" },
+  { value: "physical_education", label: "تربية رياضية", labelEn: "Physical education" },
+  { value: "other_college", label: "كلية أخرى", labelEn: "Other faculty" },
 ];
 
 export function trackOptions(segment: Segment): Option[] {
@@ -245,28 +269,28 @@ export function isSegmentComplete(segment: Segment) {
 }
 
 export const interestOptions: Option[] = [
-  { value: "programming", label: "البرمجة" },
-  { value: "robotics", label: "الروبوتات" },
-  { value: "sports", label: "الرياضة" },
-  { value: "arts", label: "الفنون" },
-  { value: "reading", label: "القراءة" },
-  { value: "science", label: "العلوم" },
-  { value: "languages", label: "اللغات" },
-  { value: "volunteering", label: "التطوع" },
-  { value: "entrepreneurship", label: "ريادة الأعمال" },
-  { value: "ai", label: "الذكاء الاصطناعي" },
-  { value: "design", label: "التصميم" },
-  { value: "business", label: "الأعمال" },
-  { value: "other", label: "اهتمامات أخرى" },
+  { value: "programming", label: "البرمجة", labelEn: "Programming" },
+  { value: "robotics", label: "الروبوتات", labelEn: "Robotics" },
+  { value: "sports", label: "الرياضة", labelEn: "Sports" },
+  { value: "arts", label: "الفنون", labelEn: "Arts" },
+  { value: "reading", label: "القراءة", labelEn: "Reading" },
+  { value: "science", label: "العلوم", labelEn: "Science" },
+  { value: "languages", label: "اللغات", labelEn: "Languages" },
+  { value: "volunteering", label: "التطوع", labelEn: "Volunteering" },
+  { value: "entrepreneurship", label: "ريادة الأعمال", labelEn: "Entrepreneurship" },
+  { value: "ai", label: "الذكاء الاصطناعي", labelEn: "Artificial intelligence" },
+  { value: "design", label: "التصميم", labelEn: "Design" },
+  { value: "business", label: "الأعمال", labelEn: "Business" },
+  { value: "other", label: "اهتمامات أخرى", labelEn: "Other interests" },
 ];
 
 export const goalOptions: Option[] = [
-  { value: "scholarship", label: "منحة" },
-  { value: "training", label: "تدريب" },
-  { value: "competition", label: "مسابقة" },
-  { value: "exchange", label: "تبادل ثقافي / سفر" },
-  { value: "certificate", label: "شهادة معتمدة" },
-  { value: "discover_interests", label: "اكتشاف اهتماماتي" },
+  { value: "scholarship", label: "منحة", labelEn: "Scholarship" },
+  { value: "training", label: "تدريب", labelEn: "Training" },
+  { value: "competition", label: "مسابقة", labelEn: "Competition" },
+  { value: "exchange", label: "تبادل ثقافي / سفر", labelEn: "Exchange / travel" },
+  { value: "certificate", label: "شهادة معتمدة", labelEn: "Accredited certificate" },
+  { value: "discover_interests", label: "اكتشاف اهتماماتي", labelEn: "Discover my interests" },
 ];
 
 export const governorateOptions: Option[] = [
@@ -301,40 +325,40 @@ export const governorateOptions: Option[] = [
 
 export const opportunityCategoryOptions: Record<Stage, Option[]> = {
   youth: [
-    { value: "scholarship", label: "منحة" },
-    { value: "training", label: "تدريب" },
-    { value: "competition", label: "مسابقة" },
+    { value: "scholarship", label: "منحة", labelEn: "Scholarship" },
+    { value: "training", label: "تدريب", labelEn: "Training" },
+    { value: "competition", label: "مسابقة", labelEn: "Competition" },
     { value: "camp", label: "معسكر" },
-    { value: "exchange", label: "تبادل ثقافي" },
+    { value: "exchange", label: "تبادل ثقافي", labelEn: "Exchange / travel" },
     { value: "science_technology", label: "علوم وتكنولوجيا" },
     { value: "arts_culture", label: "فنون وثقافة" },
-    { value: "sports", label: "رياضة" },
-    { value: "languages", label: "لغات" },
-    { value: "volunteering", label: "تطوع" },
+    { value: "sports", label: "رياضة", labelEn: "Sports" },
+    { value: "languages", label: "لغات", labelEn: "Languages" },
+    { value: "volunteering", label: "تطوع", labelEn: "Volunteering" },
   ],
   secondary: [
-    { value: "scholarship", label: "منحة" },
-    { value: "training", label: "تدريب" },
-    { value: "competition", label: "مسابقة" },
-    { value: "exchange", label: "تبادل ثقافي / سفر" },
-    { value: "certificate", label: "شهادة معتمدة" },
+    { value: "scholarship", label: "منحة", labelEn: "Scholarship" },
+    { value: "training", label: "تدريب", labelEn: "Training" },
+    { value: "competition", label: "مسابقة", labelEn: "Competition" },
+    { value: "exchange", label: "تبادل ثقافي / سفر", labelEn: "Exchange / travel" },
+    { value: "certificate", label: "شهادة معتمدة", labelEn: "Accredited certificate" },
     { value: "science_technology", label: "علوم وتكنولوجيا" },
-    { value: "entrepreneurship", label: "ريادة أعمال" },
+    { value: "entrepreneurship", label: "ريادة أعمال", labelEn: "Entrepreneurship" },
     { value: "arts_culture", label: "فنون وثقافة" },
-    { value: "sports", label: "رياضة" },
-    { value: "volunteering", label: "تطوع" },
+    { value: "sports", label: "رياضة", labelEn: "Sports" },
+    { value: "volunteering", label: "تطوع", labelEn: "Volunteering" },
   ],
   university: [
-    { value: "scholarship", label: "منحة" },
+    { value: "scholarship", label: "منحة", labelEn: "Scholarship" },
     { value: "internship", label: "تدريب عملي" },
-    { value: "training", label: "تدريب" },
-    { value: "competition", label: "مسابقة" },
-    { value: "exchange", label: "تبادل / سفر" },
+    { value: "training", label: "تدريب", labelEn: "Training" },
+    { value: "competition", label: "مسابقة", labelEn: "Competition" },
+    { value: "exchange", label: "تبادل / سفر", labelEn: "Exchange / travel" },
     { value: "research", label: "بحث علمي" },
-    { value: "certificate", label: "شهادة معتمدة" },
-    { value: "entrepreneurship", label: "ريادة أعمال" },
+    { value: "certificate", label: "شهادة معتمدة", labelEn: "Accredited certificate" },
+    { value: "entrepreneurship", label: "ريادة أعمال", labelEn: "Entrepreneurship" },
     { value: "career_preparation", label: "تأهيل لسوق العمل" },
-    { value: "volunteering", label: "تطوع" },
+    { value: "volunteering", label: "تطوع", labelEn: "Volunteering" },
   ],
 };
 
@@ -395,6 +419,12 @@ export const stageAgeHints: Record<Stage, string> = {
   youth: "من 6 لـ15 سنة",
   secondary: "تقريبًا 15–18 سنة",
   university: "18 سنة فأكثر",
+};
+
+export const stageAgeHintsEn: Record<Stage, string> = {
+  youth: "Ages 6–15",
+  secondary: "About 15–18 years",
+  university: "18 years and over",
 };
 
 function normalizeArabicPlace(value: string) {

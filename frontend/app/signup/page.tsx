@@ -13,10 +13,12 @@ import {
   normalizeAuthEmail,
   getCurrentUser,
 } from "@/lib/profile";
+import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 
 export default function SignupPage() {
   const router = useRouter();
+  const { language, tr } = useLanguage();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -50,7 +52,7 @@ export default function SignupPage() {
         if (active) router.replace(destinationForProfile(profile));
       })
       .catch(() => {
-        if (active) setMessage("تعذر تجهيز ملفك. حدّث الصفحة وحاول تاني.");
+        if (active) setMessage(tr("تعذر تجهيز ملفك. حدّث الصفحة وحاول تاني.", "We could not prepare your profile. Refresh the page and try again."));
       });
     return () => {
       active = false;
@@ -62,24 +64,31 @@ export default function SignupPage() {
     if (loading || resending) return;
     setMessage("");
     if (!supabase) {
-      setMessage("Supabase Auth غير مضبوط بعد. أضف متغيرات البيئة العامة لتفعيل إنشاء الحساب.");
+      setMessage(tr("خدمة الحسابات غير مضبوطة بعد. حاول تاني بعد شوية.", "Accounts service is not configured yet. Try again later."));
+      return;
+    }
+    if (!firstName.trim() || !lastName.trim()) {
+      setMessage(tr("اكتب الاسم الأول واسم العائلة.", "Enter your first and last name."));
       return;
     }
     if (password.length < 8) {
-      setMessage("كلمة المرور لازم تكون 8 أحرف على الأقل.");
+      setMessage(tr("كلمة المرور لازم تكون 8 أحرف على الأقل.", "Password must be at least 8 characters."));
       return;
     }
     if (password !== confirmPassword) {
-      setMessage("كلمتا المرور مش متطابقتين.");
+      setMessage(tr("كلمتا المرور مش متطابقتين.", "The two passwords do not match."));
       return;
     }
     if (!acceptedTerms) {
-      setMessage("لازم توافق على شروط الاستخدام وسياسة الخصوصية عشان تكمل.");
+      setMessage(tr("لازم توافق على شروط الاستخدام وسياسة الخصوصية عشان تكمل.", "You must agree to the Terms of Use and Privacy Policy to continue."));
       return;
     }
 
     setLoading(true);
-    const { data, error } = await supabase.auth.signUp({
+    let data;
+    let error;
+    try {
+      ({ data, error } = await supabase.auth.signUp({
       email: normalizeAuthEmail(email),
       password,
       options: {
@@ -89,7 +98,12 @@ export default function SignupPage() {
           last_name: lastName.trim(),
         },
       },
-    });
+      }));
+    } catch (caught) {
+      setLoading(false);
+      setMessage(friendlyAuthError(caught instanceof Error ? caught.message : "network", undefined, language));
+      return;
+    }
     setLoading(false);
 
     if (error) {
@@ -103,7 +117,7 @@ export default function SignupPage() {
         const seconds = Number(error.message.match(/after (\d+) seconds?/i)?.[1] ?? 60);
         setResendCooldown(Number.isFinite(seconds) ? seconds : 60);
       }
-      setMessage(friendlyAuthError(error.message, error.code));
+      setMessage(friendlyAuthError(error.message, error.code, language));
       return;
     }
 
@@ -114,7 +128,10 @@ export default function SignupPage() {
       // blocked), so keep code entry/resend available instead of a dead end.
       setNeedsConfirmation(true);
       setMessage(
-        "في حساب مسجل بالبريد ده. لو لسه ما أكدتش بريدك، اكتب كود التأكيد هنا أو اطلب كود جديد. لو أكدته قبل كده، سجّل الدخول أو استعيد كلمة المرور.",
+        tr(
+          "في حساب مسجل بالبريد ده. لو لسه ما أكدتش بريدك، اكتب كود التأكيد هنا أو اطلب كود جديد. لو أكدته قبل كده، سجّل الدخول أو استعيد كلمة المرور.",
+          "An account already exists for this email. If you have not confirmed it yet, enter the confirmation code here or request a new one. If you already confirmed it, log in or recover your password.",
+        ),
       );
       return;
     }
@@ -124,7 +141,7 @@ export default function SignupPage() {
         const profile = await ensureProfile(data.user);
         router.replace(destinationForProfile(profile));
       } catch {
-        setMessage("تم إنشاء الحساب، لكن تعذر تجهيز ملفك. سجّل الدخول وحاول تاني.");
+        setMessage(tr("تم إنشاء الحساب، لكن تعذر تجهيز ملفك. سجّل الدخول وحاول تاني.", "Account created, but we could not prepare your profile. Log in and try again."));
       }
       return;
     }
@@ -132,20 +149,30 @@ export default function SignupPage() {
     setNeedsConfirmation(true);
     setResendCooldown(60);
     setMessage(
-      "بعتنا كود التأكيد على بريدك. اكتبه هنا عشان تكمل.",
+      tr(
+        "بعتنا كود التأكيد على بريدك. اكتبه هنا عشان تكمل.",
+        "We sent a confirmation code to your email. Enter it here to continue.",
+      ),
     );
   }
 
   async function resendConfirmation() {
     if (!supabase || !normalizeAuthEmail(email) || resending || loading || resendCooldown > 0) return;
     setResending(true);
-    const { error } = await supabase.auth.resend({
+    let error;
+    try {
+      ({ error } = await supabase.auth.resend({
       type: "signup",
       email: normalizeAuthEmail(email),
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
-    });
+      }));
+    } catch (caught) {
+      setResending(false);
+      setMessage(friendlyAuthError(caught instanceof Error ? caught.message : "network", undefined, language));
+      return;
+    }
     setResending(false);
     const seconds = error
       ? Number(error.message.match(/after (\d+) seconds?/i)?.[1] ?? 60)
@@ -153,8 +180,8 @@ export default function SignupPage() {
     setResendCooldown(Number.isFinite(seconds) ? seconds : 60);
     setMessage(
       error
-        ? friendlyAuthError(error.message, error.code)
-        : "بعتنا كود تأكيد جديد.",
+        ? friendlyAuthError(error.message, error.code, language)
+        : tr("بعتنا كود تأكيد جديد.", "We sent a new confirmation code."),
     );
   }
 
@@ -163,24 +190,32 @@ export default function SignupPage() {
     if (!supabase || verifyingCode) return;
     const token = confirmationCode.replace(/\D/g, "");
     if (token.length !== 6 && token.length !== 8) {
-      setMessage("اكتب كود التأكيد المكون من 8 أرقام زي ما وصلك في الإيميل.");
+      setMessage(tr("اكتب كود التأكيد المكون من 8 أرقام زي ما وصلك في الإيميل.", "Enter the 8-digit confirmation code exactly as it arrived in your email."));
       return;
     }
     setVerifyingCode(true);
     setMessage("");
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: normalizeAuthEmail(email),
-      token,
-      type: "signup",
-    });
-    setVerifyingCode(false);
-    if (error) {
-      setMessage(friendlyAuthError(error.message, error.code));
+    let data;
+    let error;
+    try {
+      ({ data, error } = await supabase.auth.verifyOtp({
+        email: normalizeAuthEmail(email),
+        token,
+        type: "signup",
+      }));
+    } catch (caught) {
+      setVerifyingCode(false);
+      setMessage(friendlyAuthError(caught instanceof Error ? caught.message : "network", undefined, language));
       return;
     }
-    const user = data.user ?? (await getCurrentUser());
+    setVerifyingCode(false);
+    if (error) {
+      setMessage(friendlyAuthError(error.message, error.code, language));
+      return;
+    }
+    const user = data.user ?? (await getCurrentUser().catch(() => null));
     if (!user) {
-      setMessage("تم تأكيد البريد. سجّل الدخول عشان تكمل بياناتك.");
+      setMessage(tr("تم تأكيد البريد. سجّل الدخول عشان تكمل بياناتك.", "Email confirmed. Log in to complete your details."));
       router.replace("/login");
       return;
     }
@@ -188,24 +223,24 @@ export default function SignupPage() {
       const profile = await ensureProfile(user);
       router.replace(destinationForProfile(profile));
     } catch {
-      setMessage("تم تأكيد البريد، لكن تعذر تجهيز ملفك. سجّل الدخول وحاول تاني.");
+      setMessage(tr("تم تأكيد البريد، لكن تعذر تجهيز ملفك. سجّل الدخول وحاول تاني.", "Email confirmed, but we could not prepare your profile. Log in and try again."));
     }
   }
 
   return (
     <section className="mx-auto max-w-md py-10">
       <Link href="/" className="inline-flex min-h-11 items-center font-bold text-violet-800">
-        رجوع للرئيسية
+        {tr("رجوع للرئيسية", "Back to home")}
       </Link>
       <Card className="mt-5">
-        <h1 className="summ-page-title">إنشاء حساب</h1>
+        <h1 className="summ-page-title">{tr("إنشاء حساب", "Create account")}</h1>
         <p className="mt-3 text-slate-600">
-          بعد إنشاء الحساب هنسألك عن مرحلتك وصفك عشان تشوف الفرص المناسبة ليك بس.
+          {tr("بعد إنشاء الحساب هنسألك عن مرحلتك وصفك عشان تشوف الفرص المناسبة ليك بس.", "After creating your account we will ask about your stage and grade so you only see opportunities that fit you.")}
         </p>
         <form onSubmit={submit}>
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             <label className="block font-bold">
-              الاسم الأول
+              {tr("الاسم الأول", "First name")}
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={firstName}
@@ -215,7 +250,7 @@ export default function SignupPage() {
               />
             </label>
             <label className="block font-bold">
-              اسم العائلة
+              {tr("اسم العائلة", "Last name")}
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 p-3"
                 value={lastName}
@@ -226,7 +261,7 @@ export default function SignupPage() {
             </label>
           </div>
           <label className="mt-4 block font-bold">
-            البريد الإلكتروني
+            {tr("البريد الإلكتروني", "Email")}
             <input
               className="mt-2 w-full rounded-xl border border-slate-300 p-3"
               type="email"
@@ -239,11 +274,11 @@ export default function SignupPage() {
           </label>
           {emailSuggestion && (
             <p className="mt-2 text-sm font-bold text-violet-800">
-              تقصد {emailSuggestion}؟ راجع البريد عشان كود التأكيد يوصلك.
+              {tr(`تقصد ${emailSuggestion}؟ راجع البريد عشان كود التأكيد يوصلك.`, `Did you mean ${emailSuggestion}? Check the email so the confirmation code reaches you.`)}
             </p>
           )}
           <label className="mt-4 block font-bold">
-            كلمة المرور
+            {tr("كلمة المرور", "Password")}
             <input
               className="mt-2 w-full rounded-xl border border-slate-300 p-3"
               type="password"
@@ -256,7 +291,7 @@ export default function SignupPage() {
             />
           </label>
           <label className="mt-4 block font-bold">
-            تأكيد كلمة المرور
+            {tr("تأكيد كلمة المرور", "Confirm password")}
             <input
               className="mt-2 w-full rounded-xl border border-slate-300 p-3"
               type="password"
@@ -276,21 +311,21 @@ export default function SignupPage() {
                 checked={acceptedTerms}
                 onChange={(event) => setAcceptedTerms(event.target.checked)}
               />
-              <span>أوافق على</span>
+              <span>{tr("أوافق على", "I agree to the")}</span>
             </label>
             <span>
               <Link href="/terms" target="_blank" className="inline-flex min-h-11 items-center text-violet-800 underline underline-offset-4">
-                شروط الاستخدام
+                {tr("شروط الاستخدام", "Terms of Use")}
               </Link>{" "}
-              و{" "}
+              {tr("و", "and")}{" "}
               <Link href="/privacy" target="_blank" className="inline-flex min-h-11 items-center text-violet-800 underline underline-offset-4">
-                سياسة الخصوصية
+                {tr("سياسة الخصوصية", "Privacy Policy")}
               </Link>
               .
             </span>
           </div>
           <Button className="mt-6 w-full" type="submit" disabled={loading}>
-            {loading ? "جاري إنشاء الحساب..." : "إنشاء حساب"}
+            {loading ? tr("جاري إنشاء الحساب...", "Creating account...") : tr("إنشاء حساب", "Create account")}
           </Button>
         </form>
 
@@ -300,7 +335,7 @@ export default function SignupPage() {
         {needsConfirmation && (
           <form onSubmit={verifyConfirmationCode} className="mt-5 rounded-2xl border border-violet-200 bg-violet-50 p-4">
             <label className="block font-bold">
-              كود تأكيد البريد
+              {tr("كود تأكيد البريد", "Email confirmation code")}
               <input
                 className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-center text-2xl font-black tracking-[0.35em]"
                 value={confirmationCode}
@@ -313,11 +348,11 @@ export default function SignupPage() {
                 maxLength={8}
                 dir="ltr"
                 placeholder="00000000"
-                aria-label="كود تأكيد البريد المكون من 8 أرقام"
+                aria-label={tr("كود تأكيد البريد المكون من 8 أرقام", "8-digit email confirmation code")}
               />
             </label>
             <Button className="mt-4 w-full" type="submit" disabled={verifyingCode || (confirmationCode.length !== 6 && confirmationCode.length !== 8)}>
-              {verifyingCode ? "جاري التأكيد..." : "تأكيد الكود"}
+              {verifyingCode ? tr("جاري التأكيد...", "Confirming...") : tr("تأكيد الكود", "Confirm code")}
             </Button>
             <button
               type="button"
@@ -326,22 +361,25 @@ export default function SignupPage() {
               className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800 disabled:cursor-not-allowed disabled:text-slate-500"
             >
               {resending
-                ? "جاري الإرسال..."
+                ? tr("جاري الإرسال...", "Sending...")
                 : resendCooldown > 0
-                  ? `إعادة إرسال الكود بعد ${resendCooldown} ثانية`
-                  : "إعادة إرسال كود التأكيد"}
+                  ? tr(
+                      `إعادة إرسال الكود بعد ${resendCooldown} ثانية`,
+                      `Resend code in ${resendCooldown} seconds`,
+                    )
+                  : tr("إعادة إرسال كود التأكيد", "Resend confirmation code")}
             </button>
           </form>
         )}
         <p className="mt-6 text-slate-600">
-          عندك حساب بالفعل؟{" "}
+          {tr("عندك حساب بالفعل؟", "Already have an account?")}{" "}
           <Link href="/login" className="inline-flex min-h-11 items-center font-bold text-violet-800">
-            سجّل الدخول
+            {tr("سجّل الدخول", "Log in")}
           </Link>
         </p>
       </Card>
       <Link href="/" className="mt-2 inline-flex min-h-11 items-center font-bold text-violet-800">
-        رجوع للرئيسية
+        {tr("رجوع للرئيسية", "Back to home")}
       </Link>
     </section>
   );

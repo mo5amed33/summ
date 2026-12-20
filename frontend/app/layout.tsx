@@ -64,9 +64,11 @@ export const viewport: Viewport = {
   ],
 };
 
-// Runs before first paint so a saved/system dark theme never flashes light.
-// Keep the storage key in sync with components/theme-toggle.tsx.
-const themeInitScript = `(function(){try{var t=window.localStorage.getItem("summ-theme");var dark=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(dark){document.documentElement.classList.add("dark");}document.documentElement.style.colorScheme=dark?"dark":"light";}catch(e){}})();`;
+// Runs before first paint so a saved/system dark theme never flashes light,
+// and a saved English preference gets lang/dir=ltr before paint instead of
+// flashing Arabic RTL layout. Keep the storage keys in sync with
+// components/theme-toggle.tsx and lib/i18n.tsx ("summ-language").
+const themeInitScript = `(function(){try{var t=window.localStorage.getItem("summ-theme");var dark=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(dark){document.documentElement.classList.add("dark");}document.documentElement.style.colorScheme=dark?"dark":"light";var l=window.localStorage.getItem("summ-language");if(l==="en"||l==="ar"){document.documentElement.lang=l;document.documentElement.dir=l==="ar"?"rtl":"ltr";}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogoutButton } from "@/components/logout-button";
+import { useFocusTrap } from "@/components/use-focus-trap";
 import { ShareSummButton } from "@/components/share-summ-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SummLogo, SummMark } from "@/components/summ-logo";
@@ -127,17 +128,16 @@ export function AuthNav() {
     setDrawerOpen(false);
   }, [pathname]);
 
+  const drawerRef = useRef<HTMLElement>(null);
+  // Focus trap + Escape + focus restore for the drawer dialog.
+  useFocusTrap(drawerOpen, drawerRef, () => setDrawerOpen(false));
+
   useEffect(() => {
     if (!drawerOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setDrawerOpen(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
     };
   }, [drawerOpen]);
 
@@ -322,12 +322,16 @@ export function AuthNav() {
           <div className="fixed inset-0 z-50" role="presentation">
           <button
             type="button"
-            aria-label={tr("إغلاق القائمة", "Close menu")}
+            tabIndex={-1}
+            aria-hidden="true"
             className="summ-backdrop-enter absolute inset-0 h-full w-full bg-slate-950/50"
             onClick={() => setDrawerOpen(false)}
           />
           <aside
+            ref={drawerRef}
             id="summ-mobile-drawer"
+            role="dialog"
+            aria-modal="true"
             aria-label={tr("قائمة SUMM", "SUMM menu")}
             className="summ-drawer-enter absolute inset-y-0 start-0 flex w-[min(86vw,320px)] max-w-full flex-col overflow-y-auto bg-white p-4 shadow-2xl [padding-bottom:calc(1rem+env(safe-area-inset-bottom))] [padding-top:calc(1rem+env(safe-area-inset-top))]"
           >

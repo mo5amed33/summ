@@ -201,6 +201,60 @@ describe("candidate batch-review piles", () => {
     );
   });
 
+  test("ai_not_student_opportunity (backend spelling) is never ready", () => {
+    // Regression: the frontend used to look for not_student_opportunity
+    // while the backend writes ai_not_student_opportunity, so these
+    // could enter the ready/bulk-approve pile.
+    for (const warning of ["ai_not_student_opportunity", "paid_opportunity", "low_relevance"]) {
+      const result = classifyCandidateReviewPile(
+        pileInput({ warnings: [warning] }),
+        TODAY,
+      );
+      assert.equal(result?.pile, "weak", warning);
+    }
+    assert.equal(
+      recomputeCandidateComputed(
+        input({ warnings: ["ai_not_student_opportunity"] }),
+        TODAY,
+      ).qualityLabelAr,
+      "محتاجة مراجعة",
+    );
+  });
+
+  test("dangerous review warnings bar ready but keep one-missing review", () => {
+    for (const warning of [
+      "possible_duplicate",
+      "competing_deadlines",
+      "ambiguous_stage",
+      "deadline_not_explicit",
+    ]) {
+      const result = classifyCandidateReviewPile(
+        pileInput({ warnings: [warning] }),
+        TODAY,
+      );
+      assert.equal(result?.pile, "one_missing", warning);
+      // deadline_not_explicit is resolved by the recompute itself when
+      // a deadline is present (admin filled it); the pile above still
+      // bars ready on the raw stored warning.
+      if (warning !== "deadline_not_explicit") {
+        assert.notEqual(
+          recomputeCandidateComputed(input({ warnings: [warning] }), TODAY)
+            .qualityLabelAr,
+          "جاهزة",
+          warning,
+        );
+      }
+    }
+    // Warning + a real gap is two problems: weak, not one-missing.
+    assert.equal(
+      classifyCandidateReviewPile(
+        pileInput({ deadline: "", warnings: ["possible_duplicate"] }),
+        TODAY,
+      )?.pile,
+      "weak",
+    );
+  });
+
   test("approved candidates stay outside piles and grouping preserves order", () => {
     const items = [
       { id: "weak", value: pileInput({ confidence: 20, deadline: "" }) },

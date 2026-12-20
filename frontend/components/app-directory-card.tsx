@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { secondaryButtonClass } from "@/components/workspace-ui";
+import { useFocusTrap } from "@/components/use-focus-trap";
 import { isHttpUrl } from "@/lib/links";
 import { logoCandidates, logoInitial, officialFaviconUrl } from "@/lib/logos";
 
@@ -130,20 +131,17 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
   const [open, setOpen] = useState(false);
   const logoKey = logoCandidates(props.logoUrl, props.fallbackLogoUrl).join("|");
   const titleId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Focus trap (initial focus on the close button), Escape, restore.
+  useFocusTrap(open, dialogRef, () => setOpen(false));
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
@@ -219,11 +217,13 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
           <div className="fixed inset-0 z-[70] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6">
             <button
               type="button"
-              aria-label={props.closeLabel}
+              tabIndex={-1}
+              aria-hidden="true"
               onClick={() => setOpen(false)}
               className="absolute inset-0 bg-[#0b1730]/60 backdrop-blur-[2px]"
             />
             <div
+              ref={dialogRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
@@ -245,7 +245,6 @@ export function AppDirectoryCard(props: AppDirectoryCardProps) {
                   </p>
                 </div>
                 <button
-                  ref={closeRef}
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label={props.closeLabel}

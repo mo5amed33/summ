@@ -286,6 +286,7 @@ export default function StageChangeRequestPage() {
               value={segment}
               onChange={setSegment}
               stageTitle="المرحلة الجديدة إيه؟"
+              stageTitleEn="What is your new stage?"
             />
             <label className="mt-8 block font-bold">
               سبب التغيير (اختياري)

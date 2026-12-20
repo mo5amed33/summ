@@ -306,13 +306,15 @@ SUMM_KNOWLEDGE_AR = """SUMM منصة عربية مجانية للطلاب الم
 كل طالب بيشوف بس الفرص المطابقة لمرحلته وصفه أو سنته ونظام تعليمه ومساره أو كليته بالضبط، ومفيش فرص من مراحل تانية بتظهر له.
 فيه «فرصي» للفرص المناسبة، و«مواعيدي» لمهامك ومواعيدك وتقويم إغلاق الفرص، و«كورساتي» لكورساتك وتدريباتك، و«تطبيقات هتساعدك» و«تطبيقات الوزارات»، و«مساعد SUMM» للإجابة من فرصك الظاهرة وبياناتك.
 بيانات المرحلة والصف والمسار مقفولة بعد التسجيل وتغييرها بطلب تغيير مرحلة وموافقة الإدارة، والاهتمامات تقدر تتغير.
-حفظ الفرص لسه مش متاح في الواجهة؛ البديل تضيف موعد في «مواعيدي». التذكيرات من الإعدادات قسم «التذكيرات»."""
+حفظ الفرص بزر حفظ لسه مش متاح في الواجهة؛ البديل تضيف موعد الفرصة في «مواعيدي» وتتابع مواعيدك من هناك ومن «فرصي».
+التذكيرات: تقدر تظبط تفضيل توقيت التذكير بالبريد من الإعدادات قسم «التذكيرات»، لكن إرسال التذكيرات بالبريد لسه ما بدأش، فمفيش رسائل تذكير هتوصلك دلوقتي. واتساب مش متاح في SUMM ومفيش تذكيرات واتساب."""
 
 SUMM_KNOWLEDGE_EN = """SUMM is a free Arabic platform for Egyptian students (youth, secondary, university and graduates) collecting free scholarships, trainings and competitions from verified official sources.
 Each student only sees opportunities matching their exact stage, grade/year, education system and track/faculty; other stages never appear.
 Sections: My Opportunities, My Deadlines (tasks + opportunity closing calendar), My Courses, Helpful Apps, Ministry Apps, and SUMM Assistant answering from your visible opportunities and your own data.
 Stage/grade/track data is locked after signup and changes only via an admin-approved stage-change request; interests can be changed.
-Saving opportunities is not available in the UI yet; add a deadline in My Deadlines instead. Reminders live in Settings under Reminders."""
+Saving opportunities with a save button is not available in the UI yet; add the opportunity deadline in My Deadlines instead and follow your deadlines there and in My Opportunities.
+Reminders: you can set your preferred email-reminder timing in Settings under Reminders, but email reminder sending has not started yet, so no reminder messages will arrive for now. WhatsApp is not available in SUMM and there are no WhatsApp reminders."""
 
 # Phrases that name a stage as an audience, not topical mentions:
 # "تدريب في كلية الهندسة" (at the faculty of engineering) or "للخريجين"
@@ -398,6 +400,63 @@ _APPLICATION_CUES = (
 )
 _ALLOWED_LINK_HOSTS = {"summ-rose.vercel.app"}
 
+# Spelled-out day numbers (Arabic + English ordinals) so a deadline
+# written in words ("خمسة عشر فبراير", "February fifteenth") is checked
+# exactly like a numeric one instead of slipping past the validator.
+_ARABIC_DAYS_RAW = {
+    "واحد": 1, "واحدة": 1, "أول": 1, "اثنين": 2, "اتنين": 2, "اثنان": 2,
+    "ثلاثة": 3, "ثلاث": 3, "أربعة": 4, "أربع": 4, "خمسة": 5, "خمس": 5,
+    "ستة": 6, "ست": 6, "سبعة": 7, "سبع": 7, "ثمانية": 8, "ثماني": 8,
+    "تسعة": 9, "تسع": 9, "عشرة": 10, "عشر": 10,
+    "أحد عشر": 11, "إحدى عشرة": 11, "اثنا عشر": 12, "اثني عشر": 12,
+    "ثلاثة عشر": 13, "أربعة عشر": 14, "خمسة عشر": 15, "ستة عشر": 16,
+    "سبعة عشر": 17, "ثمانية عشر": 18, "تسعة عشر": 19,
+    "عشرين": 20, "عشرون": 20, "واحد وعشرين": 21, "اثنين وعشرين": 22,
+    "ثلاثة وعشرين": 23, "أربعة وعشرين": 24, "خمسة وعشرين": 25,
+    "ستة وعشرين": 26, "سبعة وعشرين": 27, "ثمانية وعشرين": 28,
+    "تسعة وعشرين": 29, "ثلاثين": 30, "ثلاثون": 30,
+    "واحد وثلاثين": 31,
+}
+_ENGLISH_DAYS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+    "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
+    "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14,
+    "fifteenth": 15, "sixteenth": 16, "seventeenth": 17,
+    "eighteenth": 18, "nineteenth": 19, "twentieth": 20,
+    "twenty-first": 21, "twenty-second": 22, "twenty-third": 23,
+    "twenty-fourth": 24, "twenty-fifth": 25, "twenty-sixth": 26,
+    "twenty-seventh": 27, "twenty-eighth": 28, "twenty-ninth": 29,
+    "thirtieth": 30, "thirty-first": 31,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+    "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30,
+}
+# Bare domains (harvard.edu, apply.example.com/x) carry the same
+# invented-link risk as full URLs, so they are extracted and checked
+# against the visible links' hosts too. The lookbehind keeps the host
+# part of an https:// URL or an email address from double-matching.
+_BARE_DOMAIN_RE = re.compile(
+    r"(?<![\w@./-])((?:[a-z0-9-]+\.)+"
+    r"(?:com|net|org|edu|gov|io|co|me|info|biz|app|dev|site|online|"
+    r"xyz|top|club|live|world|academy|school|university|test|eg|sa|"
+    r"ae|qa|kw|jo|lb|uk|de|fr|ca|au|us)"
+    r"(?:\.[a-z]{2})?)(/[^\s<>()\[\]{}«»\"']*)?",
+    re.IGNORECASE,
+)
+_ARABIC_DAYS = {_normalize(word): value for word, value in _ARABIC_DAYS_RAW.items()}
+_ARABIC_DAY_ALT = "|".join(
+    sorted((re.escape(w) for w in _ARABIC_DAYS), key=len, reverse=True)
+)
+_MONTH_NAMES_NORM = {_normalize(name): value for name, value in _MONTH_NAMES.items()}
+_MONTH_ALT_NORM = "|".join(
+    sorted((re.escape(m) for m in _MONTH_NAMES_NORM), key=len, reverse=True)
+)
+_ENGLISH_DAY_ALT = "|".join(
+    sorted((re.escape(w) for w in _ENGLISH_DAYS), key=len, reverse=True)
+)
+
 
 def _is_allowed_platform_link(url: str) -> bool:
     """Exact-host check: a prefix match would also accept
@@ -435,11 +494,32 @@ def _extract_dates(line: str) -> list[date]:
     for match in re.finditer(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b", text):
         day, month, year = match.groups()
         add(year, month, day)
+    # 15-02-2027 / 15.02.2027 / 2027.02.15 spellings of the same date.
+    for match in re.finditer(r"\b(\d{1,2})[-.](\d{1,2})[-.](20\d{2})\b", text):
+        day, month, year = match.groups()
+        add(year, month, day)
+    for match in re.finditer(r"\b(20\d{2})\.(\d{1,2})\.(\d{1,2})\b", text):
+        add(*match.groups())
     for match in re.finditer(
         rf"\b(\d{{1,2}})\s+({_MONTH_ALT})\s+(20\d{{2}})\b", text, re.IGNORECASE
     ):
         day, month_name, year = match.groups()
         add(year, str(_MONTH_NAMES[month_name.casefold()]), day)
+    # English order: February 15, 2027 / February 15th 2027.
+    for match in re.finditer(
+        rf"\b({_MONTH_ALT})\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(20\d{{2}})\b",
+        text, re.IGNORECASE,
+    ):
+        month_name, day, year = match.groups()
+        add(year, str(_MONTH_NAMES[month_name.casefold()]), day)
+    # Spelled-out Arabic day: خمسة عشر فبراير 2027.
+    normalized = _normalize(text)
+    for match in re.finditer(
+        rf"({_ARABIC_DAY_ALT})\s+({_MONTH_ALT_NORM})\s+(20\d{{2}})\b",
+        normalized,
+    ):
+        day_word, month_name, year = match.groups()
+        add(year, str(_MONTH_NAMES_NORM[month_name]), str(_ARABIC_DAYS[day_word]))
     return found
 
 
@@ -448,6 +528,294 @@ def _extract_urls(line: str) -> list[str]:
         match.group(0).rstrip(".,;:!?؟،")
         for match in _URL_RE.finditer(line)
     ]
+
+
+def _extract_bare_domains(line: str) -> list[str]:
+    return [
+        match.group(0).rstrip(".,;:!?؟،")
+        for match in _BARE_DOMAIN_RE.finditer(line)
+    ]
+
+
+def _extract_partial_dates(line: str) -> list[tuple[int, int]]:
+    """(day, month) deadline mentions with no year: 15 فبراير,
+    February 15, خمسة عشر فبراير, 15/2. The caller only treats these
+    as deadline claims in an opportunity/deadline context."""
+    text = _normalize(line.translate(_ARABIC_DIGITS))
+    found: list[tuple[int, int]] = []
+
+    def add(day: int, month: int) -> None:
+        if 1 <= day <= 31 and 1 <= month <= 12 and (day, month) not in found:
+            found.append((day, month))
+
+    for match in re.finditer(
+        rf"\b(\d{{1,2}})\s+({_MONTH_ALT_NORM})\b(?!\s+20\d{{2}})", text
+    ):
+        add(int(match.group(1)), _MONTH_NAMES_NORM[match.group(2)])
+    for match in re.finditer(
+        rf"\b({_MONTH_ALT_NORM})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b"
+        rf"(?!\s*,?\s*20\d{{2}})",
+        text,
+    ):
+        add(int(match.group(2)), _MONTH_NAMES_NORM[match.group(1)])
+    for match in re.finditer(
+        rf"({_ARABIC_DAY_ALT})\s+({_MONTH_ALT_NORM})\b(?!\s+20\d{{2}})", text
+    ):
+        add(_ARABIC_DAYS[match.group(1)], _MONTH_NAMES_NORM[match.group(2)])
+    for match in re.finditer(
+        rf"\b({_MONTH_ALT_NORM})\s+({_ENGLISH_DAY_ALT})\b(?!\s*,?\s*20\d{{2}})",
+        text,
+    ):
+        add(_ENGLISH_DAYS[match.group(2)], _MONTH_NAMES_NORM[match.group(1)])
+    for match in re.finditer(r"\b(\d{1,2})/(\d{1,2})\b(?!/\d)", text):
+        add(int(match.group(1)), int(match.group(2)))
+    return found
+
+
+_AMOUNT_ALT = (
+    rf"(?:\d{{1,3}}|{_ARABIC_DAY_ALT}|يومين|اسبوعين|اسبوع|"
+    rf"{_ENGLISH_DAY_ALT}|two weeks|a week)"
+)
+
+
+def _amount_days(raw: str, unit: str) -> int | None:
+    raw = raw.strip()
+    unit = (unit or "").strip()
+    if raw == "يومين":
+        return 2
+    if raw in {"اسبوعين", "two weeks"}:
+        return 14
+    if raw in {"اسبوع", "a week"}:
+        return 7
+    if raw.isdigit():
+        value = int(raw)
+    elif raw in _ARABIC_DAYS:
+        value = _ARABIC_DAYS[raw]
+    elif raw in _ENGLISH_DAYS:
+        value = _ENGLISH_DAYS[raw]
+    else:
+        return None
+    if unit.startswith(("اسبوع", "اسابيع")) or unit.startswith("week"):
+        return value * 7
+    return value
+
+
+def _extract_days_left_claims(line: str) -> list[int]:
+    """Relative deadline claims: فاضل 3 أيام / باقي أسبوع / يقفل بعد
+    خمسة أيام / 3 days left / closes in 5 days / يقفل بكرة."""
+    text = _normalize(line.translate(_ARABIC_DIGITS))
+    claims: list[int] = []
+
+    def add(value: int | None) -> None:
+        if value is not None and 0 <= value <= 366 and value not in claims:
+            claims.append(value)
+
+    day_unit = r"(يوم|ايام|اسبوع|اسابيع|days?|weeks?)?"
+    for match in re.finditer(
+        rf"(?:فاضل|باقي|متبقي|تبقي|يبقي|left|remaining)\s+"
+        rf"({_AMOUNT_ALT})\s*{day_unit}",
+        text,
+    ):
+        add(_amount_days(match.group(1), match.group(2) or ""))
+    for match in re.finditer(
+        rf"(?:يقفل|يغلق|ينتهي|اخر موعد|الموعد النهائي|deadline|closes?|"
+        rf"closing|apply by)[^0-9a-z\u0600-\u06ff]{{0,30}}?"
+        rf"(?:بعد|خلال|in|within)\s+({_AMOUNT_ALT})\s*{day_unit}",
+        text,
+    ):
+        add(_amount_days(match.group(1), match.group(2) or ""))
+    for match in re.finditer(
+        rf"({_AMOUNT_ALT})\s+(days?|weeks?)\s+(?:left|remaining|until)\b", text
+    ):
+        add(_amount_days(match.group(1), match.group(2)))
+    for match in re.finditer(
+        rf"({_AMOUNT_ALT})\s*(يوم|ايام)\s+(?:علي|قبل|لحد|حتي)\s+"
+        rf"(?:الاغلاق|الموعد|التقديم|الانتهاء)",
+        text,
+    ):
+        add(_amount_days(match.group(1), match.group(2)))
+    deadline_cue = any(cue in text for cue in _DEADLINE_CUES) or any(
+        word in text for word in ("يقفل", "يغلق", "closes", "closing")
+    )
+    if deadline_cue:
+        if any(word in text for word in ("بكره", "غدا", "tomorrow")):
+            add(1)
+        if any(word in text for word in ("النهارده", "اليوم", "today")):
+            add(0)
+    return claims
+
+
+# Coverage / eligibility / provider claim vocabulary. A claim is only
+# grounded when the same fact appears in the referenced opportunity's
+# own title/provider/category/description (the exact text the model
+# was given); anything else is invented prose, however plausible.
+_COVERAGE_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("سفر", "تذاكر", "طيران", "travel", "flight", "airfare"),
+    ("اقامه", "سكن", "accommodation", "housing"),
+    ("مصاريف", "رسوم الدراسه", "tuition", "study fees"),
+    ("راتب", "بدل شهري", "مكافاه شهريه", "stipend", "allowance", "salary"),
+    ("تمويل كامل", "مموله بالكامل", "ممول بالكامل", "منحه كامله",
+     "fully funded", "full funding", "تغطي كل", "تشمل كل"),
+    ("تغطي", "تشمل", "covers", "covering", "coverage"),
+)
+_ELIGIBILITY_CUES = (
+    "متاح ل", "متاحه ل", "مخصص ل", "مخصصه ل", "يشترط", "شرط", "اهليه",
+    "eligible", "open to", "only for", "لطلاب", "لخريجي", "لحمله",
+    "للبنات", "للولاد", "للذكور", "للاناث",
+)
+_ELIGIBILITY_SPECIFICS = (
+    "طب", "صيدله", "هندسه", "تمريض", "اسنان", "حقوق", "تجاره", "علوم",
+    "اداب", "تربيه", "زراعه", "بيطري", "ماجستير", "دكتوراه", "بكالوريوس",
+    "ثانوي", "اعدادي", "ابتدائي", "medicine", "medical", "engineering",
+    "pharmacy", "nursing", "dentistry", "law students", "masters",
+    "master's", "phd", "doctoral", "undergraduate", "postgraduate",
+    "high school", "بنات فقط", "ذكور فقط",
+)
+_INSTITUTION_RE = re.compile(
+    r"(جامعه|وزاره|شركه|مؤسسه|معهد|اكاديميه|منظمه|هيئه)\s+"
+    r"([\w\u0600-\u06ff]+)"
+)
+_PROVIDER_CUE_RE = re.compile(
+    r"(?:تقدمها|تنظمها|برعايه|من تنظيم|الجهه المنظمه|الجهه المقدمه|"
+    r"offered by|organized by|provided by|hosted by)\s+"
+    r"([^\n،,.؛;:]{2,60})"
+)
+_CAPITALIZED_RE = re.compile(
+    r"\b([A-Z][a-zA-Z]+(?:\s+(?:of|the|and)\s+[A-Z][a-zA-Z]+|"
+    r"\s+[A-Z][a-zA-Z]+)+)\b"
+)
+_GENERIC_CAPITALIZED = {
+    "summ assistant", "my opportunities", "my deadlines", "apply now",
+    "closing soon", "my courses", "helpful apps", "ministry apps",
+}
+_EXISTENCE_RE = re.compile(
+    r"(?:في|يوجد|متاح|متاحه|متوفر|متوفره|تقدر تقدم علي|يمكنك التقديم علي|"
+    r"قدم علي|سجل في|there is|there are|available|apply for|apply to)"
+    r"\s+(?:\S+\s+){0,3}?"
+    r"(منحه|تدريب|مسابقه|زماله|برنامج|فرصه|scholarship|fellowship|"
+    r"internship|training|competition|grant|program)"
+)
+_GENERIC_EXISTENCE_MARKERS = (
+    "عاده", "عموما", "ممكن", "دور علي", "ابحث", "فرصي", "ظاهره لك",
+    "الظاهره", "القائمه", "اللي فوق", "دي الفرص", "الفرص المناسبه",
+    "usually", "generally", "search for", "look for", "visible to you",
+    "my opportunities",
+)
+_WHATSAPP_CLAIM_RE = re.compile(
+    r"(واتساب|whatsapp).{0,40}(تذكير|تنبيه|اشعار|reminder|notification|"
+    r"message|رساله|رسائل)|"
+    r"(تذكير|تنبيه|reminder).{0,40}(واتساب|whatsapp)"
+)
+_NEGATION_MARKERS = (
+    "مش متاح", "غير متاح", "مفيش", "لا يوجد", "مش هيوصلك", "لن يصلك",
+    "not available", "no whatsapp", "not started", "لسه ما بداش",
+    "لسه مش متاح",
+)
+_SAVE_BUTTON_CLAIM_RE = re.compile(
+    r"(زرار|زر|ايقونه|علامه)\s*(الحفظ|حفظ)|اضغط\s+(علي\s+)?حفظ|"
+    r"save button|bookmark icon|tap save|click save"
+)
+
+
+def _grounded_text(items: list[Opportunity]) -> str:
+    return _normalize(" ".join(
+        f"{item.title} {item.provider} {item.category} {item.description}"
+        for item in items
+    ))
+
+
+def _invented_claim_reason(
+    line: str,
+    normalized: str,
+    context_items: list[Opportunity],
+    opportunity_claim: bool,
+) -> str | None:
+    """Invented prose claim code for one line, or None when grounded.
+
+    Covers the audit's prose inventions: a named provider, eligibility
+    or coverage asserted for an opportunity that does not state it, an
+    unattributed specific opportunity presented as existing, and stale
+    product claims (WhatsApp reminders / a save button)."""
+    if _WHATSAPP_CLAIM_RE.search(normalized) and not any(
+        marker in normalized for marker in _NEGATION_MARKERS
+    ):
+        return "invented_product_claim"
+    if _SAVE_BUTTON_CLAIM_RE.search(normalized) and not any(
+        marker in normalized for marker in _NEGATION_MARKERS
+    ):
+        return "invented_product_claim"
+    if not opportunity_claim:
+        return None
+    grounded = _grounded_text(context_items)
+    # Provider named in prose must appear in the referenced item.
+    # Generic adjectives ("شركة كبيرة", "جامعة حكومية") name nobody.
+    generic_adjectives = {
+        "كبيره", "صغيره", "محترمه", "معروفه", "عالميه", "محليه", "خاصه",
+        "حكوميه", "رسميه", "موثوقه", "مناسبه", "جيده", "ممتازه",
+        "الرسمي", "الخاص", "الحكومي", "الكبيره", "المحليه", "العالميه",
+    }
+    # Naming an institution as a source to check ("راجع موقع جامعة
+    # القاهرة") is general advice, not a claim that it offers this
+    # opportunity; the prompt explicitly allows naming sources.
+    source_advice = any(
+        marker in normalized
+        for marker in (
+            "راجع موقع", "شوف موقع", "اتاكد من موقع", "تحقق من موقع",
+            "check the", "visit the",
+        )
+    )
+    if not source_advice:
+        for match in _INSTITUTION_RE.finditer(normalized):
+            name = match.group(2)
+            if name in generic_adjectives:
+                continue
+            if name not in grounded:
+                return "invented_provider"
+        known_providers = (
+            "هارفارد", "ستانفورد", "اكسفورد", "كامبريدج", "جوجل",
+            "مايكروسوفت", "امازون", "harvard", "stanford", "oxford",
+            "cambridge", "yale", "princeton", "google", "microsoft",
+            "amazon", "cisco", "siemens", "vodafone",
+        )
+        for name in known_providers:
+            if name in normalized and name not in grounded:
+                return "invented_provider"
+    provider_cue = None if source_advice else _PROVIDER_CUE_RE.search(normalized)
+    if provider_cue:
+        phrase = provider_cue.group(1).strip()
+        words = [w for w in re.findall(r"[\w\u0600-\u06ff]+", phrase)
+                 if len(w) >= 3]
+        if words and not any(word in grounded for word in words):
+            return "invented_provider"
+    for match in ([] if source_advice else _CAPITALIZED_RE.finditer(line)):
+        phrase = _normalize(match.group(1))
+        if phrase in _GENERIC_CAPITALIZED or phrase in grounded:
+            continue
+        if any(word in grounded for word in phrase.split()
+               if len(word) >= 4):
+            continue
+        return "invented_provider"
+    # Coverage asserted but not stated by the referenced item (or by
+    # no item at all). "مجانية/free" is platform truth, not coverage.
+    for group in _COVERAGE_GROUPS:
+        if any(token in normalized for token in group) and not any(
+            token in grounded for token in group
+        ):
+            return "invented_coverage"
+    # Eligibility for a specific field/degree/group not stated by the
+    # referenced item.
+    if any(cue in normalized for cue in _ELIGIBILITY_CUES):
+        for token in _ELIGIBILITY_SPECIFICS:
+            if token in normalized and token not in grounded:
+                return "invented_eligibility"
+    # A specific opportunity presented as existing, naming no visible
+    # item. Generic advice ("دور على تدريب", "المنح عادة...") and
+    # platform references ("الفرص الظاهرة لك") are not claims.
+    if not context_items and _EXISTENCE_RE.search(normalized) and not any(
+        marker in normalized for marker in _GENERIC_EXISTENCE_MARKERS
+    ):
+        return "invented_opportunity"
+    return None
 
 
 def validate_gemini_answer(
@@ -493,6 +861,43 @@ def validate_gemini_answer(
             and _norm_loose(item.title) in loose
         ]
 
+    def partial_title_items(line: str) -> list[Opportunity]:
+        quoted = [
+            _norm_loose(match.group(1) or match.group(2))
+            for match in _QUOTED_RE.finditer(line)
+        ]
+        return [
+            item for item in visible
+            if any(
+                len(quote) >= 10 and quote in _norm_loose(item.title)
+                and sum(
+                    1 for other in visible
+                    if quote in _norm_loose(other.title)
+                ) == 1
+                for quote in quoted
+            )
+        ]
+
+    allowed_link_hosts = set()
+    allowed_bare_links = set()
+    for link in allowed_links:
+        host = link.split("://", 1)[-1].split("/", 1)[0]
+        allowed_link_hosts.add(host)
+        allowed_bare_links.add(link.split("://", 1)[-1])
+    allowed_link_hosts |= _ALLOWED_LINK_HOSTS
+
+    def invented_bare_domains(line: str) -> list[str]:
+        invented = []
+        for bare in _extract_bare_domains(line):
+            normalized_bare = bare.rstrip("/").casefold()
+            host = normalized_bare.split("/", 1)[0]
+            if normalized_bare in allowed_bare_links:
+                continue
+            if "/" not in normalized_bare and host in allowed_link_hosts:
+                continue
+            invented.append(bare)
+        return invented
+
     def invented_quote(line: str) -> bool:
         for match in _QUOTED_RE.finditer(line):
             quote = _norm_loose(match.group(1) or match.group(2))
@@ -520,13 +925,16 @@ def validate_gemini_answer(
         if not line:
             continue
         dates = _extract_dates(line)
+        partial_dates = _extract_partial_dates(line)
+        days_claims = _extract_days_left_claims(line)
         urls = _extract_urls(line)
         invented_urls = [
             url for url in urls
             if url.rstrip("/").casefold() not in allowed_links
             and not _is_allowed_platform_link(url)
         ]
-        here = titles_in(line)
+        invented_bare = invented_bare_domains(line)
+        here = titles_in(line) or partial_title_items(line)
         # A deadline/link line may belong to the title on the line above.
         context_items = here or ([last_item] if last_item else [])
         normalized = _normalize(line)
@@ -555,6 +963,38 @@ def validate_gemini_answer(
             dropped_invented_opportunity = True
             stripped.add("mismatched_date")
             continue
+        if partial_dates and (context_items or opportunity_claim):
+            # No-year deadline ("15 فبراير", "February 15", spelled
+            # out): the day/month must be a real visible deadline
+            # (the referenced item's, when one is named).
+            pool = context_items or visible
+            allowed_partial = {
+                (item.deadline.day, item.deadline.month) for item in pool
+            } | {(today.day, today.month)}
+            if any(partial not in allowed_partial for partial in partial_dates):
+                dropped += 1
+                dropped_invented_opportunity = True
+                stripped.add("invented_date")
+                continue
+        if days_claims and (context_items or opportunity_claim):
+            # "فاضل 3 أيام" must equal the referenced item's real
+            # days_left (or some visible item's when unattributed,
+            # which the unattributed-listing rule below still drops).
+            pool = context_items or visible
+            allowed_days = {(item.deadline - today).days for item in pool}
+            if any(claim not in allowed_days for claim in days_claims):
+                dropped += 1
+                dropped_invented_opportunity = True
+                stripped.add("invented_days_left")
+                continue
+        claim_reason = _invented_claim_reason(
+            line, normalized, context_items, opportunity_claim
+        )
+        if claim_reason:
+            dropped += 1
+            dropped_invented_opportunity = True
+            stripped.add(claim_reason)
+            continue
         if invented_quote(line) and (context_items or opportunity_claim):
             # Quoted phrases in general replies (a book, a saying) are
             # fine; a quoted title presented as an opportunity that is
@@ -563,19 +1003,37 @@ def validate_gemini_answer(
             dropped_invented_opportunity = True
             stripped.add("invented_title")
             continue
-        if (dates or urls) and opportunity_claim and not context_items:
-            # Listing claim (date/link) naming no visible opportunity.
+        if (
+            (dates or partial_dates or days_claims or urls or invented_bare)
+            and opportunity_claim and not context_items
+        ):
+            # Listing claim (date/days/link) naming no visible
+            # opportunity.
             dropped += 1
             dropped_invented_opportunity = True
             stripped.add("unattributed_listing")
             continue
-        if invented_urls:
+        if invented_urls or invented_bare:
             stripped.add("invented_link")
-            for url in invented_urls:
+            for url in (*invented_urls, *invented_bare):
                 line = line.replace(url, "")
             line = re.sub(r"\s{2,}", " ", line).strip(" -–—:،")
-            if len(line) < 4:
+            # Remove a dangling application pointer left by the
+            # stripped link ("قدم على X من <stripped>").
+            line = re.sub(
+                r"\s*(?:قدم|سجل|apply|register)?\s*"
+                r"(?:من|على|في|from|at)\s*$",
+                "", line, flags=re.IGNORECASE,
+            ).strip(" -–—:،")
+            if len(line) < 4 or (
+                not context_items
+                and any(cue in _normalize(line) for cue in _APPLICATION_CUES)
+                and len(line) < 25
+            ):
+                # Nothing but an application pointer to an invented
+                # link remains ("قدم من <stripped>").
                 dropped += 1
+                dropped_invented_opportunity = True
                 continue
         if here:
             last_item = here[-1]
@@ -715,18 +1173,18 @@ def deterministic_intent_answer(
             "حفظ فرصة", "save opportunit", "bookmark opportunit",
             "save this opportunit"):
         return result(
-            "Saving opportunities is not available in the UI yet. For now, add the opportunity deadline in My Deadlines so you get reminded, and keep its application link there."
+            "Saving opportunities with a save button is not available in the UI yet. For now, add the opportunity deadline in My Deadlines and keep its application link there, then follow it in My Deadlines and My Opportunities. Reminder sending has not started yet, so no reminder message will arrive for now."
             if en else
-            "حفظ الفرص لسه مش متاح في الواجهة. دلوقتي ضيف موعد الفرصة في «مواعيدي» عشان يوصلك تذكير، وحط رابط التقديم مع الموعد."
+            "حفظ الفرص بزر حفظ لسه مش متاح في الواجهة. دلوقتي ضيف موعد الفرصة في «مواعيدي» وحط رابط التقديم مع الموعد، وتابعه من «مواعيدي» و«فرصي». إرسال التذكيرات لسه ما بدأش، فمفيش رسالة تذكير هتوصلك دلوقتي."
         )
     if _has(text, "تذكير بالفرص", "تذكيرات الفرص", "اعدادات التذكير",
             "إعدادات التذكير", "ازاي اعمل تذكير", "إزاي أعمل تذكير",
             "كيف اضبط التذكير", "reminder settings", "set a reminder",
             "set reminders", "deadline reminder"):
         return result(
-            "Reminders are set in Settings under Reminders: pick email or WhatsApp and when to be reminded. Your tasks and deadlines themselves live in My Deadlines."
+            "You can set your preferred email-reminder timing in Settings under Reminders, but email reminder sending has not started yet, so no reminder messages will arrive for now. WhatsApp is not available in SUMM. Follow your tasks and deadlines in My Deadlines and My Opportunities."
             if en else
-            "التذكيرات بتتظبط من الإعدادات قسم «التذكيرات»: اختار إيميل أو واتساب وميعاد التذكير. ومهامك ومواعيدك نفسها في «مواعيدي»."
+            "تقدر تظبط تفضيل توقيت التذكير بالبريد من الإعدادات قسم «التذكيرات»، لكن إرسال التذكيرات بالبريد لسه ما بدأش فمفيش رسائل تذكير هتوصلك دلوقتي. واتساب مش متاح في SUMM. تابع مهامك ومواعيدك من «مواعيدي» و«فرصي»."
         )
     if _has(text, "اهتماماتي", "اهتمامي", "اغير اهتماماتي", "أغير اهتماماتي",
             "تغيير الاهتمامات", "my interests", "change my interests",

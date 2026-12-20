@@ -3598,6 +3598,14 @@ def build_candidate(
         # «موعد لم يحدد»; admin sets it from the verified link.
         warnings.append("deadline_not_explicit")
         warnings.append("deadline_unset_admin")
+    if deadline is not None and deadline_method in {
+        "relative_window", "cued_no_year",
+    }:
+        # Relative ("خلال أسبوعين") or no-year ("15 فبراير") deadline:
+        # the year/base date was inferred, so it must reach the admin
+        # as a visible warning in needs_review, never as a confirmed
+        # pending deadline.
+        warnings.append("deadline_inferred")
     if competing:
         # Two unrelated cued deadlines in the scoped text: the chosen
         # one is lead-anchored, but an admin must confirm which
@@ -3653,7 +3661,8 @@ def build_candidate(
     elif any(
         w in warnings
         for w in (
-            "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
+            "deadline_not_explicit", "deadline_inferred",
+            "stage_not_explicit", "ambiguous_stage",
             "stage_keyword_conflict", "competing_stage_evidence",
             "competing_deadlines",
             "grades_not_explicit", "category_not_explicit", "low_relevance",
@@ -3989,6 +3998,16 @@ def merge_gemini_payload(
             proposed = None
         evidence_deadline, _ev, _method = search_deadline_thoroughly(excerpt)
         if proposed is not None and evidence_deadline == proposed:
+            if _method in {"relative_window", "cued_no_year"}:
+                merged.warnings = sorted(
+                    set(merged.warnings + ["deadline_inferred"])
+                )
+                if merged.status == "pending":
+                    merged.status = "needs_review"
+            elif _method == "explicit_cued":
+                merged.warnings = [
+                    w for w in merged.warnings if w != "deadline_inferred"
+                ]
             if merged.deadline is None:
                 merged.deadline = proposed
                 accepted.append("deadline")
@@ -4016,7 +4035,10 @@ def merge_gemini_payload(
         # or publish on a verdict alone: demote to needs_review with
         # a visible warning for the admin.
         merged.warnings = sorted(set(
-            merged.warnings + ["ai_not_student_opportunity"]))
+            merged.warnings + [
+                "ai_not_student_opportunity",
+                "not_student_opportunity",
+            ]))
         if merged.status == "pending":
             merged.status = "needs_review"
     if verified_quotes and accepted:
@@ -5337,7 +5359,8 @@ def _is_empty_value(value: Any) -> bool:
 # Warnings that keep a candidate in needs_review even when every core
 # field is present (mirrors the status logic in build_candidate).
 BLOCKING_REVIEW_WARNINGS = {
-    "deadline_not_explicit", "stage_not_explicit", "ambiguous_stage",
+    "deadline_not_explicit", "deadline_inferred",
+    "stage_not_explicit", "ambiguous_stage",
     "stage_keyword_conflict", "competing_stage_evidence",
     "competing_deadlines", "grades_not_explicit",
     "category_not_explicit", "low_relevance",
@@ -6590,6 +6613,7 @@ async def run_discovery(
         warn_snapshot_truncation(name)
         return rows
 
+    snapshot_failures: list[str] = []
     try:
         existing_candidates = await load_snapshot(
             "candidates", "candidates_snapshot",
@@ -6601,6 +6625,7 @@ async def run_discovery(
         )
     except DiscoveryError:
         existing_candidates, existing_opportunities = [], []
+        snapshot_failures.append("dedupe")
         summary.errors += 1
         record_source_error("-", "dedupe snapshot unavailable: store error")
     try:
@@ -6609,14 +6634,36 @@ async def run_discovery(
             "list_tombstones_for_dedupe",
         )
     except DiscoveryError:
-        # Without tombstones a rejected/deleted candidate could revive;
-        # surface it (usually: review-fixes SQL not applied yet) and
-        # continue with the candidate snapshot only.
+        # Without tombstones a rejected/deleted candidate could revive.
         existing_tombstones = []
+        snapshot_failures.append("tombstones")
         summary.errors += 1
         record_source_error(
             "-", "tombstone snapshot unavailable: store error"
         )
+    if snapshot_failures and not dry_run:
+        # Fail closed: writing candidates against an empty dedupe /
+        # tombstone snapshot would create duplicates and resurrect
+        # rejected candidates. A dry run may still preview (zero
+        # writes, error surfaced above); a write run stops here,
+        # before the run row or any candidate/source write.
+        summary.limits["snapshot_failures"] = snapshot_failures
+        summary.limits["snapshot_counts"] = {
+            "candidates": len(existing_candidates),
+            "opportunities": len(existing_opportunities),
+            "tombstones": len(existing_tombstones),
+        }
+        summary.status = "failed"
+        summary.finished_at = utcnow()
+        summary.elapsed_seconds = round(
+            time.monotonic() - monotonic_start, 3
+        )
+        summary.error_summary = "؛ ".join(
+            f"{e['source']}: {e.get('error_ar') or e['error']}"
+            for e in summary.source_errors[:10]
+        )[:2000]
+        executor.shutdown(wait=False, cancel_futures=True)
+        return summary
 
     # Already-known item identities (candidates + published
     # opportunities + tombstones). Selection deprioritises these so

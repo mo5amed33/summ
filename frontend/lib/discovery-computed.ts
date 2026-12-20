@@ -59,6 +59,61 @@ export const coreMissingFields = new Set([
   "free_confirmation",
 ]);
 
+/**
+ * Warnings that must keep a candidate out of «جاهزة» (and out of the
+ * bulk-approve-as-drafts pile) until a human reviews them. Mirrors the
+ * backend BLOCKING_REVIEW_WARNINGS set, plus the AI verdicts. NOTE the
+ * backend writes `ai_not_student_opportunity` — the frontend used to
+ * look for `not_student_opportunity`, so "not a student opportunity"
+ * candidates could land in the ready pile (audit 2026-12-20). The
+ * legacy spelling stays listed so old rows are still caught.
+ */
+export const blockingReviewWarnings = new Set([
+  "ai_not_student_opportunity",
+  "not_student_opportunity",
+  "paid_opportunity",
+  "free_and_paid_conflict",
+  "free_not_confirmed",
+  "low_relevance",
+  "old_or_report_content",
+  "closed_event_announcement",
+  "closed_registration",
+  "possible_duplicate",
+  "competing_deadlines",
+  "ambiguous_stage",
+  "stage_keyword_conflict",
+  "competing_stage_evidence",
+  "deadline_not_explicit",
+  "stage_not_explicit",
+  "grades_not_explicit",
+  "category_not_explicit",
+  "generic_title_unresolved",
+  "targeting_inferred_unverified",
+  "deadline_passed",
+]);
+
+export function blockingWarningsPresent(warnings: string[]): string[] {
+  return warnings.filter((warning) => blockingReviewWarnings.has(warning));
+}
+
+/**
+ * Subset that is disqualifying on its own (not a student opportunity,
+ * paid, stale/closed, low relevance): always the weak pile, never
+ * «ناقصها حاجة واحدة». The remaining blocking warnings only bar the
+ * ready pile — an otherwise-complete candidate goes to one-missing
+ * for a human decision instead of being buried as weak news.
+ */
+export const hardWeakWarnings = new Set([
+  "ai_not_student_opportunity",
+  "not_student_opportunity",
+  "paid_opportunity",
+  "free_and_paid_conflict",
+  "low_relevance",
+  "old_or_report_content",
+  "closed_event_announcement",
+  "closed_registration",
+]);
+
 export function computeMissingFields(input: CandidateComputedInput): string[] {
   const checks: Array<[string, boolean]> = [
     // A generic extracted title («سجل الآن») counts as missing until
@@ -148,7 +203,11 @@ export function candidateQuality(
   const coreMissing = [...coreMissingFields].some((field) =>
     missingSet.has(field),
   );
-  if (!coreMissing && confidence >= 60) {
+  // A complete-looking candidate with a dangerous warning (paid,
+  // not-a-student-opportunity, possible duplicate, competing
+  // deadlines, ambiguous stage…) is never «جاهزة».
+  const blocked = blockingWarningsPresent(input.warnings).length > 0;
+  if (!coreMissing && !blocked && confidence >= 60) {
     return { labelAr: "جاهزة", priorityScore: score + 50 };
   }
   const labels: Array<[string, string]> = [
@@ -176,8 +235,12 @@ export function recomputeCandidateComputed(
   todayKey: string,
 ): CandidateComputed {
   const missingFields = computeMissingFields(input);
+  const warnings = recomputeWarnings(input, missingFields, todayKey);
+  // Quality is judged on the post-edit warnings: an admin filling the
+  // deadline resolves deadline_not_explicit in the same write, so the
+  // label must not stay blocked by the pre-edit warning list.
   const { labelAr, priorityScore } = candidateQuality(
-    input,
+    { ...input, warnings },
     missingFields,
     todayKey,
   );
@@ -186,7 +249,7 @@ export function recomputeCandidateComputed(
     missingFieldsAr: missingFields.map(
       (field) => missingFieldLabelsAr[field] ?? field,
     ),
-    warnings: recomputeWarnings(input, missingFields, todayKey),
+    warnings,
     qualityLabelAr: labelAr,
     priorityScore,
   };
@@ -262,13 +325,10 @@ export function classifyCandidateReviewPile(
   const missing = computeMissingFields(input);
   const confidence = input.confidence ?? 0;
   const expired = Boolean(input.deadline && input.deadline.slice(0, 10) < todayKey);
-  const weakWarnings = [
-    "low_relevance",
-    "old_or_report_content",
-    "closed_event_announcement",
-    "not_student_opportunity",
-    "paid_opportunity",
-  ].filter((warning) => input.warnings.includes(warning));
+  const blockingWarnings = blockingWarningsPresent(input.warnings);
+  const weakWarnings = blockingWarnings.filter((warning) =>
+    hardWeakWarnings.has(warning),
+  );
 
   const gaps: string[] = [];
   if (!input.deadline) gaps.push("deadline");
@@ -286,10 +346,7 @@ export function classifyCandidateReviewPile(
   if (otherCoreMissing.length > 0) gaps.push("completeness");
 
   const ready =
-    gaps.length === 0 &&
-    !expired &&
-    weakWarnings.length === 0 &&
-    !input.warnings.includes("targeting_inferred_unverified");
+    gaps.length === 0 && !expired && blockingWarnings.length === 0;
   if (ready) {
     return {
       pile: "ready",
@@ -299,11 +356,46 @@ export function classifyCandidateReviewPile(
     };
   }
 
+  const blockingReasonAr: Record<string, string> = {
+    ai_not_student_opportunity: "مش فرصة طلاب",
+    not_student_opportunity: "مش فرصة طلاب",
+    paid_opportunity: "مدفوعة أو فيها رسوم",
+    free_and_paid_conflict: "المجانية متضاربة",
+    free_not_confirmed: "المجانية مش مؤكدة",
+    old_or_report_content: "قديمة أو تقرير",
+    closed_event_announcement: "إعلان مغلق",
+    closed_registration: "التسجيل مقفول",
+    possible_duplicate: "ممكن تكون مكررة",
+    competing_deadlines: "مواعيد متضاربة",
+    ambiguous_stage: "المرحلة ملتبسة",
+    stage_keyword_conflict: "المرحلة متضاربة",
+    competing_stage_evidence: "أدلة مرحلة متضاربة",
+    deadline_not_explicit: "الموعد مش صريح في المصدر",
+    stage_not_explicit: "المرحلة مش صريحة في المصدر",
+    grades_not_explicit: "الصفوف مش صريحة في المصدر",
+    category_not_explicit: "التصنيف مش صريح في المصدر",
+    generic_title_unresolved: "العنوان عام ومش محسوم",
+    targeting_inferred_unverified: "الاستهداف مستنتج ومش متحقق منه",
+    deadline_passed: "الموعد فات",
+  };
   const inferredScore = input.inferredTargetingScore ?? 0;
   const targetingPlausible =
     targetingScore >= 30 || (input.hasInferredTargeting && inferredScore >= 30);
+  // A review-blocking warning counts as the one missing thing when
+  // everything else is complete; combined with a real gap it is two
+  // problems, so the candidate stays weak. Inferred targeting already
+  // surfaces as its own gap, so it is not counted twice.
+  const reviewWarnings = blockingWarnings.filter(
+    (warning) =>
+      !hardWeakWarnings.has(warning) &&
+      !(
+        warning === "targeting_inferred_unverified" &&
+        gaps.includes("inferred_targeting")
+      ),
+  );
   const oneMissing =
-    gaps.length === 1 &&
+    ((gaps.length === 1 && reviewWarnings.length === 0) ||
+      (gaps.length === 0 && reviewWarnings.length > 0)) &&
     !expired &&
     input.isFree !== false &&
     weakWarnings.length === 0 &&
@@ -315,19 +407,18 @@ export function classifyCandidateReviewPile(
       pile: "one_missing",
       targetingScore,
       gaps,
-      reasonsAr: [pileGapLabelsAr[gaps[0]] ?? gaps[0]],
+      reasonsAr:
+        gaps.length === 1
+          ? [pileGapLabelsAr[gaps[0]] ?? gaps[0]]
+          : reviewWarnings.map(
+              (warning) => blockingReasonAr[warning] ?? "محتاجة مراجعة",
+            ),
     };
   }
 
   const reasonsAr = [
-    ...weakWarnings.map((warning) =>
-      warning === "paid_opportunity"
-        ? "مدفوعة أو فيها رسوم"
-        : warning === "old_or_report_content"
-          ? "قديمة أو تقرير"
-          : warning === "closed_event_announcement"
-            ? "إعلان مغلق"
-            : "صلة ضعيفة بالطلاب",
+    ...blockingWarnings.map(
+      (warning) => blockingReasonAr[warning] ?? "صلة ضعيفة بالطلاب",
     ),
     ...(expired ? ["الموعد فات"] : []),
     ...gaps.map((gap) => pileGapLabelsAr[gap] ?? gap),

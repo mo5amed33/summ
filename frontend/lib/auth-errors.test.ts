@@ -18,6 +18,15 @@ describe("new-user auth helpers", () => {
     assert.equal(emailDomainSuggestion("student@gmail.com"), null);
   });
 
+  test("English UI gets English auth errors, Arabic stays default", () => {
+    assert.match(
+      friendlyAuthError("Invalid login credentials", undefined, "en"),
+      /email or password is incorrect/i,
+    );
+    assert.match(friendlyAuthError("Failed to fetch", undefined, "en"), /connection/i);
+    assert.match(friendlyAuthError("Invalid login credentials"), /غير صحيحة/);
+  });
+
   test("network and timeout errors are Arabic and actionable", () => {
     assert.match(friendlyAuthError("Failed to fetch"), /الاتصال/);
     assert.match(friendlyAuthError("timeout"), /الاتصال/);

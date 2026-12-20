@@ -42,6 +42,7 @@ class Repository(Protocol):
     def audit(self, actor_id: str, action: str, resource: str, metadata: dict[str, Any] | None = None, organization_id: str | None = None) -> None: ...
     def usage(self, user_id: str, kind: str, quantity: int = 1, organization_id: str | None = None, metadata: dict[str, Any] | None = None) -> None: ...
     def usage_count_today(self, user_id: str, kind_prefix: str) -> int: ...
+    def usage_total_today(self, kind_prefix: str) -> int: ...
     def list_audit_logs(self, limit: int = 200) -> list[dict[str, Any]]: ...
     def list_usage_records(self, limit: int = 200) -> list[dict[str, Any]]: ...
     def record_webhook_event(self, provider: str, event_id: str, payload_hash: str) -> bool: ...
@@ -79,7 +80,11 @@ def _profile_from_row(row: dict[str, Any], organization_id: str | None = None) -
         whatsapp_number=row.get("whatsapp_number"),
         whatsapp_opt_in=bool(row.get("whatsapp_opt_in")),
         notification_channel=row.get("notification_channel") or "web",
-        reminder_days_before=int(row.get("reminder_days_before") or 1),
+        # 0 is valid (remind on the deadline day); `or 1` rewrote it.
+        reminder_days_before=(
+            int(row["reminder_days_before"])
+            if row.get("reminder_days_before") is not None else 1
+        ),
         onboarding_completed=bool(row.get("onboarding_completed")),
     )
 
@@ -209,10 +214,20 @@ class InMemoryRepository:
             return self.profiles[user_id]
 
     def update_profile(self, profile: Profile, changes: dict[str, Any]) -> Profile:
+        # Same allowlist as the Supabase adapter: without it, any
+        # caller passing role/stage/onboarding_completed in `changes`
+        # would mutate locked/privileged fields in memory mode.
+        allowed = {
+            "first_name", "last_name", "governorate", "city", "goal",
+            "interests", "avatar_url", "bio", "whatsapp_number",
+            "whatsapp_opt_in", "notification_channel",
+            "reminder_days_before",
+        }
         with self.lock:
             stored = self.profile_for(profile.id, profile.email)
             for key, value in changes.items():
-                setattr(stored, key, value)
+                if key in allowed:
+                    setattr(stored, key, value)
             return stored
 
     def visible_opportunities(self, profile: Profile) -> list[Opportunity]:
@@ -265,8 +280,20 @@ class InMemoryRepository:
         return item
 
     def list_conversations(self, profile: Profile) -> list[dict[str, Any]]:
-        if profile.role in {Role.admin, Role.support}:
+        # Mirror the Supabase adapter: support sees only its own
+        # organization's (or assigned) conversations, never everyone's.
+        if profile.role == Role.admin:
             return list(self.conversations.values())
+        if profile.role == Role.support:
+            if profile.organization_id:
+                return [
+                    item for item in self.conversations.values()
+                    if item.get("organization_id") == profile.organization_id
+                ]
+            return [
+                item for item in self.conversations.values()
+                if item.get("assigned_to") == profile.id
+            ]
         return [item for item in self.conversations.values() if item["user_id"] == profile.id]
 
     def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
@@ -331,6 +358,24 @@ class InMemoryRepository:
             if record["user_id"] != user_id or not str(
                 record["kind"]
             ).startswith(kind_prefix):
+                continue
+            try:
+                created = datetime.fromisoformat(
+                    str(record["created_at"]).replace("Z", "+00:00")
+                )
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if start <= created < end:
+                total += int(record["quantity"])
+        return total
+
+    def usage_total_today(self, kind_prefix: str) -> int:
+        start, end = cairo_day_bounds_utc()
+        total = 0
+        for record in self.usage_records:
+            if not str(record["kind"]).startswith(kind_prefix):
                 continue
             try:
                 created = datetime.fromisoformat(
@@ -427,7 +472,12 @@ class SupabaseRepository:
     def _organization_for(self, user_id: str) -> str | None:
         rows = self._rows(self._request(
             "GET", "memberships",
-            params={"select": "organization_id", "user_id": f"eq.{user_id}", "limit": "1"},
+            params={
+                "select": "organization_id", "user_id": f"eq.{user_id}",
+                # Deterministic pick for multi-org users instead of
+                # whichever row PostgREST happens to return first.
+                "order": "created_at.asc,organization_id.asc", "limit": "1",
+            },
         ))
         return str(rows[0]["organization_id"]) if rows else None
 
@@ -724,7 +774,27 @@ class SupabaseRepository:
             params=[
                 ("select", "kind,quantity"),
                 ("user_id", f"eq.{user_id}"),
-                ("kind", f"like.{kind_prefix}%"),
+                # Escape LIKE wildcards: the ai_tool: prefix contains
+                # an underscore, which LIKE would match as any char.
+                ("kind", "like." + kind_prefix.replace(
+                    "\\", "\\\\").replace("%", "\\%").replace(
+                    "_", "\\_") + "%"),
+                ("created_at", f"gte.{start.isoformat()}"),
+                ("created_at", f"lt.{end.isoformat()}"),
+            ],
+        ))
+        return int(sum(float(row.get("quantity") or 0) for row in rows))
+
+    def usage_total_today(self, kind_prefix: str) -> int:
+        # All users, Cairo day: the assistant's global Gemini ceiling.
+        start, end = cairo_day_bounds_utc()
+        rows = self._rows(self._request(
+            "GET", "usage_records",
+            params=[
+                ("select", "kind,quantity"),
+                ("kind", "like." + kind_prefix.replace(
+                    "\\", "\\\\").replace("%", "\\%").replace(
+                    "_", "\\_") + "%"),
                 ("created_at", f"gte.{start.isoformat()}"),
                 ("created_at", f"lt.{end.isoformat()}"),
             ],
