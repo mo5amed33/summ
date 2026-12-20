@@ -31,8 +31,12 @@ from app.services.discovery import (
     is_generic_title,
     is_relevant,
     listing_lifecycle_block,
+    merge_gemini_payload,
     normalize_url,
     parse_gemini_json,
+    post_gemini_filter,
+    pre_gemini_gate,
+    stable_dedupe_keys,
     parse_rss_atom,
     parse_sitemap,
     run_discovery,
@@ -138,7 +142,7 @@ def test_annual_edition_not_duplicate_or_tombstoned():
     assert find_duplicate(
         same, candidates=[], opportunities=[old_opp],
         today=date(2026, 1, 1),
-    )["match"] == "url"
+    )["match"] == "stable_dedupe_key"
     # Tombstone from a previous cycle does not block the new edition,
     # but a recent rejection does.
     tomb = [{
@@ -153,7 +157,7 @@ def test_annual_edition_not_duplicate_or_tombstoned():
     )
     assert find_tombstone(plain, tomb, today=TODAY) is None
     recent = [{**tomb[0], "created_at": "2026-12-01T00:00:00Z"}]
-    assert find_tombstone(plain, recent, today=TODAY)["match"] == "url"
+    assert find_tombstone(plain, recent, today=TODAY)["match"] == "stable_dedupe_key"
 
 
 def test_distinct_same_title_courses_and_url_normalization():
@@ -333,18 +337,33 @@ def test_sitemap_thin_item_fetches_detail():
 # ------------------------------------------------------------ Gemini
 
 def test_gemini_payload_validation_and_priority():
-    payload = parse_gemini_json(
+    # Strict JSON: unknown keys, wrong types, or impossible dates
+    # reject the whole payload instead of salvaging model fields.
+    assert parse_gemini_json(
         '{"category":"training","title":"x","url":"https://evil",'
         '"grades":["year_1",3],"deadline":"2027-13-01","stage":5}'
-    )
-    assert payload == {"category": "training", "grades": ["year_1"]}
+    ) is None
+    assert parse_gemini_json(
+        'Here is JSON: {"category":"training"}'
+    ) is None
+    assert parse_gemini_json(
+        '{"stage":"university","grades":["secondary_1","secondary_1"]}'
+    ) is None
+    assert parse_gemini_json(
+        '{"category":"training","grades":["year_1"],'
+        '"deadline":"2027-03-01"}'
+    ) == {
+        "category": "training", "grades": ["year_1"],
+        "deadline": "2027-03-01",
+    }
     weak = CandidateDraft(
         title="دورة", source_url="https://mcit.gov.eg/x",
         status="needs_review", confidence=10,
         missing_fields=["stage", "grades", "deadline"],
         warnings=["low_relevance"],
     )
-    assert gemini_priority(weak, today=TODAY)[1] == "low_priority"
+    assert gemini_priority(weak, today=TODAY)[1] == "pre_gemini_keyword"
+    assert weak.evidence["pre_gemini_gate"]["reason"] == "keyword"
     deterministic_only = CandidateDraft(
         title="مسابقة البرمجة للطلاب", source_url="https://mcit.gov.eg/y",
         status="needs_review", confidence=80, category="competition",
@@ -458,3 +477,97 @@ def test_gemini_json_mode_and_output_cap():
     assert config["responseMimeType"] == "application/json"
     assert config["maxOutputTokens"] == 512
     assert config["temperature"] == 0.0
+
+
+def test_pre_gemini_date_gate_and_post_gemini_filter():
+    stale = CandidateDraft(
+        title="فتح باب التقديم في مسابقة البرمجة للطلاب",
+        source_url="https://mcit.gov.eg/old-call",
+        status="needs_review", confidence=60,
+        missing_fields=["stage", "grades", "deadline"],
+        evidence={
+            "relevance_score": 12,
+            "published_at": "2023-01-01",
+            "open_call_hits": [],
+        },
+    )
+    gate = pre_gemini_gate(stale, today=TODAY)
+    assert gate["eligible"] is False and gate["reason"] == "date"
+    assert gemini_priority(stale, today=TODAY)[1] == "pre_gemini_date"
+
+    inconsistent = CandidateDraft(
+        title="مسابقة البرمجة للطلاب",
+        source_url="https://mcit.gov.eg/call",
+        status="pending", category="competition",
+        stage="university", grades=["secondary_1"],
+        tracks=["engineering"], deadline=date(2026, 1, 1),
+        is_free=True,
+    )
+    filtered = post_gemini_filter(inconsistent, today=TODAY)
+    assert filtered.grades == []  # year must belong to stage
+    assert filtered.status == "expired"  # past deadline always wins
+    assert filtered.evidence["post_gemini_filter"]["auto_published"] is False
+
+    merged = merge_gemini_payload(
+        CandidateDraft(
+            title="مسابقة البرمجة لطلاب كلية الهندسة الفرقة الأولى",
+            source_url="https://mcit.gov.eg/call-2",
+            status="approved",
+            raw_excerpt=(
+                "مسابقة البرمجة لطلاب كلية الهندسة الفرقة الأولى، "
+                "آخر موعد للتقديم 2027-03-01، مجانًا"
+            ),
+            is_free=True,
+        ),
+        {
+            "stage": "university", "grades": ["year_1"],
+            "tracks": ["engineering"], "category": "competition",
+            "deadline": "2027-03-01",
+            "evidence_quotes": {
+                "stage": "لطلاب كلية الهندسة الفرقة الأولى"
+            },
+        },
+    )
+    # Even a (hypothetical) approved input is clamped to admin queue.
+    assert merged.status in {"pending", "needs_review"}
+    assert merged.evidence["post_gemini_filter"][
+        "admin_review_required"] is True
+
+
+def test_stable_dedupe_key_survives_deadline_and_application_edits():
+    before = stable_dedupe_keys(
+        title="مسابقة البرمجة الوطنية للطلاب",
+        provider="MCIT",
+        source_url="https://mcit.gov.eg/news/42?utm_source=x",
+        application_url=None,
+    )
+    after = stable_dedupe_keys(
+        title="مسابقة البرمجة الوطنية للطلاب",
+        provider="MCIT",
+        source_url="https://mcit.gov.eg/news/42",
+        application_url="https://mcit.gov.eg/apply/42",
+    )
+    assert set(before) & set(after)
+
+    draft = CandidateDraft(
+        title="مسابقة البرمجة الوطنية للطلاب",
+        provider="MCIT",
+        source_url="https://mcit.gov.eg/news/42",
+        application_url="https://mcit.gov.eg/apply/42",
+        deadline=date(2027, 3, 1),
+        fingerprint="new-fingerprint-after-deadline",
+    )
+    existing = [{
+        "id": "candidate-1", "status": "needs_review",
+        "title": draft.title, "provider": "MCIT",
+        "source_url": "https://mcit.gov.eg/news/42?utm_campaign=y",
+        "application_url": None, "deadline": None,
+        "fingerprint": "old-fingerprint-before-deadline",
+        "evidence": {},
+    }]
+    duplicate = find_duplicate(
+        draft, candidates=existing, opportunities=[], today=TODAY
+    )
+    assert duplicate["match"] == "stable_dedupe_key"
+    tombstone = find_tombstone(draft, existing, today=TODAY)
+    assert tombstone["match"] == "stable_dedupe_key"

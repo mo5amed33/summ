@@ -15,6 +15,12 @@ Safety contract (see docs/OPPORTUNITY_DISCOVERY.md):
 * Extraction is deterministic first. Deadlines and eligibility (stage,
   grade, system, track) are only taken from explicit text; anything not
   stated stays null/empty, adds a warning, and lands in ``needs_review``.
+* A keyword/date pre-Gemini gate controls enrichment spend without
+  removing candidates from admin review. Gemini JSON is strict:
+  malformed/out-of-taxonomy payloads are rejected whole, then a
+  deterministic post-Gemini stage/grade/track/deadline filter clamps
+  every result to the admin queue (never approval/publication).
+  Stable dedupe keys exclude mutable deadline/application fields.
 * Gemini enrichment is optional and opt-in, runs only AFTER dedupe
   (duplicates/tombstones/exact rediscoveries never consume it), and is
   bounded by a per-run cap plus a persisted daily cap
@@ -510,6 +516,14 @@ class RunSummary:
     # Eligible candidates the per-run Gemini budget did not reach
     # (global priority order, AI-1); distinct from the daily cap.
     gemini_skipped_budget: int = 0
+    # Copilot gate metrics: measurable pre/post-Gemini filtering and
+    # stable-dedupe hits, persisted in run metadata for admin review.
+    pre_gemini_filtered_keyword: int = 0
+    pre_gemini_filtered_date: int = 0
+    gemini_invalid_json: int = 0
+    gemini_fields_accepted: int = 0
+    gemini_fields_rejected: int = 0
+    stable_dedupe_matches: int = 0
     # Dedupe snapshot truncation is never silent (P-6): one entry per
     # snapshot that hit its cap with more rows behind it.
     snapshot_warnings: list[str] = field(default_factory=list)
@@ -997,6 +1011,63 @@ def make_content_hash(title: str, description: str | None, excerpt: str | None) 
         [normalize_text(title), normalize_text(description), normalize_text(excerpt)]
     )
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
+
+
+def _stable_key(kind: str, basis: str) -> str:
+    return hashlib.sha256(f"{kind}|{basis}".encode("utf-8")).hexdigest()
+
+
+def stable_dedupe_keys(
+    *,
+    title: str | None,
+    provider: str | None,
+    source_url: str | None,
+    application_url: str | None = None,
+) -> list[str]:
+    """Dedupe keys that do not drift when deadline/application edits land.
+
+    The stored fingerprint intentionally includes the deadline, so it
+    changes when Gemini/admin later fills that field. These evidence
+    keys deliberately exclude deadline, description, and mutable
+    extraction fields. Annual-edition protection is applied by the
+    caller before a key match is treated as a duplicate.
+    """
+    keys: list[str] = []
+    identity = item_identity(source_url)
+    if identity:
+        keys.append(_stable_key("item", identity))
+    for kind, raw_url in (
+        ("source_url", source_url),
+        ("application_url", application_url),
+    ):
+        normalized = normalize_url(raw_url)
+        if normalized:
+            keys.append(_stable_key(kind, normalized))
+    normalized_title = normalize_text(title)
+    if len(normalized_title) >= 12:
+        keys.append(_stable_key(
+            "title_provider",
+            f"{normalized_title}|{normalize_text(provider)}",
+        ))
+    return list(dict.fromkeys(keys))
+
+
+def _row_stable_dedupe_keys(row: dict[str, Any]) -> set[str]:
+    evidence = row.get("evidence") or {}
+    stored = evidence.get("stable_dedupe_keys") if isinstance(evidence, dict) else None
+    keys = {
+        str(value) for value in stored
+        if isinstance(value, str) and value
+    } if isinstance(stored, list) else set()
+    # Rows created before stable keys existed are matched by computing
+    # the same keys from their immutable identity fields.
+    keys.update(stable_dedupe_keys(
+        title=row.get("title"),
+        provider=row.get("provider"),
+        source_url=row.get("source_url"),
+        application_url=row.get("application_url"),
+    ))
+    return keys
 
 
 # --------------------------------------------------------------------------
@@ -3683,6 +3754,12 @@ def build_candidate(
                 value.isoformat() for value in competing
             ],
             "discovery_via": item.discovery_via or None,
+            "stable_dedupe_keys": stable_dedupe_keys(
+                title=title,
+                provider=source.provider,
+                source_url=normalize_url(item.url) or item.url,
+                application_url=application_url,
+            ),
             "inferred_targeting": infer_targeting(
                 title, source.provider, scoped) or None,
         },
@@ -3982,6 +4059,13 @@ def merge_gemini_payload(
             provider=merged.provider,
             deadline=merged.deadline,
         )
+    merged.evidence["stable_dedupe_keys"] = stable_dedupe_keys(
+        title=merged.title,
+        provider=merged.provider,
+        source_url=merged.source_url,
+        application_url=merged.application_url,
+    )
+    merged = post_gemini_filter(merged)
     refresh_missing_fields(merged)
     return merged
 
@@ -4740,6 +4824,22 @@ class SupabaseDiscoveryStore:
                         summary.gemini_skipped_low_priority
                     ),
                     "gemini_skipped_budget": summary.gemini_skipped_budget,
+                    "pre_gemini_filtered_keyword": (
+                        summary.pre_gemini_filtered_keyword
+                    ),
+                    "pre_gemini_filtered_date": (
+                        summary.pre_gemini_filtered_date
+                    ),
+                    "gemini_invalid_json": summary.gemini_invalid_json,
+                    "gemini_fields_accepted": (
+                        summary.gemini_fields_accepted
+                    ),
+                    "gemini_fields_rejected": (
+                        summary.gemini_fields_rejected
+                    ),
+                    "stable_dedupe_matches": (
+                        summary.stable_dedupe_matches
+                    ),
                     "snapshot_warnings": summary.snapshot_warnings,
                     "alternate_listings": summary.alternate_listings[:20],
                     "filtered_closed": summary.filtered_closed,
@@ -5074,12 +5174,20 @@ def find_duplicate(
     }
     draft_title = normalize_text(draft.title)
     draft_provider = normalize_text(draft.provider)
+    draft_stable_keys = set(stable_dedupe_keys(
+        title=draft.title,
+        provider=draft.provider,
+        source_url=draft.source_url,
+        application_url=draft.application_url,
+    ))
 
     def matches(row: dict[str, Any]) -> str | None:
         if _is_newer_edition(draft, row, today=today):
             return None
         if _distinct_course_identity(draft, row):
             return None
+        if draft_stable_keys & _row_stable_dedupe_keys(row):
+            return "stable_dedupe_key"
         row_urls = {
             u for u in (normalize_url(row.get("source_url")),
                         normalize_url(row.get("application_url"))) if u
@@ -5149,6 +5257,12 @@ def find_tombstone(
     }
     draft_title = normalize_text(draft.title)
     draft_provider = normalize_text(draft.provider)
+    draft_stable_keys = set(stable_dedupe_keys(
+        title=draft.title,
+        provider=draft.provider,
+        source_url=draft.source_url,
+        application_url=draft.application_url,
+    ))
     for row in tombstones:
         if _is_newer_edition(draft, row, today=today):
             # Rejecting the 2026 edition must not block the 2027 one,
@@ -5159,6 +5273,8 @@ def find_tombstone(
             return {**row, "match": "fingerprint"}
         if _distinct_course_identity(draft, row):
             continue
+        if draft_stable_keys & _row_stable_dedupe_keys(row):
+            return {**row, "match": "stable_dedupe_key"}
         row_urls = {
             u for u in (normalize_url(row.get("source_url")),
                         normalize_url(row.get("application_url"))) if u
@@ -5352,10 +5468,10 @@ def upsert_candidate(
     existing = store.get_candidate_by_fingerprint(draft.fingerprint)
     if existing is None and duplicate_of is not None and (
         duplicate_of.get("kind") == "candidate"
-        and duplicate_of.get("match") == "url"
+        and duplicate_of.get("match") in {"url", "stable_dedupe_key"}
         and duplicate_of.get("fingerprint")
     ):
-        # Same announcement URL, drifted fingerprint (e.g. Gemini filled
+        # Same announcement identity, drifted fingerprint (e.g. Gemini filled
         # the deadline on first discovery; dedupe-before-Gemini now sees
         # the deterministic fingerprint). Update that candidate instead
         # of inserting a duplicate row for it.
@@ -5568,58 +5684,87 @@ _GEMINI_PAYLOAD_KEYS = {
 
 
 def parse_gemini_json(answer: str | None) -> dict[str, Any] | None:
-    """Parse + shape-validate a Gemini classification payload.
+    """Strictly parse one Gemini classification JSON object.
 
-    Unknown keys are dropped (title/URLs/price from the model are
-    never accepted), wrong-typed fields are dropped individually,
-    and a deadline must be a real YYYY-MM-DD date. Taxonomy and
-    evidence checks happen in merge_gemini_payload.
+    Copilot gate: prose/code fences, unknown keys, wrong types,
+    out-of-taxonomy values, duplicate list entries, and non-ISO
+    deadlines reject the whole payload. The deterministic candidate is
+    then kept unchanged for admin review instead of salvaging fields
+    from a malformed model response. A subset of keys is allowed;
+    taxonomy/evidence checks still happen in merge_gemini_payload.
     """
     if not answer:
         return None
     text = answer.strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    if not text.startswith("{") or not text.endswith("}"):
         return None
     try:
-        payload = json.loads(text[start:end + 1])
+        payload = json.loads(text)
     except ValueError:
         return None
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or not payload:
         return None
+    if set(payload) - _GEMINI_PAYLOAD_KEYS:
+        return None
+
     cleaned: dict[str, Any] = {}
+    list_allowlists = {
+        "grades": ALL_GRADES,
+        "education_systems": ALL_SYSTEMS,
+        "tracks": ALL_TRACKS,
+        "interests": INTERESTS,
+        "governorates": GOVERNORATES,
+    }
     for key, value in payload.items():
-        if key not in _GEMINI_PAYLOAD_KEYS:
-            continue
-        if key in {"category", "stage"}:
-            if value is None or isinstance(value, str):
-                cleaned[key] = value
+        if key == "category":
+            if value is not None and value not in CATEGORIES:
+                return None
+            cleaned[key] = value
+        elif key == "stage":
+            if value is not None and value not in STAGES:
+                return None
+            cleaned[key] = value
         elif key == "deadline":
             if value is None:
                 cleaned[key] = None
-            elif isinstance(value, str):
+            elif isinstance(value, str) and re.fullmatch(
+                r"20\d{2}-\d{2}-\d{2}", value
+            ):
                 try:
                     cleaned[key] = date.fromisoformat(value).isoformat()
                 except ValueError:
-                    continue
+                    return None
+            else:
+                return None
         elif key == "is_student_opportunity":
-            if isinstance(value, bool):
-                cleaned[key] = value
+            if not isinstance(value, bool):
+                return None
+            cleaned[key] = value
         elif key == "evidence_quotes":
-            if isinstance(value, dict):
-                cleaned[key] = {
-                    str(k)[:40]: str(v)[:300]
-                    for k, v in list(value.items())[:12]
-                    if isinstance(v, str) and v.strip()
-                }
+            if not isinstance(value, dict) or len(value) > 12:
+                return None
+            quotes: dict[str, str] = {}
+            for quote_key, quote in value.items():
+                if quote_key not in _GEMINI_PAYLOAD_KEYS - {
+                    "evidence_quotes", "is_student_opportunity"
+                }:
+                    return None
+                if not isinstance(quote, str) or not quote.strip() \
+                        or len(quote) > 300:
+                    return None
+                quotes[str(quote_key)] = quote.strip()
+            cleaned[key] = quotes
         else:
-            if isinstance(value, list):
-                cleaned[key] = [
-                    item for item in value if isinstance(item, str)
-                ][:20]
+            allowed = list_allowlists[key]
+            if not isinstance(value, list) or len(value) > 20:
+                return None
+            if any(not isinstance(item, str) or item not in allowed
+                   for item in value):
+                return None
+            if len(set(value)) != len(value):
+                return None
+            cleaned[key] = list(value)
     return cleaned
-
 
 def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
     if not (settings.discovery_gemini_enabled and settings.gemini_api_key):
@@ -5650,6 +5795,116 @@ def make_gemini_enricher(settings: Settings) -> GeminiEnricher | None:
     return enrich
 
 
+def post_gemini_filter(
+    draft: CandidateDraft, *, today: date | None = None
+) -> CandidateDraft:
+    """Deterministic stage/year/track/deadline filter after Gemini.
+
+    Gemini output can only leave a candidate in the admin queue
+    (``pending``/``needs_review``) or mark it ``expired``; it can never
+    approve or publish. Inconsistent grade/system/track values are
+    stripped by taxonomy validation, and missing core targeting or a
+    past deadline is forced back to review/expired here even if the
+    model payload was otherwise accepted.
+    """
+    current = today or cairo_today()
+    filtered, taxonomy_warnings = validate_taxonomy(draft)
+    if filtered.status in {"approved", "rejected"}:
+        filtered.status = "needs_review"
+        filtered.warnings = sorted(set(
+            filtered.warnings + ["gemini_status_clamped_to_review"]
+        ))
+    if filtered.deadline is not None and filtered.deadline < current:
+        filtered.status = "expired"
+        filtered.warnings = sorted(set(
+            filtered.warnings + ["deadline_passed"]
+        ))
+    elif filtered.status == "pending" and (
+        not filtered.stage
+        or not filtered.grades
+        or not filtered.category
+        or filtered.deadline is None
+        or filtered.is_free is not True
+        or BLOCKING_REVIEW_WARNINGS & set(filtered.warnings)
+    ):
+        filtered.status = "needs_review"
+    refresh_missing_fields(filtered)
+    filtered.evidence["post_gemini_filter"] = {
+        "status": filtered.status,
+        "stage": filtered.stage,
+        "grades": list(filtered.grades),
+        "tracks": list(filtered.tracks),
+        "deadline": (
+            filtered.deadline.isoformat() if filtered.deadline else None
+        ),
+        "taxonomy_warnings": taxonomy_warnings,
+        "admin_review_required": filtered.status in {
+            "pending", "needs_review"
+        },
+        "auto_published": False,
+    }
+    return filtered
+
+
+def pre_gemini_gate(
+    draft: CandidateDraft, *, today: date | None = None
+) -> dict[str, Any]:
+    """Keyword/date gate before spending Gemini budget.
+
+    This gate only controls Gemini spend; it does not delete a
+    candidate or remove it from admin review. Closed/expired items
+    are already hard-filtered earlier. Weak keyword evidence, generic
+    titles, paid items, and stale announcements without a future
+    deadline/open-call signal stay deterministic-only.
+    """
+    current = today or cairo_today()
+    relevance = draft.evidence.get("relevance_score")
+    if not isinstance(relevance, (int, float)):
+        relevance, _hits = relevance_score(
+            draft.title, draft.raw_excerpt or draft.description or ""
+        )
+    published_raw = draft.evidence.get("published_at")
+    published_at = None
+    if isinstance(published_raw, str) and published_raw:
+        try:
+            published_at = date.fromisoformat(published_raw[:10])
+        except ValueError:
+            published_at = None
+    published_age_days = (
+        (current - published_at).days if published_at else None
+    )
+    warnings = set(draft.warnings)
+    reason: str | None = None
+    if draft.status != "needs_review":
+        reason = "not_needs_review"
+    elif draft.deadline is not None and draft.deadline < current:
+        reason = "deadline_passed"
+    elif warnings & {
+        "closed_event_announcement", "old_or_report_content",
+        "paid_opportunity",
+    }:
+        reason = "closed_or_paid"
+    elif relevance < 2 or "low_relevance" in warnings:
+        reason = "keyword"
+    elif "generic_title_unresolved" in warnings:
+        reason = "generic_title"
+    elif (
+        published_age_days is not None
+        and published_age_days > 730
+        and draft.deadline is None
+        and not draft.evidence.get("open_call_hits")
+        and not course_identity(draft.source_url)
+    ):
+        reason = "date"
+    return {
+        "eligible": reason is None,
+        "reason": reason,
+        "relevance_score": relevance,
+        "published_age_days": published_age_days,
+        "deadline": draft.deadline.isoformat() if draft.deadline else None,
+    }
+
+
 def gemini_priority(
     draft: CandidateDraft, *, today: date | None = None
 ) -> tuple[int, str | None]:
@@ -5663,13 +5918,17 @@ def gemini_priority(
     move toward pending. Higher score = enrich first.
     """
     current = today or cairo_today()
-    if draft.status != "needs_review":
-        return 0, "not_needs_review"
-    warnings = set(draft.warnings)
-    if warnings & {"low_relevance", "generic_title_unresolved",
-                   "closed_event_announcement", "old_or_report_content",
-                   "paid_opportunity"}:
+    gate = pre_gemini_gate(draft, today=current)
+    draft.evidence["pre_gemini_gate"] = gate
+    if not gate["eligible"]:
+        if gate["reason"] == "not_needs_review":
+            return 0, "not_needs_review"
+        if gate["reason"] == "keyword":
+            return 0, "pre_gemini_keyword"
+        if gate["reason"] == "date":
+            return 0, "pre_gemini_date"
         return 0, "low_priority"
+    warnings = set(draft.warnings)
     missing = set(draft.missing_fields or compute_missing_fields(draft))
     fillable = missing & {"category", "stage", "grades", "deadline"}
     conflict = bool(warnings & {"ambiguous_stage",
@@ -6616,8 +6875,13 @@ async def run_discovery(
             summary.gemini_skipped_cache += 1
         elif reason in {
             "low_priority", "deterministic_only_gap", "not_needs_review",
+            "pre_gemini_keyword", "pre_gemini_date",
         }:
             summary.gemini_skipped_low_priority += 1
+            if reason == "pre_gemini_keyword":
+                summary.pre_gemini_filtered_keyword += 1
+            elif reason == "pre_gemini_date":
+                summary.pre_gemini_filtered_date += 1
         elif reason == "daily_cap":
             summary.gemini_skipped_daily_cap += 1
         elif reason == "run_budget_exhausted":
@@ -6636,16 +6900,15 @@ async def run_discovery(
                     draft, field_name,
                     list(value) if isinstance(value, list) else value,
                 )
-        draft, _ = validate_taxonomy(draft)
-        if draft.deadline is not None \
-                and draft.deadline < cairo_today(started) \
-                and draft.status in {"pending", "needs_review"}:
-            draft.status = "expired"
-            draft.warnings = sorted(
-                set(draft.warnings + ["deadline_passed"])
-            )
+        draft = post_gemini_filter(draft, today=cairo_today(started))
         refresh_missing_fields(draft)
         draft.evidence["gemini_cache_reused"] = True
+        draft.evidence["stable_dedupe_keys"] = stable_dedupe_keys(
+            title=draft.title,
+            provider=draft.provider,
+            source_url=draft.source_url,
+            application_url=draft.application_url,
+        )
         # A cache-filled deadline changes the fingerprint basis.
         draft.fingerprint = make_fingerprint(
             source_url=draft.source_url,
@@ -6695,6 +6958,14 @@ async def run_discovery(
             entry.draft = draft
             return
         entry.draft = draft
+        if draft.evidence.get("gemini_unavailable_reason") == "invalid_json":
+            summary.gemini_invalid_json += 1
+        summary.gemini_fields_accepted += len(
+            draft.evidence.get("gemini_accepted_fields") or []
+        )
+        summary.gemini_fields_rejected += len(
+            draft.evidence.get("gemini_rejected_fields") or []
+        )
         if draft.evidence.get("gemini_accepted_fields"):
             cache[draft.content_hash] = {
                 "category": draft.category,
@@ -7108,7 +7379,9 @@ async def run_discovery(
                             and not (
                                 duplicate_of is not None
                                 and duplicate_of.get("kind") == "candidate"
-                                and duplicate_of.get("match") == "url"
+                                and duplicate_of.get("match") in {
+                                    "url", "stable_dedupe_key"
+                                }
                                 and duplicate_of.get("fingerprint")
                             )
                         ):
@@ -7133,6 +7406,16 @@ async def run_discovery(
                                 "match": tombstone.get("match"),
                                 "status": "rejected",
                             }
+                        if (
+                            duplicate_of is not None
+                            and duplicate_of.get("match")
+                            == "stable_dedupe_key"
+                        ) or (
+                            tombstone is not None
+                            and tombstone.get("match")
+                            == "stable_dedupe_key"
+                        ):
+                            summary.stable_dedupe_matches += 1
                         priority_score, priority_skip = gemini_priority(
                             draft, today=run_today
                         )

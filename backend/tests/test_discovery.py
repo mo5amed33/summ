@@ -391,7 +391,7 @@ def test_duplicate_detection_vs_opportunities_and_candidates():
             "application_url": None, "status": "published",
         }],
     )
-    assert duplicate["kind"] == "opportunity" and duplicate["match"] == "url"
+    assert duplicate["kind"] == "opportunity" and duplicate["match"] == "stable_dedupe_key"
 
     duplicate = find_duplicate(
         draft,
@@ -404,7 +404,7 @@ def test_duplicate_detection_vs_opportunities_and_candidates():
         opportunities=[],
     )
     assert duplicate["kind"] == "candidate"
-    assert duplicate["match"] == "title_provider"
+    assert duplicate["match"] == "stable_dedupe_key"
 
 
 def test_rejected_and_approved_candidates_are_not_resurrected():
@@ -455,7 +455,7 @@ def test_deleted_candidate_tombstone_blocks_rediscovery():
     changed = _draft(
         fingerprint="fp-changed", title="Free training for graduates 2027",
     )
-    assert find_tombstone(changed, store.list_tombstones_for_dedupe())["match"] == "url"
+    assert find_tombstone(changed, store.list_tombstones_for_dedupe())["match"] == "stable_dedupe_key"
     assert upsert_candidate(store, changed, run_id=None, now=now) == "preserved"
     assert store.candidates == {}
 
