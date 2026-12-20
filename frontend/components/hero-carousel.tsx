@@ -14,7 +14,7 @@ import { officialFaviconUrl } from "@/lib/logos";
  * under it in app/page.tsx.
  */
 
-type SlideKind = "ministry" | "helpful";
+type SlideKind = "summ" | "ministry" | "helpful";
 
 type Slide = {
   kind: SlideKind;
@@ -31,6 +31,36 @@ type Slide = {
 };
 
 const SLIDES: Slide[] = [
+  {
+    kind: "summ",
+    nameAr: "SUMM بيدورلك على الفرص",
+    nameEn: "SUMM finds opportunities for you",
+    briefAr: "SUMM بيدور كل يوم على المنح والتدريبات والمسابقات المجانية من مصادر رسمية. بيجمعها ويفلترها ويراجعها قبل ما توصلك، عشان متضيعش فرصة مناسبة ليك.",
+    briefEn: "SUMM searches daily for free scholarships, trainings, and competitions from official sources, filters and reviews them before they reach you, so you never miss one that fits.",
+    featureAr: "بحث وفلترة ومراجعة قبل ما توصلك",
+    featureEn: "Searched, filtered, and reviewed for you",
+    tile: "from-violet-600 to-teal-500",
+  },
+  {
+    kind: "summ",
+    nameAr: "بينظمها حسب مرحلتك بالضبط",
+    nameEn: "Organized for your exact stage",
+    briefAr: "كل فرصة بتتصنف حسب مرحلتك وسنتك ومسارك أو كليتك. اللي يظهرلك هو المناسب ليك بس، من غير زحمة فرص مش بتاعتك ولا لخبطة.",
+    briefEn: "Every opportunity is sorted by your stage, year, and track or faculty. You only see what fits you, with no clutter from other segments.",
+    featureAr: "مرحلة وسنة ومسار بالضبط",
+    featureEn: "Exact stage, year, and track",
+    tile: "from-teal-500 to-violet-700",
+  },
+  {
+    kind: "summ",
+    nameAr: "وبينظم تاسكاتك ومواعيدك",
+    nameEn: "And organizes your tasks and deadlines",
+    briefAr: "احفظ الفرص اللي عجبتك وتابع مواعيدها النهائية في مكان واحد. SUMM بينظم تاسكاتك ويفكرك قبل ما أي معاد يقفل، عشان تقدم في الوقت الصح.",
+    briefEn: "Save the opportunities you like and track their deadlines in one place. SUMM organizes your tasks and reminds you before anything closes, so you apply on time.",
+    featureAr: "تاسكات ومواعيد وتذكير قبل القفل",
+    featureEn: "Tasks, deadlines, and closing reminders",
+    tile: "from-violet-700 to-violet-950",
+  },
   {
     kind: "ministry",
     nameAr: "بوابة مصر الرقمية",
@@ -98,11 +128,20 @@ const SLIDES: Slide[] = [
 ];
 
 const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
+  summ: { ar: "SUMM بيعملك إيه", en: "What SUMM does for you" },
   ministry: { ar: "تطبيق وزاري رسمي", en: "Official ministry app" },
   helpful: { ar: "هيساعدك في دراستك", en: "Helps your studies" },
 };
 
 function KindIcon({ kind }: { kind: SlideKind }) {
+  if (kind === "summ") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m21 21-4.3-4.3M8 11l2 2 4-4" />
+      </svg>
+    );
+  }
   if (kind === "ministry") {
     return (
       <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
