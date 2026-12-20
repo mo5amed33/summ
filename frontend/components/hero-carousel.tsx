@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
-import { logoInitial, officialFaviconUrl } from "@/lib/logos";
-import { SummMark } from "@/components/summ-logo";
+import { officialFaviconUrl } from "@/lib/logos";
 
 /**
  * Live interactive hero screen, redesigned as a clean showcase:
@@ -103,6 +102,24 @@ const KIND_LABELS: Record<SlideKind, { ar: string; en: string }> = {
   helpful: { ar: "هيساعدك في دراستك", en: "Helps your studies" },
 };
 
+function KindIcon({ kind }: { kind: SlideKind }) {
+  if (kind === "ministry") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3 3 9h18L12 3Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-9 w-9 text-white" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="2" />
+      <rect x="14" y="3" width="7" height="7" rx="2" />
+      <rect x="3" y="14" width="7" height="7" rx="2" />
+      <path d="M17.5 14v7M14 17.5h7" />
+    </svg>
+  );
+}
+
 export function HeroCarousel() {
   const { tr } = useLanguage();
   const [index, setIndex] = useState(0);
@@ -123,183 +140,95 @@ export function HeroCarousel() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(
       () => setIndex((current) => (current + 1) % SLIDES.length),
-      3500,
+      6000,
     );
     return () => window.clearInterval(timer);
   }, [paused]);
 
   return (
-    <figure data-summ-hero-video className="min-w-0">
-      {/* SUMM-branded stage behind the phone */}
-      <div className="relative mx-auto max-w-xl overflow-hidden rounded-[2rem] bg-gradient-to-b from-violet-950 via-violet-900 to-violet-700 px-4 pb-8 pt-10 shadow-xl sm:px-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 start-[-4rem] h-72 w-72 rounded-full bg-teal-400/30 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-28 end-[-4rem] h-80 w-80 rounded-full bg-violet-400/40 blur-3xl"
-        />
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 200 200"
-          className="pointer-events-none absolute -top-16 end-[-3rem] h-56 w-56 text-white opacity-10"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.2"
-        >
-          <circle cx="100" cy="100" r="92" />
-          <circle cx="100" cy="100" r="64" />
-          <circle cx="100" cy="100" r="36" />
-        </svg>
-
-        <p className="relative text-center text-[15px] font-extrabold text-teal-200">
-          {tr("تطبيقات موجودة على SUMM", "Apps available on SUMM")}
-        </p>
-        <p className="relative mt-1 text-center text-2xl font-extrabold leading-9 text-white sm:text-[28px]">
-          {tr("كل تطبيق، وشرحه في ثواني", "Every app, explained in seconds")}
-        </p>
-
-        {/* Realistic phone, deliberately large */}
-        <div
-          className="relative mx-auto mt-7 w-[min(94vw,520px)] rounded-[2.2rem] bg-slate-950 p-[10px] shadow-[0_35px_70px_-20px_rgba(0,0,0,0.65)] ring-1 ring-white/20"
-          onPointerDown={(event) => {
-            setPaused(true);
-            touchX.current = event.clientX;
-          }}
-          onPointerUp={(event) => {
-            if (touchX.current !== null) {
-              const delta = event.clientX - touchX.current;
-              if (Math.abs(delta) > 40) {
-                setIndex(
-                  (current) =>
-                    (current + (delta > 0 ? -1 : 1) + SLIDES.length) %
-                    SLIDES.length,
-                );
-              }
+    <figure data-summ-hero-video className="mx-auto box-border w-full max-w-[430px] min-w-0">
+      <div
+        className="relative overflow-hidden rounded-[1.6rem] bg-gradient-to-br from-violet-950 via-violet-800 to-teal-700 p-2.5 shadow-lg"
+        onPointerDown={(event) => {
+          setPaused(true);
+          touchX.current = event.clientX;
+        }}
+        onPointerUp={(event) => {
+          if (touchX.current !== null) {
+            const delta = event.clientX - touchX.current;
+            if (Math.abs(delta) > 40) {
+              setIndex(
+                (current) =>
+                  (current + (delta > 0 ? -1 : 1) + SLIDES.length) %
+                  SLIDES.length,
+              );
             }
-            touchX.current = null;
-          }}
-          onPointerLeave={() => setPaused(false)}
-          onMouseEnter={() => setPaused(true)}
-          onMouseLeave={() => setPaused(false)}
-          onFocus={() => setPaused(true)}
-          onBlur={() => setPaused(false)}
+          }
+          touchX.current = null;
+        }}
+        onPointerLeave={() => setPaused(false)}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onFocus={() => setPaused(true)}
+        onBlur={() => setPaused(false)}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 start-[-3rem] h-40 w-40 rounded-full bg-teal-300/30 blur-3xl"
+        />
+        <div
+          key={index}
+          className="summ-enter relative rounded-[1.25rem] bg-white px-4 py-4"
         >
-          {/* Side buttons */}
-          <span
-            aria-hidden="true"
-            className="absolute -end-[3px] top-32 h-20 w-[3px] rounded bg-slate-800"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute -start-[3px] top-28 h-12 w-[3px] rounded bg-slate-800"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute -start-[3px] top-44 h-12 w-[3px] rounded bg-slate-800"
-          />
-
-          <div className="relative flex aspect-[4/4.6] w-full flex-col overflow-hidden rounded-[1.9rem] sm:aspect-[4/3.9] bg-gradient-to-b from-violet-50 via-white to-teal-50">
-            {/* Dynamic island + status bar */}
-            <div
-              aria-hidden="true"
-              className="absolute left-1/2 top-2.5 z-10 h-[26px] w-24 -translate-x-1/2 rounded-full bg-black"
-            />
-            <div
-              aria-hidden="true"
-              className="flex items-center justify-between px-7 pt-3.5 text-[13px] font-bold text-slate-900"
-              dir="ltr"
+          <div className="flex items-center gap-3">
+            <span
+              className={`flex h-16 w-16 shrink-0 sm:h-[72px] sm:w-[72px] items-center justify-center overflow-hidden rounded-[1.35rem] bg-gradient-to-br ${slide.tile} shadow-md ring-1 ring-black/5`}
             >
-              <span>9:41</span>
-              <span className="flex items-center gap-1.5">
-                <span className="flex items-end gap-[2px]">
-                  {[4, 6, 8, 10].map((height) => (
-                    <span
-                      key={height}
-                      className="w-[3px] rounded bg-slate-900"
-                      style={{ height }}
-                    />
-                  ))}
+              {logo && logoOk ? (
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={logo}
+                    alt=""
+                    className="h-11 w-11 object-contain"
+                    onError={() => setLogoOk(false)}
+                  />
                 </span>
-                <span className="ms-1 inline-block h-3 w-6 rounded-[4px] border border-slate-900/60 p-[2px]">
-                  <span className="block h-full w-3/4 rounded-[2px] bg-slate-900" />
-                </span>
-              </span>
-            </div>
-
-            {/* SUMM header inside the phone */}
-            <div className="mt-4 flex items-center gap-2 px-5">
-              <SummMark className="h-7 w-7" />
-              <span className="text-[15px] font-extrabold text-slate-900">
-                SUMM
-              </span>
-              <span className="ms-auto rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-extrabold text-teal-800">
-                {tr("مجاني", "Free")}
-              </span>
-            </div>
-
-            {/* One app per slide: big logo, name, one line, one feature */}
-            <div
-              key={index}
-              className="summ-enter flex flex-1 flex-col items-center justify-center px-6 text-center"
-            >
-              <span
-                className={`flex h-28 w-28 items-center justify-center overflow-hidden rounded-[2.4rem] bg-gradient-to-br ${slide.tile} shadow-[0_20px_40px_-12px_rgba(69,39,214,0.55)] ring-1 ring-black/5`}
-              >
-                {logo && logoOk ? (
-                  <span className="flex h-20 w-20 items-center justify-center rounded-[1.8rem] bg-white shadow-inner">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={logo}
-                      alt=""
-                      className="h-16 w-16 object-contain"
-                      onError={() => setLogoOk(false)}
-                    />
-                  </span>
-                ) : (
-                  <span className="text-6xl font-extrabold text-white">
-                    {logoInitial(name)}
-                  </span>
-                )}
-              </span>
-
-              <span className="mt-6 inline-block rounded-full bg-violet-100 px-3 py-1 text-[12px] font-extrabold text-violet-800">
+              ) : (
+                <KindIcon kind={slide.kind} />
+              )}
+            </span>
+            <div className="min-w-0">
+              <span className="inline-block max-w-full break-words rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-extrabold text-violet-800">
                 {tr(KIND_LABELS[slide.kind].ar, KIND_LABELS[slide.kind].en)}
               </span>
-              <p className="mt-3 break-words text-[30px] font-extrabold leading-[2.6rem] text-slate-950">
+              <p className="mt-1.5 break-words text-[21px] font-extrabold leading-7 text-slate-950">
                 {name}
               </p>
-              <p className="mt-3 max-w-md break-words text-[16.5px] font-medium leading-8 text-slate-600">
-                {tr(slide.briefAr, slide.briefEn)}
-              </p>
-              <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-teal-500/15 px-4 py-2 text-[14px] font-extrabold text-teal-800">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  className="h-4 w-4 shrink-0"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M4 10.5 8 14.5 16 5.5" />
-                </svg>
-                {tr(slide.featureAr, slide.featureEn)}
-              </p>
             </div>
-
           </div>
+
+          <p className="mt-3 break-words text-[14px] font-medium leading-7 sm:text-[14.5px] text-slate-600">
+            {tr(slide.briefAr, slide.briefEn)}
+          </p>
+
+          <p className="mt-3 inline-flex max-w-full flex-wrap items-center gap-1.5 break-words rounded-full bg-teal-500/15 px-3 py-1.5 text-[13px] font-extrabold text-teal-800">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="h-3.5 w-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 10.5 8 14.5 16 5.5" />
+            </svg>
+            {tr(slide.featureAr, slide.featureEn)}
+          </p>
         </div>
       </div>
-
-      <figcaption className="mt-4 text-center text-[14px] font-extrabold text-slate-700">
-        {tr(
-          "SUMM — فرصتك الجاية مش هتضيع منك",
-          "SUMM — your next opportunity won't pass you by",
-        )}
-      </figcaption>
     </figure>
   );
 }

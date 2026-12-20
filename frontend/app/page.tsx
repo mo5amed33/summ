@@ -141,7 +141,7 @@ export default function HomePage() {
   return (
     <div className="space-y-10 py-4 sm:space-y-14 sm:py-6">
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-[24px] border border-slate-200 bg-white px-4 py-6 shadow-sm sm:px-7 sm:py-9">
+      <section className="relative overflow-hidden rounded-[24px] border border-slate-200 bg-white px-4 py-4 shadow-sm sm:px-7 sm:py-6">
         <svg
           aria-hidden="true"
           viewBox="0 0 220 220"
@@ -174,12 +174,27 @@ export default function HomePage() {
           )}
         </svg>
 
-        {/* Interactive screen first and large, register CTA directly
-            under it, then the headline copy. */}
+        {/* Compact hero: headline, small interactive screen, then the
+            register CTA — all visible without scrolling on mobile. */}
         <div className="relative">
-          <HeroCarousel />
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-extrabold text-violet-700">
+              <SummMark className="h-5 w-5" />
+              {tr("منصة فرص الطلاب المصريين", "For Egyptian students")}
+            </p>
+            <h1 className="mt-2.5 text-[26px] font-extrabold leading-8 sm:text-4xl sm:leading-[3rem] lg:text-[42px] lg:leading-[3.4rem]">
+              {tr(
+                "فرصتك الجاية مش هتضيع منك",
+                "Your next opportunity won't pass you by",
+              )}
+            </h1>
+          </div>
 
-          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+          <div className="mt-4">
+            <HeroCarousel />
+          </div>
+
+          <div className="mt-4 flex flex-wrap justify-center gap-2.5">
             {authState === "loading" ? (
               // Neutral placeholder so a signed-in student never sees a
               // flash of guest CTAs (and vice versa) while the session
@@ -209,17 +224,7 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="mx-auto mt-8 max-w-2xl text-center">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[13px] font-extrabold text-violet-700">
-              <SummMark className="h-5 w-5" />
-              {tr("منصة فرص الطلاب المصريين", "For Egyptian students")}
-            </p>
-            <h1 className="mt-3.5 text-[28px] font-extrabold leading-9 sm:text-4xl sm:leading-[3rem] lg:text-[42px] lg:leading-[3.4rem]">
-              {tr(
-                "فرصتك الجاية مش هتضيع منك",
-                "Your next opportunity won't pass you by",
-              )}
-            </h1>
+          <div className="mx-auto mt-4 max-w-2xl text-center">
             <p className="mt-3 text-[15px] leading-7 text-slate-600 sm:text-base sm:leading-8">
               {tr(
                 "منح وتدريبات ومسابقات مجانية مناسبة لبياناتك بالضبط، مع مصدر واضح وموعد نهائي معروف — وكورساتك وملاحظاتك ومواعيدك ومساعد SUMM في مكان واحد.",
@@ -228,7 +233,7 @@ export default function HomePage() {
             </p>
           </div>
         </div>
-        <SummPathStrip className="relative mt-6 h-8 w-full" />
+        <SummPathStrip className="relative mt-4 h-8 w-full" />
       </section>
 
       {/* Real stats only */}
